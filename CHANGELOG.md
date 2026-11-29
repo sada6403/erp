@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.11.8 - 2026-11-29 - Keyboard billing, bill recall and extra items on a paid bill
+
+- Publishes the keyboard billing work tested locally as 2.11.4-2.11.6:
+  - A wider cart with clear Quantity, Discount and Payment controls.
+  - F3 edits the quantity of the selected line; Ctrl+Up/Down selects a cart line.
+  - Ctrl+B opens a bill by its number; Ctrl+P reprints it.
+  - "Add items" on a paid retail bill adds products to the same bill number. Only the extra amount is collected (F12), and the bill is saved and printed again.
+- Extra items on a paid bill now take variant stock from the branch variant stock, like normal billing. Before, adding a variant product failed.
+- Keeps HTTPS device activation from 2.11.7.
+
 ## 2.11.6 - 2026-11-27 - Use saved barcodes for placeholder SKUs
 
 - Products: saving an imported product with a barcode now replaces a `NO-SKU-` or `PENDING-` placeholder with that barcode as its SKU. Genuine custom SKUs remain unchanged and duplicate/inactive SKU reservations are still checked.

@@ -23,6 +23,17 @@ beforeEach(() => {
 })
 afterEach(() => db.close())
 describe('add extra products to a paid bill', () => {
+  it('deducts a variant from its branch variant stock like normal billing', () => {
+    db.exec(`CREATE TABLE product_variants(id TEXT PRIMARY KEY,product_id TEXT,selling_price REAL,is_active INTEGER); INSERT INTO product_variants VALUES('v-red','p',100,1);
+      CREATE TABLE product_variant_stocks(id TEXT PRIMARY KEY,variant_id TEXT,product_id TEXT,branch_id TEXT,quantity REAL,damaged_qty REAL,updated_at TEXT); INSERT INTO product_variant_stocks VALUES('vs','v-red','p','main',5,0,NULL);`)
+    const data = { ...payload(), items: [{ product_id: 'p', variant_id: 'v-red', quantity: 2, unit_price: 100 }] }
+    const result = appendInvoiceItems(db, user, {}, 'bill', data)
+    expect(db.prepare('SELECT quantity FROM product_variant_stocks WHERE id=?').get('vs')).toEqual({ quantity: 3 })
+    expect(result.sync.some(e => e.table === 'product_variant_stocks' && e.id === 'vs')).toBe(true)
+    const over = { ...payload(), expected_total: 300, expected_item_count: 2, items: [{ product_id: 'p', variant_id: 'v-red', quantity: 9, unit_price: 100 }] }
+    expect(() => appendInvoiceItems(db, user, {}, 'bill', over)).toThrow('Insufficient variant stock')
+    expect(db.prepare('SELECT quantity FROM product_variant_stocks WHERE id=?').get('vs')).toEqual({ quantity: 3 })
+  })
   it('keeps the original lines and number, takes only extra payment and deducts extra stock once', () => {
     const result = appendInvoiceItems(db, user, {}, 'bill', payload())
     expect(result.result).toMatchObject({ invoice_number: 'INV-1', extra_amount: 200, change: 50 })
