@@ -6,6 +6,7 @@ import { enqueuSync } from '../services/syncQueue'
 import { logAudit } from '../services/auditLog'
 import { safeHandle } from './ipcHandler'
 import { settleAppOrderInvoice } from './invoices'
+import { BULK_ACTIONS, bulkBlocker, listOrders, orderDetail, type BulkAction, type OrderListFilters } from '../services/orderBook'
 
 const store = createCompanyStore()
 
@@ -19,33 +20,55 @@ function currentPerms(caller: Record<string, unknown> | undefined = currentUser(
     || {}
 }
 
+const canWorkOrders = (perms: Record<string, unknown>) => Boolean(perms.all || perms.employees || perms.pos)
+
+/** The one branch a caller is limited to (admins, and users without a branch, see every branch). */
+function branchLimit(user: Record<string, unknown> | undefined, perms: Record<string, unknown>): string | null {
+  return perms.all ? null : (user?.branch_id as string) || null
+}
+
+// Only these caller-supplied fields are ever allowed into the UPDATE —
+// `details` used to be spread directly into the SQL SET clause's column
+// list, so an arbitrary key from the renderer became an arbitrary column
+// reference. Whitelisting closes that off regardless of what's in details.
+const ORDER_UPDATE_ALLOWED_FIELDS = ['notes', 'delivery_date', 'payment_status', 'paid_amount'] as const
+
+/** Writes a status change: local row, sync queue, app-order settlement and audit trail. Callers check access first. */
+async function applyStatus(id: string, branchId: string | null, status: string, details: Record<string, unknown> = {}, audit: Record<string, unknown> = {}) {
+  const user = currentUser()
+  const db = getDb()
+  const patch: Record<string, unknown> = { status }
+  for (const k of ORDER_UPDATE_ALLOWED_FIELDS) if (details[k] !== undefined) patch[k] = details[k]
+  if (status === 'confirmed') patch.approved_by = user?.id || null
+  if (status === 'ready_for_delivery') patch.released_by = user?.id || null
+  if (status === 'dispatched') patch.dispatch_at = new Date().toISOString()
+  if (status === 'delivered') {
+    patch.delivered_at = new Date().toISOString()
+    patch.delivery_confirmed_by = user?.id || null
+  }
+  const fields = Object.keys(patch).map(k => `${k}=@${k}`).join(',')
+  db.prepare(`UPDATE customer_orders SET ${fields}, updated_at=datetime('now') WHERE id=@id`)
+    .run({ id, ...patch })
+  await enqueuSync('customer_orders', id, 'UPDATE', { id, ...patch })
+  if (patch.payment_status === 'paid') await settleAppOrderInvoice(id, (user?.id as string) || null)
+  logAudit(db, { userId: (user?.id as string) || null, branchId, action: 'ORDER_STATUS_UPDATED', tableName: 'customer_orders', recordId: id, newValues: { status, ...audit } })
+}
+
 export function registerOrderHandlers(ipcMain: IpcMain) {
-  safeHandle(ipcMain, 'orders:list', (_e, filters: Record<string, unknown> = {}) => {
+  safeHandle(ipcMain, 'orders:list', (_e, filters: OrderListFilters = {}) => {
     const user = currentUser()
-      let sql = `SELECT o.*, b.name branch_name, u.name sales_staff_name,
-        (SELECT COUNT(*) FROM customer_order_items oi WHERE oi.order_id=o.id) item_count,
-        ag.name assigned_agent_name,
-        (SELECT invoice_number FROM invoices WHERE id=o.invoice_id OR source_order_id=o.id LIMIT 1) invoice_number
-        FROM customer_orders o
-        LEFT JOIN branches b ON b.id=o.branch_id
-        LEFT JOIN agents ag ON ag.id=o.assigned_agent_id
-        LEFT JOIN users u ON u.id=o.sales_staff_id WHERE 1=1`
-      const params: unknown[] = []
-      if (filters.status) { sql += ' AND o.status=?'; params.push(filters.status) }
-      if (filters.channel === 'app' || filters.channel === 'pos') { sql += " AND COALESCE(o.channel,'pos')=?"; params.push(filters.channel) }
-      if (filters.branch_id) { sql += ' AND o.branch_id=?'; params.push(filters.branch_id) }
-      else if (user?.branch_id) { sql += ' AND o.branch_id=?'; params.push(user.branch_id) }
-      sql += ' ORDER BY o.created_at DESC LIMIT 300'
-      return { success: true, data: getDb().prepare(sql).all(...params) }
+    const perms = currentPerms(user)
+    if (!canWorkOrders(perms)) return { success: false, error: 'Access required to view orders' }
+    const { rows, ...paging } = listOrders(getDb(), filters || {}, branchLimit(user, perms))
+    return { success: true, data: rows, ...paging }
   })
 
   safeHandle(ipcMain, 'orders:get', (_e, id: string) => {
-    const db = getDb()
-    const order = db.prepare('SELECT * FROM customer_orders WHERE id=?').get(id)
-    const items = db.prepare(`SELECT oi.*, p.name product_name, p.sku
-      FROM customer_order_items oi JOIN products p ON p.id=oi.product_id
-      WHERE oi.order_id=?`).all(id)
-    return { success: true, data: { ...(order as object), items } }
+    const user = currentUser()
+    const perms = currentPerms(user)
+    if (!canWorkOrders(perms)) return { success: false, error: 'Access required to view orders' }
+    const order = orderDetail(getDb(), String(id), branchLimit(user, perms))
+    return order ? { success: true, data: order } : { success: false, error: 'Order not found' }
   })
 
   safeHandle(ipcMain, 'orders:create', async (_e, payload) => {
@@ -99,40 +122,48 @@ export function registerOrderHandlers(ipcMain: IpcMain) {
       return { success: true, data: { id, order_number: orderNumber } }
   })
 
-  // Only these caller-supplied fields are ever allowed into the UPDATE —
-  // `details` used to be spread directly into the SQL SET clause's column
-  // list, so an arbitrary key from the renderer became an arbitrary column
-  // reference. Whitelisting closes that off regardless of what's in details.
-  const ORDER_UPDATE_ALLOWED_FIELDS = ['notes', 'delivery_date', 'payment_status', 'paid_amount'] as const
-
   safeHandle(ipcMain, 'orders:updateStatus', async (_e, id: string, status: string, details: Record<string, unknown> = {}) => {
     const allowed = ['pending','confirmed','processing','preparing','ready_for_delivery','dispatched','in_transit','delivered','cancelled','returned']
-      if (!allowed.includes(status)) throw new Error('Invalid order status')
-      const user = currentUser()
-      const perms = currentPerms(user)
-      if (!perms.all && !perms.employees && !perms.pos) throw new Error('Access required to update an order')
-      const db0 = getDb()
-      const order = db0.prepare('SELECT branch_id FROM customer_orders WHERE id=?').get(id) as { branch_id: string | null } | undefined
-      if (!order) throw new Error('Order not found')
-      if (!perms.all && user?.branch_id && order.branch_id !== user.branch_id) {
-        throw new Error('Cannot update an order from another branch')
+    if (!allowed.includes(status)) throw new Error('Invalid order status')
+    const user = currentUser()
+    const perms = currentPerms(user)
+    if (!canWorkOrders(perms)) throw new Error('Access required to update an order')
+    const order = getDb().prepare('SELECT branch_id FROM customer_orders WHERE id=?').get(id) as { branch_id: string | null } | undefined
+    if (!order) throw new Error('Order not found')
+    if (!perms.all && user?.branch_id && order.branch_id !== user.branch_id) {
+      throw new Error('Cannot update an order from another branch')
+    }
+    await applyStatus(id, order.branch_id, status, details)
+    return { success: true }
+  })
+
+  // Batch confirm / dispatch. With `preview` nothing is written: the screen shows exactly what would happen.
+  safeHandle(ipcMain, 'orders:bulkUpdateStatus', async (_e, ids: unknown, action: BulkAction, options: { preview?: boolean; include_call_flagged?: boolean } = {}) => {
+    const user = currentUser()
+    const perms = currentPerms(user)
+    if (!canWorkOrders(perms)) throw new Error('Access required to update orders')
+    if (!Object.prototype.hasOwnProperty.call(BULK_ACTIONS, action)) throw new Error('Invalid batch action')
+    if (!Array.isArray(ids) || !ids.length || ids.length > 200) throw new Error('Select between 1 and 200 orders')
+    const db = getDb()
+    const target = BULK_ACTIONS[action]
+    const limit = branchLimit(user, perms)
+    const eligible: { id: string; order_number: string }[] = []
+    const skipped: { id: string; order_number: string; reason: string }[] = []
+    let needsCall = 0
+    for (const id of new Set(ids.map(String))) {
+      const order = db.prepare('SELECT id, order_number, branch_id, status, channel, invoice_id, needs_call_confirmation FROM customer_orders WHERE id=?').get(id) as Record<string, any> | undefined
+      if (!order || (limit && order.branch_id !== limit)) { skipped.push({ id, order_number: '', reason: 'Order not found' }); continue }
+      if (action === 'confirm' && order.status === 'pending' && Number(order.needs_call_confirmation) === 1) needsCall++
+      const reason = bulkBlocker(db, order, action, options?.include_call_flagged === true)
+      if (reason) { skipped.push({ id, order_number: order.order_number, reason }); continue }
+      if (!options?.preview) {
+        // One order failing must not stop the rest, and each failure is reported.
+        try { await applyStatus(id, order.branch_id, target, {}, { bulk: true }) }
+        catch (err) { skipped.push({ id, order_number: order.order_number, reason: (err as Error).message }); continue }
       }
-      const patch: Record<string, unknown> = { status }
-      for (const k of ORDER_UPDATE_ALLOWED_FIELDS) if (details[k] !== undefined) patch[k] = details[k]
-      if (status === 'confirmed') patch.approved_by = user?.id || null
-      if (status === 'ready_for_delivery') patch.released_by = user?.id || null
-      if (status === 'dispatched') patch.dispatch_at = new Date().toISOString()
-      if (status === 'delivered') {
-        patch.delivered_at = new Date().toISOString()
-        patch.delivery_confirmed_by = user?.id || null
-      }
-      const fields = Object.keys(patch).map(k => `${k}=@${k}`).join(',')
-      db0.prepare(`UPDATE customer_orders SET ${fields}, updated_at=datetime('now') WHERE id=@id`)
-        .run({ id, ...patch })
-      await enqueuSync('customer_orders', id, 'UPDATE', { id, ...patch })
-      if (patch.payment_status === 'paid') await settleAppOrderInvoice(id, (user?.id as string) || null)
-      logAudit(db0, { userId: (user?.id as string) || null, branchId: order.branch_id, action: 'ORDER_STATUS_UPDATED', tableName: 'customer_orders', recordId: id, newValues: { status } })
-      return { success: true }
+      eligible.push({ id, order_number: order.order_number })
+    }
+    return { success: true, data: { target, preview: Boolean(options?.preview), eligible, skipped, needs_call: needsCall } }
   })
 
   // Agents that can be assigned to an order: active agents of the order's branch.

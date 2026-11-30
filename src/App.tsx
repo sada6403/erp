@@ -56,6 +56,7 @@ const SyncMonitorPage = adminPage('SyncMonitorPage')
 const CategoriesPage = adminPage('CategoriesPage')
 const StockCountPage = adminPage('StockCountPage')
 const OrdersPage = adminPage('OrdersPage')
+const OrderDetailPage = adminPage('OrderDetailPage')
 const AppRequestsPage = adminPage('AppRequestsPage')
 const SalesTeamPage = adminPage('SalesTeamPage')
 const AgentCashPage = adminPage('AgentCashPage')
@@ -344,6 +345,7 @@ export default function App() {
         <Route path="/admin/stock-lookup" element={<RequirePermission permission="inventory"><StockLookupPage /></RequirePermission>} />
         <Route path="/admin/bills" element={<BillsPage />} />
         <Route path="/admin/orders" element={<OrdersPage />} />
+        <Route path="/admin/orders/:id" element={<OrderDetailPage />} />
         <Route path="/admin/app-control" element={<RequireSuperAdmin><AppControlPage /></RequireSuperAdmin>} />
         <Route path="/admin/app-control/:tab" element={<RequireSuperAdmin><AppControlPage /></RequireSuperAdmin>} />
         {/* old routes keep working */}

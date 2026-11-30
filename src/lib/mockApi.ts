@@ -190,6 +190,7 @@ export const mockApi = {
     get: async (_id:string) => ok(null),
     create: async (_p:unknown) => ok({ id:'order-'+Date.now(), order_number:`ORD-MAI-${Date.now().toString(36).toUpperCase()}` }),
     updateStatus: async (_id:string,_status:string,_p?:unknown) => ok(null),
+    bulkUpdateStatus: async (_ids:string[],_action:string,_o?:unknown) => ok({ target:'confirmed', eligible:[], skipped:[], needs_call:0 }),
   },
   analytics: {
     salesSummary: async (_f?: unknown) => { await delay(); return ok(SALES_DATA) },

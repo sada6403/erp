@@ -252,3 +252,10 @@ pndroid` project had Expo's grey placeholder as `splashscreen_logo.png` (Androi
 - The server decides display unit and rules (`backend/lib/app/units.ts`): steps 0.25 kg / L / m and 50 g / ml; counted units (pcs, pack, box, bottle, can, bundle) are never sold in decimals.
 - Price and stock are per `unit`. Changing a unit converts neither. Loose liquids should be priced per L: a per-ml price has only 2 decimals.
 - Bulk assign: `backend/scripts/assign-product-units.cjs` (propose, owner review, apply, undo). It refuses any schema that is not a test or staging copy. A unit the shop already set is never pre-approved for change; kg / g / L / ml products sold as whole items are flagged for the owner.
+
+### 2026-11-30: POS order management (v1.1)
+- Sell > Orders is paged (default 50) with search and date / branch / status / channel filters; date filters are Sri Lanka days. Rows open `/admin/orders/:id`.
+- Branch users see only their branch; admins see every branch unless they pick one. Viewing orders needs the same permission as updating them.
+- Batch confirm leaves "Call to confirm" orders alone unless the user ticks that they have called.
+- Batch dispatch leaves un-invoiced app orders alone: dispatching releases the stock reservation and a dispatched order can no longer be invoiced.
+- "Placed by" / "On behalf of" are derived (app = the customer, POS = staff for the named customer). No agent data exists until agent-assisted ordering is built.
