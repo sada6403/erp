@@ -246,3 +246,9 @@ pndroid` project had Expo's grey placeholder as `splashscreen_logo.png` (Androi
 - **Chosen: per-company override, not changing TK's business_type.** `business_type` also drives POS behaviour (v2.8 supermarket mode), so changing it could alter the live POS. Rule now: a grocery company gets Smart Buy only if `company_module_overrides` has a row `smartbuy, is_enabled=1` for it (plain `company_modules`/package rows do not count, tenant seeding writes those for everybody). Installments stay hidden for supermarkets. Other supermarkets are unchanged.
 - Staging: override row inserted for the staging TK copy; `/status` returns `modules.smartbuy=true`; phone shows My Schemes / Draw Videos / Passbook / Spend Shop for a TK member.
 - **Production (Phase 2 step, needs Moni's go):** `INSERT INTO pos_erp_saas.company_module_overrides (id,company_id,module_key,is_enabled) VALUES (UUID(),'04741591-61fc-46fd-b309-192ce389887c','smartbuy',1);` Rollback: `DELETE FROM pos_erp_saas.company_module_overrides WHERE company_id='04741591-61fc-46fd-b309-192ce389887c' AND module_key='smartbuy';`
+
+### 2026-11-30: Product units (v1.1 M2)
+- No schema change. `products.unit` names the unit; `products.sale_by = 'weight'` now means "sold loose by measure" (kg, g, L, ml, m), so older app builds keep working.
+- The server decides display unit and rules (`backend/lib/app/units.ts`): steps 0.25 kg / L / m and 50 g / ml; counted units (pcs, pack, box, bottle, can, bundle) are never sold in decimals.
+- Price and stock are per `unit`. Changing a unit converts neither. Loose liquids should be priced per L: a per-ml price has only 2 decimals.
+- Bulk assign: `backend/scripts/assign-product-units.cjs` (propose, owner review, apply, undo). It refuses any schema that is not a test or staging copy.

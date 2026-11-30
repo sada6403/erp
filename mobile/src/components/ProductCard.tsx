@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { ProductListItemDto } from '@contracts/catalog';
 import { useTheme, radii } from '@/theme';
-import { formatPricePerUnit, formatRs } from '@/lib/money';
+import { formatRs, formatUnitPrice } from '@/lib/money';
 import { fewLeftQty } from '@/lib/stock';
 import { Text } from './Text';
 import { Button } from './Button';
@@ -76,7 +76,7 @@ function ProductCardBase({ product: p, liked, onOpen, onAdd, onToggleLike }: Pro
           </Text>
           <View style={{ marginTop: 4, flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap' }}>
             <Text size={14} weight={800} color="primary">
-              {weight ? formatPricePerUnit(p.price, p.unit) : formatRs(p.price)}
+              {formatUnitPrice(p.price, p.sale_by, p.unit)}
             </Text>
             {p.original_price && p.original_price > p.price ? (
               <Text size={11} color="textSubtle" style={{ marginLeft: 4, textDecorationLine: 'line-through' }}>

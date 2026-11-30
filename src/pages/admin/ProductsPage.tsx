@@ -19,6 +19,7 @@ import { useProductsStore } from '@/store/productsStore'
 import { resolveImageSrc } from '@/lib/imageUrl'
 import { canManageAllBranchStock, canManuallyEditBranchStock, DEFAULT_MAIN_BRANCH_ID, isCompanyAdmin as hasCompanyAdminAccess } from '@/lib/branchAccess'
 import { generateEanBarcode, renderBarcodeSvg, playScannerBeep } from '@/lib/barcodeUtils'
+import { canSellLoose, formUnit, saleByForUnit } from '@/lib/productUnits'
 
 type UOMRow = { id?: string; uom_name: string; conversion_factor: number; is_base: boolean; wastage: number }
 type CatalogAudit = {
@@ -1269,7 +1270,7 @@ const COMMON_UNITS = [
   { value: 'g', label: 'Gram (கிராம் - g)' },
   { value: 'l', label: 'Litre (லீற்றர் - L)' },
   { value: 'ml', label: 'Millilitre (மில்லி - ml)' },
-  { value: 'packet', label: 'Packet (பாக்கெட்)' },
+  { value: 'packet', label: 'Pack / Packet (பாக்கெட்)' },
   { value: 'box', label: 'Box (பெட்டி)' },
   { value: 'bottle', label: 'Bottle (போத்தல்)' },
   { value: 'can', label: 'Can (ரின்)' },
@@ -1329,9 +1330,11 @@ function ProductForm({ product, categories, suppliers, stockBranchId, stockScope
   const [stockReason, setStockReason] = useState('')
 
   const isKnownUnit = (u?: string) => COMMON_UNITS.some(c => c.value === (u || '').toLowerCase())
-  const initialUnit = (product?.unit || 'pcs').toLowerCase()
+  const initialUnit = formUnit(product?.unit)
   const [selectedUnit, setSelectedUnit] = useState<string>(isKnownUnit(initialUnit) ? initialUnit : 'custom')
   const [customUnit, setCustomUnit] = useState<string>(isKnownUnit(initialUnit) ? '' : (product?.unit || ''))
+
+  const unitInUse = selectedUnit === 'custom' ? (customUnit.trim() || 'custom') : selectedUnit
 
   const barcodeInputRef = useRef<HTMLInputElement>(null)
   const [isScanning, setIsScanning] = useState(false)
@@ -1411,7 +1414,7 @@ function ProductForm({ product, categories, suppliers, stockBranchId, stockScope
     if (product) {
       if (product.discount_pct !== undefined) setDiscountPct(product.discount_pct)
       if (product.unit) {
-        const u = product.unit.toLowerCase()
+        const u = formUnit(product.unit)
         if (isKnownUnit(u)) {
           setSelectedUnit(u)
           setCustomUnit('')
@@ -1512,6 +1515,7 @@ function ProductForm({ product, categories, suppliers, stockBranchId, stockScope
         opening_batch:!product&&form.product_type==='simple'&&Object.values(openingBatch).some(Boolean)?{...openingBatch,quantity:stockQty,cost_price:Number(form.cost_price||0),branch_id:String(branchId)}:undefined,
         name:                   form.name.trim(),
         unit:                   finalUnit,
+        sale_by:                canSellLoose(finalUnit) ? form.sale_by : 'normal',
         min_stock_level:        form.alert_qty,
         discount_pct:           discountPct,
         not_for_sale:           form.not_for_sale ? 1 : 0,
@@ -1797,15 +1801,17 @@ function ProductForm({ product, categories, suppliers, stockBranchId, stockScope
               )}
             </div>
 
-            {/* Row 2b: Unit of Measure & Brand */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {/* Row 2b: Unit of Measure, Sold By & Brand */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
                 <label className="label">Unit of Measure (அளவீட்டு அலகு) <span className="text-red-400">*</span></label>
                 <select
+                  aria-label="Unit of measure"
                   value={selectedUnit}
                   onChange={e => {
                     const val = e.target.value
                     setSelectedUnit(val)
+                    setForm(p => ({ ...p, sale_by: saleByForUnit(val === 'custom' ? customUnit || 'custom' : val, p.sale_by) }))
                     if (val !== 'custom') {
                       setUoms([{ uom_name: val, conversion_factor: 1, is_base: true, wastage: 0 }])
                     }
@@ -1821,12 +1827,32 @@ function ProductForm({ product, categories, suppliers, stockBranchId, stockScope
                     value={customUnit}
                     onChange={e => {
                       setCustomUnit(e.target.value)
+                      if (!canSellLoose(e.target.value || 'custom')) setForm(p => ({ ...p, sale_by: 'normal' }))
                       setUoms([{ uom_name: e.target.value, conversion_factor: 1, is_base: true, wastage: 0 }])
                     }}
                     placeholder="Enter custom unit (e.g. roll, pack)..."
                     className="input mt-1.5 text-xs"
                   />
                 )}
+              </div>
+
+              <div>
+                <label className="label">Sold By (விற்பனை முறை)</label>
+                <select
+                  aria-label="Sold by"
+                  value={canSellLoose(unitInUse) ? form.sale_by : 'normal'}
+                  onChange={f('sale_by')}
+                  disabled={!canSellLoose(unitInUse)}
+                  className="input"
+                >
+                  <option value="normal">Whole items (pcs / pack)</option>
+                  <option value="weight">Loose, by measure (kg, L, ml…)</option>
+                </select>
+                <p className="text-[11px] mt-1" style={{ color: 'var(--text-3)' }}>
+                  {canSellLoose(unitInUse) && form.sale_by === 'weight'
+                    ? `Selling price is per 1 ${unitInUse}. The app lets customers order decimal quantities.`
+                    : 'Sold in whole numbers.'}
+                </p>
               </div>
 
               <div>

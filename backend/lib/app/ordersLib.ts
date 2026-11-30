@@ -13,6 +13,7 @@ import {
 } from './catalogLib'
 import { getSettings, flag } from './settings'
 import { deliveryOtp, deliveryOtpHash, sha256 } from './security'
+import { unitInfo } from './units'
 import { enqueueNotification } from './notify'
 import type { EmailType } from './emailTemplates'
 
@@ -92,11 +93,11 @@ export async function priceCart(
       unit: 'pcs', quantity: it.quantity, unit_price: 0, line_total: 0, available: false, available_qty: null, issue: null,
     }
     if (!p) { base.issue = 'NOT_FOUND'; priced.push({ line: base, product: null, variant: null }); canOrder = false; continue }
-    const weight = String(p.sale_by) === 'weight'
-    base.unit = p.unit ? String(p.unit) : weight ? 'kg' : 'pcs'
+    const u = unitInfo(p)
+    base.unit = u.unit
     if (Number(p.visible) !== 1) { base.issue = 'NOT_FOR_SALE'; priced.push({ line: base, product: p, variant: null }); canOrder = false; continue }
     const q = it.quantity
-    const validQty = weight ? q >= 0.05 && Math.abs(q * 100 - Math.round(q * 100)) < 1e-6 : Number.isInteger(q) && q >= 1
+    const validQty = u.measured ? q >= u.minOrder && Math.abs(q * 100 - Math.round(q * 100)) < 1e-6 : Number.isInteger(q) && q >= 1
     if (!validQty) { base.issue = 'INVALID_QUANTITY'; priced.push({ line: base, product: p, variant: null }); canOrder = false; continue }
 
     const variants = variantsByProduct.get(String(p.id)) ?? []
@@ -351,7 +352,7 @@ export async function loadOrderItems(db: DbLike, orderId: string, origin: string
   return rows.map(r => ({
     product_id: String(r.product_id), variant_id: r.variant_id ? String(r.variant_id) : null,
     name: String(r.product_name || r.pname || 'Item'), variant_name: r.variant_name ? String(r.variant_name) : null,
-    unit: r.punit ? String(r.punit) : String(r.sale_by) === 'weight' ? 'kg' : 'pcs',
+    unit: unitInfo({ unit: r.punit, sale_by: r.sale_by }).unit,
     quantity: Number(r.quantity), unit_price: Number(r.unit_price), line_total: Number(r.line_total),
     thumbnail_url: imageVariantUrl(origin, r.image_url, 300),
   }))

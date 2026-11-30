@@ -10,7 +10,7 @@ import { EmptyState, QtyStepper, StepIndicator } from '@/components/ui';
 import { Screen } from '@/components/Shell';
 import { cartSubtotal, rulesFor, useCartStore } from '@/store/cartStore';
 import { selectIsLoggedIn, useSessionStore } from '@/store/sessionStore';
-import { formatPricePerUnit, formatRs, lineTotal } from '@/lib/money';
+import { formatRs, formatUnitPrice, lineTotal } from '@/lib/money';
 import { useServerActionGuard } from '@/features/common/hooks';
 import { DEV_COUPON, couponAvailable } from '@/features/shop/coupon';
 
@@ -73,7 +73,7 @@ export default function CartScreen() {
                   {l.variantName ? ` · ${l.variantName}` : ''}
                 </Text>
                 <Text size={12} weight={800} color="primary" style={{ marginTop: 2 }}>
-                  {l.saleBy === 'weight' ? formatPricePerUnit(l.unitPrice, l.unit) : formatRs(l.unitPrice)}
+                  {formatUnitPrice(l.unitPrice, l.saleBy, l.unit)}
                 </Text>
                 {l.saleBy === 'weight' ? (
                   <Text size={10} color="textMuted">

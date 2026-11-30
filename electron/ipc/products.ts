@@ -727,6 +727,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
           description: (rest.description as string) || '',
           image_url: (rest.image_url as string) || null,
           unit: (rest.unit as string) || 'pcs',
+          sale_by: rest.sale_by === 'weight' ? 'weight' : 'normal',
           cost_price: Number(rest.cost_price) || 0,
           selling_price: Number(rest.selling_price) || 0,
           tax_rate: Number(rest.tax_rate) || 0,
@@ -738,9 +739,9 @@ export function registerProductHandlers(ipcMain: IpcMain) {
         }
         db.prepare(`
           INSERT INTO products (id, branch_id, category_id, supplier_id, sku, barcode, name, description,
-              image_url, unit, cost_price, selling_price, tax_rate, discount_pct, min_stock_level, product_type,track_expiry,track_batches)
+              image_url, unit, sale_by, cost_price, selling_price, tax_rate, discount_pct, min_stock_level, product_type,track_expiry,track_batches)
           VALUES (@id, @branch_id, @category_id, @supplier_id, @sku, @barcode, @name, @description,
-              @image_url, @unit, @cost_price, @selling_price, @tax_rate, @discount_pct, @min_stock_level, @product_type,@track_expiry,@track_batches)
+              @image_url, @unit, @sale_by, @cost_price, @selling_price, @tax_rate, @discount_pct, @min_stock_level, @product_type,@track_expiry,@track_batches)
         `).run(productRow)
         if(opening_batch){
           if(productType!=='simple')throw new Error('Use individual stock entries for variant batches')

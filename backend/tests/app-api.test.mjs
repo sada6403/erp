@@ -217,6 +217,42 @@ test('catalog in_stock=1: leaves out a product whose stock is all reserved (plai
   }
 })
 
+test('units: litres, millilitres and packs reach the app with the right step and quantity rules', async () => {
+  const id = seed.product_ids[10]
+  const db = await tenantDb()
+  const [[product]] = await db.query('SELECT unit, sale_by FROM products WHERE id = ?', [id])
+  const [stocks] = await db.query('SELECT id, quantity FROM stocks WHERE product_id = ?', [id])
+  const see = async (unit, saleBy) => {
+    await db.query('UPDATE products SET unit = ?, sale_by = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?', [unit, saleBy, id])
+    const r = await call('GET', '/catalog/products?limit=500')
+    const p = r.json.items.find(x => x.id === id)
+    return [p.unit, p.sale_by, p.qty_step, p.min_qty]
+  }
+  const quote = async quantity => {
+    const r = await call('POST', '/checkout/quote', { token: customer, body: { items: [{ product_id: id, quantity }], branch_id: seed.branches.main } })
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    return [r.json.lines[0].unit, r.json.lines[0].issue]
+  }
+  try {
+    await db.query('UPDATE stocks SET quantity = 5000 WHERE product_id = ?', [id])
+    assert.deepEqual(await see('ml', 'weight'), ['ml', 'weight', 50, 50])
+    assert.deepEqual(await quote(250), ['ml', null])
+    assert.deepEqual(await quote(0.5), ['ml', 'INVALID_QUANTITY'])
+    assert.deepEqual(await see('ltr', 'weight'), ['L', 'weight', 0.25, 0.25])
+    assert.deepEqual(await quote(1.5), ['L', null])
+    assert.deepEqual(await see('packet', 'normal'), ['pack', 'normal', 1, 1])
+    assert.deepEqual(await quote(2), ['pack', null])
+    assert.deepEqual(await quote(1.5), ['pack', 'INVALID_QUANTITY'])
+    assert.deepEqual(await see('pcs', 'weight'), ['pcs', 'normal', 1, 1], 'a counted unit is never sold in decimals')
+    assert.deepEqual(await see(null, 'weight'), ['kg', 'weight', 0.25, 0.25])
+    assert.deepEqual(await see('l', 'normal'), ['L', 'normal', 1, 1])
+  } finally {
+    await db.query('UPDATE products SET unit = ?, sale_by = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?', [product.unit, product.sale_by, id])
+    for (const s of stocks) await db.query('UPDATE stocks SET quantity = ? WHERE id = ?', [s.quantity, s.id])
+    await db.end()
+  }
+})
+
 test('timezone: timestamps are stored and returned as UTC (ISO, Z), not shifted by the DB server timezone', async () => {
   const d = await call('GET', `/orders/${orderId}`, { token: customer })
   assert.equal(d.status, 200)

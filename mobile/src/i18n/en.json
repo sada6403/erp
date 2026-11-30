@@ -255,6 +255,7 @@
     "newArrivals": "New arrivals",
     "featured": "Featured"
   },
+  "units": {"pack_one":"pack","pack_other":"packs"},
   "product": {
     "addToCart": "Add to Cart",
     "addToHarvestCart": "Add to Cart",

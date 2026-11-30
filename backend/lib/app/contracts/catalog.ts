@@ -38,10 +38,11 @@ export interface ProductListItemDto {
   category_name: string | null
   brand: string | null
   short_description: string | null
+  /** 'pcs', 'kg', 'g', 'L', 'ml', 'pack', or the POS's own unit text */
   unit: string
-  /** 'weight' => decimal quantities; `price` is per `unit` (kg) */
+  /** 'weight' => sold loose by measure (kg, L, ml, ...): decimal quantities, `price` is per `unit` */
   sale_by: SaleBy
-  /** Quantity stepper step: 1 for normal items, 0.25 for weight items */
+  /** Quantity stepper step: 1 for counted items; 0.25 for loose kg / L; 50 for loose g / ml */
   qty_step: number
   min_qty: number
   price: number

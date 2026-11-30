@@ -2,6 +2,7 @@ import { appRoute, need } from '@/lib/app/context'
 import { fail, round2 } from '@/lib/app/http'
 import { loadAgentOrder, requireAgent } from '@/lib/app/agentLib'
 import { loadAgent } from '@/lib/app/ordersLib'
+import { unitInfo } from '@/lib/app/units'
 import { loadCompanyProfile } from '@/lib/companyProfile'
 import type { AgentBillDto } from '@/lib/app/contracts/agent'
 
@@ -35,7 +36,7 @@ export const GET = appRoute({ auth: 'user', roles: ['agent'] }, async (c): Promi
     customer_name: String(o.customer_name || 'Customer'), address: o.customer_address ? String(o.customer_address) : null,
     lines: lines.map(l => ({
       name: String(l.pname || 'Item') + (l.variant_title ? ` - ${String(l.variant_title)}` : ''),
-      quantity: Number(l.quantity), unit: l.punit ? String(l.punit) : String(l.sale_by) === 'weight' ? 'kg' : 'pcs',
+      quantity: Number(l.quantity), unit: unitInfo({ unit: l.punit, sale_by: l.sale_by }).unit,
       unit_price: Number(l.unit_price), line_total: round2(Number(l.unit_price) * Number(l.quantity)),
     })),
     subtotal, discount: 0, delivery_fee: round2(Number(inv[0].delivery_fee) || 0), total,

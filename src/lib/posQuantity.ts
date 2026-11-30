@@ -1,11 +1,12 @@
-export const measuredUnits = new Set(['kg', 'g', 'l', 'ml', 'm', 'cm', 'mm'])
+export const measuredUnits = new Set(['kg', 'g', 'l', 'ltr', 'ml', 'm', 'cm', 'mm'])
+const litre = (unit: string) => (unit === 'ltr' ? 'l' : unit)
 
 export function parsePosQuantity(input: string, unit: string): number {
-  const match = input.trim().toLowerCase().match(/^(\d+(?:\.\d+)?|\.\d+)\s*(kg|g|ml|l|mm|cm|m)?$/)
+  const match = input.trim().toLowerCase().match(/^(\d+(?:\.\d+)?|\.\d+)\s*(kg|g|ml|ltr|l|mm|cm|m)?$/)
   if (!match) throw new Error('Enter a positive quantity, optionally followed by a unit')
   const value = Number(match[1])
-  const target = unit.toLowerCase()
-  const source = match[2] || target
+  const target = litre(unit.toLowerCase())
+  const source = litre(match[2] || target)
   const units: Record<string, [string, number]> = {
     kg: ['mass', 1000], g: ['mass', 1], l: ['volume', 1000], ml: ['volume', 1],
     m: ['length', 1000], cm: ['length', 10], mm: ['length', 1],
