@@ -112,6 +112,45 @@ test('orders: create (idempotent), list, detail, tracking', async () => {
   assert.equal(tr.json.steps[0].key, 'placed')
 })
 
+test('catalog delta: reserving the last unit (and releasing it) is a product change for the list and the watermark', async () => {
+  const productId = seed.product_ids[4]
+  const db = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: +process.env.MYSQL_PORT, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: seed.db_schema })
+  const tick = () => new Promise(r => setTimeout(r, 1100)) // DATETIME columns have 1 s resolution
+  try {
+    await db.query("SET time_zone = '+00:00'") // the API stamps rows in UTC; a local-time stamp here would look like a future change
+    // exactly one unit, in the main branch only
+    await db.query('UPDATE stocks SET quantity = IF(branch_id = ?, 1, 0), damaged_qty = 0 WHERE product_id = ?', [seed.branches.main, productId])
+    const delta = async since => {
+      const r = await call('GET', `/catalog/products?limit=500&updated_since=${encodeURIComponent(since)}`)
+      assert.equal(r.status, 200)
+      return { item: r.json.items.find(p => p.id === productId), serverTime: r.json.server_time }
+    }
+    await tick()
+    const start = await call('GET', '/catalog/products?limit=500')
+    assert.equal(start.json.items.find(p => p.id === productId).in_stock, true)
+    const since = start.json.server_time
+    assert.equal((await delta(since)).item, undefined, 'nothing changed yet')
+    await tick()
+
+    const order = await call('POST', '/orders', { token: customer, headers: { 'idempotency-key': `last-${Date.now()}` }, body: { items: [{ product_id: productId, quantity: 1 }], branch_id: seed.branches.main, payment_method: 'cod', address: { recipient_name: 'Anula', phone: '0771110001', line1: '10 Temple Road', city: 'Colombo' } } })
+    assert.equal(order.status, 201, JSON.stringify(order.json))
+    const reserved = await delta(since)
+    assert.ok(reserved.item, 'the reserved product is in the delta')
+    assert.equal(reserved.item.in_stock, false)
+    assert.equal(reserved.item.available_qty, 0)
+    // The app only refetches when /watermark moves. Other suites write rows in parallel, so prove the reservation counts by giving
+    // it a stamp nothing else can have.
+    await db.query("UPDATE stock_reservations SET updated_at = '2035-01-01 00:00:00' WHERE order_id = ?", [order.json.id])
+    assert.equal((await call('GET', '/watermark')).json.areas.catalog, '2035-01-01T00:00:00.000Z')
+    await tick()
+
+    assert.equal((await call('POST', `/orders/${order.json.id}/cancel`, { token: customer })).status, 200)
+    const released = await delta(reserved.serverTime)
+    assert.ok(released.item, 'the released product is in the delta')
+    assert.equal(released.item.in_stock, true)
+  } finally { await db.end() }
+})
+
 test('timezone: timestamps are stored and returned as UTC (ISO, Z), not shifted by the DB server timezone', async () => {
   const d = await call('GET', `/orders/${orderId}`, { token: customer })
   assert.equal(d.status, 200)

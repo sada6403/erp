@@ -445,7 +445,7 @@
     "forgot": "Forgot Password?",
     "fullName": "Full Name",
     "fullNamePlaceholder": "Enter your full name",
-    "identifier": "User ID or Email",
+    "identifier": "Mobile Number or User ID",
     "identifierPlaceholder": "Enter Mobile Number or User ID",
     "mobile": "Mobile Number",
     "newPassword": "New password",
@@ -817,6 +817,7 @@
     "continueShopping": "← Continue Shopping",
     "placed": "Order #{{n}} placed! Opening delivery tracking..."
   },
+  "photo": {"title":"Add a photo","message":"Take a new photo or choose one from your phone."},
   "slip": {
     "title": "Bank transfer payment",
     "upload": "Upload payment slip",

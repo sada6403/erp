@@ -7,11 +7,13 @@ import { likeEscape, toIso } from './http'
 // Displayed price in SQL: discount first, then tax on top (same order as catalogLib.priceOf).
 const SHOWN_PRICE = (a: string) => `ROUND(ROUND(${a}.selling_price * (1 - COALESCE(${a}.discount_pct, 0) / 100), 2) * (1 + COALESCE(${a}.tax_rate, 0) / 100), 2)`
 
-// Effective change time: product row, stock rows or variant rows (so availability changes reach the delta).
+// Effective change time: product row, stock rows, variant rows or reservations (so availability changes reach the delta).
+// available_qty is stock minus reservations, so reserving or releasing the last unit must count as a product change.
 const EFF = `GREATEST(p.updated_at,
   COALESCE((SELECT MAX(s.updated_at) FROM stocks s WHERE s.product_id = p.id), p.updated_at),
   COALESCE((SELECT MAX(v.updated_at) FROM product_variants v WHERE v.product_id = p.id), p.updated_at),
-  COALESCE((SELECT MAX(vs.updated_at) FROM product_variant_stocks vs WHERE vs.product_id = p.id), p.updated_at))`
+  COALESCE((SELECT MAX(vs.updated_at) FROM product_variant_stocks vs WHERE vs.product_id = p.id), p.updated_at),
+  COALESCE((SELECT MAX(r.updated_at) FROM stock_reservations r WHERE r.product_id = p.id), p.updated_at))`
 
 export type ProductQuery = {
   updatedSince?: string | null

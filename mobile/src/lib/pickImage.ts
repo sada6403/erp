@@ -21,8 +21,8 @@ function toPicked(a: ImagePicker.ImagePickerAsset, fallback: string): PickedImag
 export async function pickImage(t: TFunction, fallbackName: string, onDenied?: () => void): Promise<PickedImage | null> {
   const source = await new Promise<'camera' | 'gallery' | null>((resolve) => {
     Alert.alert(
-      '',
-      '',
+      t('photo.title'),
+      t('photo.message'),
       [
         { text: t('slip.camera'), onPress: () => resolve('camera') },
         { text: t('slip.gallery'), onPress: () => resolve('gallery') },

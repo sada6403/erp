@@ -16,6 +16,9 @@ try {
   if (seed.status !== 0 || !fs.existsSync(out)) { console.error('Seeding the fresh test tenant failed.'); process.exit(1) }
   const t = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/app-api.test.mjs', 'tests/join.test.mjs', 'tests/sync-tz.test.mjs', 'tests/banners.test.mjs', 'tests/email.test.mjs', 'tests/updates.test.mjs'])
   code = t.status ?? 1
+  // Wipes the test tenant's business data, so it runs alone and last.
+  const c = run(['--env-file=.env', '--test', 'tests/clear-data.test.mjs'])
+  code = code || (c.status ?? 1)
 } finally {
   if (fs.existsSync(out)) run(['--env-file=.env', 'scripts/run-ts.cjs', 'scripts/seed-app-test-company.ts', '--cleanup'])
 }
