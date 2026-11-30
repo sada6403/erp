@@ -13,7 +13,7 @@ export const GET = appRoute({ auth: 'optional' }, async ({ company, user }): Pro
     return toIso(rows[0]?.m)
   }
   const areas: WatermarkResponse['areas'] = {
-    catalog: await max(`SELECT GREATEST(COALESCE(MAX(p.updated_at), '1970-01-01'), COALESCE((SELECT MAX(updated_at) FROM product_variants), '1970-01-01'), COALESCE((SELECT MAX(updated_at) FROM stocks), '1970-01-01'), COALESCE((SELECT MAX(updated_at) FROM stock_reservations), '1970-01-01')) AS m FROM products p WHERE ${VISIBLE_SQL}`),
+    catalog: await max(`SELECT GREATEST(COALESCE(MAX(p.updated_at), '1970-01-01'), COALESCE((SELECT MAX(updated_at) FROM product_variants), '1970-01-01'), COALESCE((SELECT MAX(updated_at) FROM stocks), '1970-01-01'), COALESCE((SELECT MAX(updated_at) FROM product_variant_stocks), '1970-01-01'), COALESCE((SELECT MAX(updated_at) FROM stock_reservations), '1970-01-01')) AS m FROM products p WHERE ${VISIBLE_SQL}`),
     categories: await max(`SELECT MAX(updated_at) AS m FROM categories`),
     banners: await max(`SELECT MAX(updated_at) AS m FROM app_banners`),
     settings: await max(`SELECT MAX(updated_at) AS m FROM app_settings`),

@@ -151,6 +151,72 @@ test('catalog delta: reserving the last unit (and releasing it) is a product cha
   } finally { await db.end() }
 })
 
+const tenantDb = async () => {
+  const db = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: +process.env.MYSQL_PORT, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: seed.db_schema })
+  await db.query("SET time_zone = '+00:00'")
+  return db
+}
+
+test('watermark: a variant stock change alone moves the catalog watermark', async () => {
+  const db = await tenantDb()
+  try {
+    const [[row]] = await db.query('SELECT id FROM product_variant_stocks WHERE product_id = ? LIMIT 1', [seed.product_ids[12]])
+    await db.query("UPDATE product_variant_stocks SET updated_at = '2036-01-01 00:00:00' WHERE id = ?", [row.id])
+    try {
+      assert.equal((await call('GET', '/watermark')).json.areas.catalog, '2036-01-01T00:00:00.000Z')
+    } finally { await db.query('UPDATE product_variant_stocks SET updated_at = UTC_TIMESTAMP() WHERE id = ?', [row.id]) }
+  } finally { await db.end() }
+})
+
+test('catalog in_stock=1: leaves out a product whose stock is all reserved (plain and variant, per branch)', async () => {
+  const plain = seed.product_ids[7], variable = seed.product_ids[13]
+  const { main, kandy } = seed.branches
+  const db = await tenantDb()
+  const [stocks] = await db.query('SELECT id, quantity, damaged_qty FROM stocks WHERE product_id = ?', [plain])
+  const [variantStocks] = await db.query('SELECT id, variant_id, quantity, damaged_qty FROM product_variant_stocks WHERE product_id = ?', [variable])
+  const order = `filter-test-${Date.now()}`
+  const reserve = (product, variant, branch, quantity, status = 'committed', expires = null) => db.query(
+    'INSERT INTO stock_reservations (id, order_id, product_id, variant_id, branch_id, quantity, status, expires_at) VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?)',
+    [order, product, variant, branch, quantity, status, expires])
+  const clear = () => db.query('DELETE FROM stock_reservations WHERE order_id = ?', [order])
+  // listed = returned by the filter; every listed item must also say in_stock
+  const listed = async (id, branch) => {
+    const r = await call('GET', `/catalog/products?limit=500&sort=name&in_stock=1${branch ? `&branch_id=${branch}` : ''}`)
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.deepEqual(r.json.items.filter(p => !p.in_stock).map(p => p.name), [])
+    return r.json.items.some(p => p.id === id)
+  }
+  try {
+    await db.query('UPDATE stocks SET quantity = IF(branch_id = ?, 2, 0), damaged_qty = 0 WHERE product_id = ?', [main, plain])
+    assert.equal(await listed(plain), true)
+    await reserve(plain, null, main, 1)
+    assert.equal(await listed(plain), true, 'one of two is still free')
+    await reserve(plain, null, main, 1)
+    assert.equal(await listed(plain), false, 'both reserved')
+    await db.query("UPDATE stock_reservations SET status = 'released' WHERE order_id = ?", [order])
+    assert.equal(await listed(plain), true, 'released reservations do not count')
+    await clear()
+    await reserve(plain, null, main, 2, 'active', '2000-01-01 00:00:00')
+    assert.equal(await listed(plain), true, 'expired holds do not count')
+    await clear()
+    assert.equal(await listed(plain, kandy), false, 'no stock in this branch')
+    assert.equal(await listed(plain, main), true)
+
+    // variants: only one variant has anything, in one branch
+    const one = variantStocks.find(v => v.quantity > 0).variant_id
+    await db.query('UPDATE product_variant_stocks SET quantity = IF(variant_id = ? AND branch_id = ?, 1, 0), damaged_qty = 0 WHERE product_id = ?', [one, main, variable])
+    assert.equal(await listed(variable), true)
+    await reserve(variable, one, main, 1)
+    assert.equal(await listed(variable), false, 'the only available variant is reserved')
+    assert.equal(await listed(variable, main), false)
+  } finally {
+    await clear()
+    for (const r of stocks) await db.query('UPDATE stocks SET quantity = ?, damaged_qty = ? WHERE id = ?', [r.quantity, r.damaged_qty, r.id])
+    for (const r of variantStocks) await db.query('UPDATE product_variant_stocks SET quantity = ?, damaged_qty = ? WHERE id = ?', [r.quantity, r.damaged_qty, r.id])
+    await db.end()
+  }
+})
+
 test('timezone: timestamps are stored and returned as UTC (ISO, Z), not shifted by the DB server timezone', async () => {
   const d = await call('GET', `/orders/${orderId}`, { token: customer })
   assert.equal(d.status, 200)
