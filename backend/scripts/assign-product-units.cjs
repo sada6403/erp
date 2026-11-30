@@ -15,6 +15,7 @@ const SAFE_SCHEMA = /_test_/
 
 const UNITS = ['pcs', 'packet', 'kg', 'g', 'l', 'ml', 'box', 'bottle', 'can', 'bundle', 'meter']
 const COUNTED = new Set(['pcs', 'packet', 'box', 'bottle', 'can', 'bundle'])
+const MEASURED = new Set(['kg', 'g', 'l', 'ltr', 'ml', 'meter', 'm'])
 
 // ── Suggested defaults ──────────────────────────────────────────────────
 const SIZE_IN_NAME = /\d+(\.\d+)?\s?(kg|g|gm|ml|l|ltr)(?![a-z])/i
@@ -23,20 +24,36 @@ const PACKAGED = /\b(soap|shampoo|biscuits?|puff|cracker|wafers|toffee|noodles|m
 const LOOSE_OIL = /\boil\b|எண்ணெய்/i
 const LOOSE_GOODS = /\b(rice|sugar|dhal|dal|lentils?|flour|attama|kurakkan|rava|semolina|aval|chickpeas|kadalai|gram|payaru|cowpea|kowppi|urad|ulundu|chilli|pepper|cardamom|cumin|fennel|fenugreek|mustard|coriander|turmeric|masala|powder|tea|saraku|sathuma|rasamusu|tamarind|lime|garlic|onion|netthali|almonds|badam|dates|raisins|plums|jaggery|salt)\b|அரிசி|சீனி|பருப்பு|மாவு|தூள்/i
 
-/** Conservative: only whole-item units are pre-approved. Anything that may be sold loose waits for the owner. */
+/**
+ * Conservative: a unit the shop already set is never changed without approval, and anything that may be sold
+ * loose waits for the owner. Only blank units get a pre-approved whole-item default.
+ */
 function suggest(p) {
   const name = String(p.name || '')
   const unit = String(p.unit || '').trim()
+  const lower = unit.toLowerCase()
   const saleBy = p.sale_by === 'weight' ? 'weight' : 'normal'
   const out = (newUnit, newSaleBy, approve, reason) => ({ unit: newUnit, sale_by: newSaleBy, approve, reason })
-  if ((unit && unit.toLowerCase() !== 'pcs') || saleBy === 'weight') return out(unit || 'kg', saleBy, '', 'already set: left as it is')
-  if (Number(p.variants) > 0) return out('pcs', 'normal', 'yes', 'has variants: counted')
-  if (SIZE_IN_NAME.test(name)) return out('pcs', 'normal', 'yes', 'pack size in the name: counted as pieces')
-  if (PACK_WORDS.test(name)) return out('packet', 'normal', 'yes', 'name says pack / box / dozen')
-  if (PACKAGED.test(name)) return out('pcs', 'normal', 'yes', 'packaged item: counted as pieces')
+  if (saleBy === 'weight') return out(unit || 'kg', saleBy, '', 'already set: left as it is')
+  if (MEASURED.has(lower)) {
+    if (SIZE_IN_NAME.test(name)) return out('pcs', 'normal', '', `CHECK: pack size in the name but the unit is ${unit}: probably counted as pieces`)
+    // Rs 10 or more for one gram or millilitre is almost certainly a per-kg or per-litre price
+    const big = { g: 'kg', ml: 'l' }[lower]
+    if (big && Number(p.selling_price) >= 10) return out(big, 'weight', '', `CHECK: the price looks like per ${big}, not per ${lower}: confirm price and stock are per ${big}`)
+    return out(unit, 'weight', '', `CHECK: unit is ${unit} but sold as whole items: approve to sell loose (price and stock per 1 ${unit})`)
+  }
+  if (lower && lower !== 'pcs') return out(unit, saleBy, '', 'already set: left as it is')
+  // From here the unit is blank, or "pcs", which may be only the default.
+  const whole = (newUnit, reason) => !lower ? out(newUnit, 'normal', 'yes', reason)
+    : newUnit === 'pcs' ? out(unit, 'normal', '', 'no change needed')
+      : out(newUnit, 'normal', '', `optional: ${reason}`)
+  if (Number(p.variants) > 0) return whole('pcs', 'has variants: counted')
+  if (SIZE_IN_NAME.test(name)) return whole('pcs', 'pack size in the name: counted as pieces')
+  if (PACK_WORDS.test(name)) return whole('packet', 'name says pack / box / dozen')
+  if (PACKAGED.test(name)) return whole('pcs', 'packaged item: counted as pieces')
   if (LOOSE_OIL.test(name)) return out('l', 'weight', '', 'CHECK: loose only if the price is per 1 L and stock is counted in litres')
   if (LOOSE_GOODS.test(name)) return out('kg', 'weight', '', 'CHECK: loose only if the price is per 1 kg and stock is counted in kg')
-  return out('pcs', 'normal', 'yes', 'no sign it is sold loose: counted as pieces')
+  return whole('pcs', 'no sign it is sold loose: counted as pieces')
 }
 
 // ── CSV ─────────────────────────────────────────────────────────────────
@@ -115,12 +132,14 @@ async function propose(db, file) {
     const s = suggest(p)
     return { product_id: p.id, sku: p.sku, name: p.name, category: p.category, selling_price: p.selling_price, stock: p.stock, current_unit: p.unit, current_sale_by: p.sale_by, new_unit: s.unit, new_sale_by: s.sale_by, approve: s.approve, reason: s.reason }
   })
+  rows.sort((a, b) => Number(b.reason.startsWith('CHECK')) - Number(a.reason.startsWith('CHECK'))) // decisions first
   fs.writeFileSync(file, toCsv(rows), { flag: 'wx' }) // never overwrite a reviewed file
   const count = f => rows.filter(f).length
   console.log(`${rows.length} active products -> ${file}`)
   console.log(`  pre-approved whole items: ${count(r => r.approve === 'yes')} (pieces ${count(r => r.approve === 'yes' && r.new_unit === 'pcs')}, packets ${count(r => r.approve === 'yes' && r.new_unit === 'packet')})`)
   console.log(`  waiting for your decision (loose?): ${count(r => r.reason.startsWith('CHECK'))}`)
-  console.log(`  already set, left alone: ${count(r => r.reason.startsWith('already'))}`)
+  console.log(`  already set, left alone: ${count(r => r.reason.startsWith('already') || r.reason === 'no change needed')}`)
+  console.log(`  optional relabel (not approved): ${count(r => r.reason.startsWith('optional'))}`)
 }
 
 async function apply(db, file, commit, undoFile) {

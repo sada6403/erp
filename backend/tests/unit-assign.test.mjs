@@ -26,8 +26,21 @@ test('suggestions: only whole items are pre-approved; anything possibly loose wa
   assert.deepEqual(s('சிவப்பு சீனி'), ['kg', 'weight', ''])
   assert.deepEqual(s('Coconut Oil'), ['l', 'weight', ''])
   assert.deepEqual(s('Attakari Rice', { unit: 'kg', sale_by: 'weight' }), ['kg', 'weight', ''])
-  assert.deepEqual(s('Vanilla Essence', { unit: 'ml' }), ['ml', 'normal', ''])
   assert.deepEqual(s('Rice Cooker', { variants: 2 }), ['pcs', 'normal', 'yes'])
+})
+
+test('suggestions on a catalog with units already set: nothing pre-approved; measured-but-whole items are flagged', () => {
+  const r = (name, unit, extra = {}) => suggest({ name, unit, sale_by: 'normal', ...extra })
+  const s = (...a) => { const x = r(...a); return [x.unit, x.sale_by, x.approve, x.reason.split(':')[0]] }
+  assert.deepEqual(s('ATTAKARI', 'kg', { selling_price: 240 }), ['kg', 'weight', '', 'CHECK'])
+  assert.deepEqual(s('Vanilla Essence', 'ml'), ['ml', 'weight', '', 'CHECK'])
+  assert.deepEqual(s('PULI', 'g', { selling_price: '800.000000' }), ['kg', 'weight', '', 'CHECK'])
+  assert.deepEqual(s('Rice Flour 1kg', 'kg'), ['pcs', 'normal', '', 'CHECK'])
+  assert.deepEqual(s('Sun Flower Oil', 'pcs'), ['l', 'weight', '', 'CHECK'])
+  assert.deepEqual(s('Manjal Thool powder', 'pcs'), ['kg', 'weight', '', 'CHECK'])
+  assert.deepEqual(s('LUX SOAP', 'pcs'), ['pcs', 'normal', '', 'no change needed'])
+  assert.deepEqual(s('Match Box', 'pcs'), ['packet', 'normal', '', 'optional'])
+  assert.deepEqual(s('ANCHOR 400G', 'box'), ['box', 'normal', '', 'already set'])
 })
 
 test('CSV: round trip with commas, quotes and Tamil; bad approved rows stop the run; formulas are neutralised', () => {

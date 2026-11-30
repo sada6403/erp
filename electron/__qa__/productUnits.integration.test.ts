@@ -1,4 +1,5 @@
-// The product form's `sale_by` ("Sold by") must be saved on create and on edit, and queued for sync.
+// The product form's fields ("Sold by", brand, wholesale price, "Not for sale", …) must be saved on create and on edit, and
+// queued for sync.
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
@@ -59,6 +60,27 @@ describe('product unit and sold-by', () => {
     const edit = await call('products:update', res.data.id, { unit: 'packet', sale_by: 'normal' })
     expect(edit.success).toBe(true)
     expect(row(res.data.id)).toEqual({ unit: 'packet', sale_by: 'normal' })
+  })
+
+  it('saves every other form field on create, the same way edit does', async () => {
+    const fields = {
+      brand: 'QA Brand', wholesale_price: 650.5, not_for_sale: 1, rack_no: 'R2', sort_name: 'SOFA', isbn: '00123',
+      alert_qty: 0, weight: 12.5, enable_emi: 1, is_manage_stock: 0, fast_product: 1, sale_as_latest_price: 1,
+      employee_commission: 2, commission_type: 'percent', custom_field1: 'Wood', custom_field2: 'Brown', custom_field3: 'Large',
+    }
+    const res = await call('products:create', { name: 'Full Form', sku: 'UNIT-FULL', selling_price: 700, cost_price: 500, ...fields })
+    expect(res.success).toBe(true)
+    const read = (id: string) => db.prepare(`SELECT ${Object.keys(fields).join(', ')} FROM products WHERE id=?`).get(id)
+    expect(read(res.data.id)).toEqual(fields)
+    expect(JSON.parse(queued(res.data.id)!)).toMatchObject(fields)
+  })
+
+  it('accepts true/false for the switches and keeps column defaults for fields not sent', async () => {
+    const flags = await call('products:create', { name: 'Hidden', sku: 'UNIT-HIDDEN', selling_price: 10, not_for_sale: true, is_manage_stock: false })
+    expect(db.prepare('SELECT not_for_sale, is_manage_stock FROM products WHERE id=?').get(flags.data.id)).toEqual({ not_for_sale: 1, is_manage_stock: 0 })
+    const bare = await call('products:create', { name: 'Bare', sku: 'UNIT-BARE', selling_price: 10 })
+    expect(db.prepare('SELECT brand, wholesale_price, not_for_sale, is_manage_stock, alert_qty, commission_type FROM products WHERE id=?').get(bare.data.id))
+      .toEqual({ brand: null, wholesale_price: 0, not_for_sale: 0, is_manage_stock: 1, alert_qty: 5, commission_type: 'fixed' })
   })
 
   it('defaults to whole items, also for an unknown value', async () => {

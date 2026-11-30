@@ -251,4 +251,4 @@ pndroid` project had Expo's grey placeholder as `splashscreen_logo.png` (Androi
 - No schema change. `products.unit` names the unit; `products.sale_by = 'weight'` now means "sold loose by measure" (kg, g, L, ml, m), so older app builds keep working.
 - The server decides display unit and rules (`backend/lib/app/units.ts`): steps 0.25 kg / L / m and 50 g / ml; counted units (pcs, pack, box, bottle, can, bundle) are never sold in decimals.
 - Price and stock are per `unit`. Changing a unit converts neither. Loose liquids should be priced per L: a per-ml price has only 2 decimals.
-- Bulk assign: `backend/scripts/assign-product-units.cjs` (propose, owner review, apply, undo). It refuses any schema that is not a test or staging copy.
+- Bulk assign: `backend/scripts/assign-product-units.cjs` (propose, owner review, apply, undo). It refuses any schema that is not a test or staging copy. A unit the shop already set is never pre-approved for change; kg / g / L / ml products sold as whole items are flagged for the owner.

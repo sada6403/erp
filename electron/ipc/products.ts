@@ -715,8 +715,18 @@ export function registerProductHandlers(ipcMain: IpcMain) {
             .run(request.id)
         }
         sku = resolveProductSku(db,id,rawSku,rawBarcode)
+        // The rest of the product form. Only fields the caller sent are inserted, so the column defaults still apply.
+        const formFields: Record<string, string | number> = {}
+        const sent = (keys: string[], clean: (v: unknown) => string | number) => {
+          for (const k of keys) if (rest[k] !== undefined && rest[k] !== null) formFields[k] = clean(rest[k])
+        }
+        sent(['brand', 'rack_no', 'sort_name', 'isbn', 'custom_field1', 'custom_field2', 'custom_field3', 'commission_type'], v => String(v))
+        sent(['wholesale_price', 'weight', 'alert_qty', 'employee_commission'], v => Number(v) || 0)
+        sent(['not_for_sale', 'enable_emi', 'is_manage_stock', 'fast_product', 'sale_as_latest_price'], v => (v === true || Number(v) === 1 ? 1 : 0))
+        const extraColumns = Object.keys(formFields)
         const productRow = {
           ...rest,
+          ...formFields,
           id,
           branch_id: branch_id ?? null,
           category_id: (rest.category_id as string) || null,
@@ -739,9 +749,11 @@ export function registerProductHandlers(ipcMain: IpcMain) {
         }
         db.prepare(`
           INSERT INTO products (id, branch_id, category_id, supplier_id, sku, barcode, name, description,
-              image_url, unit, sale_by, cost_price, selling_price, tax_rate, discount_pct, min_stock_level, product_type,track_expiry,track_batches)
+              image_url, unit, sale_by, cost_price, selling_price, tax_rate, discount_pct, min_stock_level, product_type,track_expiry,track_batches
+              ${extraColumns.map(c => `, ${c}`).join('')})
           VALUES (@id, @branch_id, @category_id, @supplier_id, @sku, @barcode, @name, @description,
-              @image_url, @unit, @sale_by, @cost_price, @selling_price, @tax_rate, @discount_pct, @min_stock_level, @product_type,@track_expiry,@track_batches)
+              @image_url, @unit, @sale_by, @cost_price, @selling_price, @tax_rate, @discount_pct, @min_stock_level, @product_type,@track_expiry,@track_batches
+              ${extraColumns.map(c => `, @${c}`).join('')})
         `).run(productRow)
         if(opening_batch){
           if(productType!=='simple')throw new Error('Use individual stock entries for variant batches')
