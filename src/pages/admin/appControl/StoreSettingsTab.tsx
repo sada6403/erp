@@ -3,24 +3,38 @@ import toast from 'react-hot-toast'
 
 export default function StoreSettingsTab() {
   const [s, setS] = useState<Record<string, string> | null>(null)
+  const [saved, setSaved] = useState<Record<string, string>>({})
+  const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([])
   const [saving, setSaving] = useState(false)
+  const loadSettings = useCallback(async () => {
+    try {
+      const r = await window.api.onlineStore.settingsGet()
+      if (r.success) { setS(r.data); setSaved(r.data) } else toast.error(r.error || 'Failed to load settings')
+    } catch (err) { toast.error('Failed to load settings: ' + String(err)) }
+  }, [])
+  useEffect(() => { void loadSettings() }, [loadSettings])
   useEffect(() => {
-    window.api.onlineStore.settingsGet()
-      .then((r: any) => { if (r.success) setS(r.data); else toast.error(r.error || 'Failed to load settings') })
-      .catch((err: unknown) => toast.error('Failed to load settings: ' + String(err)))
+    window.api.onlineStore.deliveryList()
+      .then((r: any) => { if (r.success) setBranches(r.data) })
+      .catch(() => {})
   }, [])
   if (!s) return <p className="p-6 text-slate-500 text-sm">Loading…</p>
   const set = (k: string, v: string) => setS({ ...s, [k]: v })
+  // Only what was edited is sent, so a PC that has not synced yet cannot overwrite the other settings with old values.
+  const changes = Object.fromEntries(Object.entries(s).filter(([k, v]) => v !== saved[k]))
+  const dirty = Object.keys(changes).length > 0
   const save = async () => {
     setSaving(true)
     try {
-      const res = await window.api.onlineStore.settingsSave(s)
-      if (res.success) toast.success('Saved. Changes reach the app after the next sync.'); else toast.error(res.error)
+      const res = await window.api.onlineStore.settingsSave(changes)
+      if (res.success) { toast.success('Saved. Changes reach the app after the next sync.'); await loadSettings() } else toast.error(res.error)
     } catch (err) {
       toast.error('Failed to save: ' + String(err))
     } finally { setSaving(false) }
   }
   const ordering = s.ordering_enabled === '1'
+  const bank = s.bank_transfer_enabled === '1'
+  const branchMissing = !!s.default_branch_id && !branches.some(b => b.id === s.default_branch_id)
   return <div className="p-6 max-w-2xl space-y-5">
     <div className="flex items-center justify-between rounded-lg bg-surface-800 p-4">
       <div><p className="font-medium">Accept orders from the app</p><p className="text-xs text-slate-500">Turn off to stop new app orders (browsing still works).</p></div>
@@ -35,11 +49,30 @@ export default function StoreSettingsTab() {
         <input className="input mt-1" type="number" min={0} value={s.delivery_free_over} onChange={e => set('delivery_free_over', e.target.value)} /></div>
       <div><label className="text-xs text-slate-400">Minimum app version</label>
         <input className="input mt-1" placeholder="1.0.0" value={s.min_app_version} onChange={e => set('min_app_version', e.target.value)} />
-        <p className="text-xs text-slate-500 mt-1">Older versions are asked to update before they can continue.</p></div>
+        <p className="text-xs text-slate-500 mt-1">Older versions are asked to update. Used only until a version is saved under App Versions; after that, App Versions decides.</p></div>
       <div><label className="text-xs text-slate-400">App download link (used in invites)</label>
         <input className="input mt-1" placeholder="https://" value={s.download_link} onChange={e => set('download_link', e.target.value)} /></div>
+      <div><label className="text-xs text-slate-400" htmlFor="store-eta">Delivery date on new orders (days)</label>
+        <input id="store-eta" className="input mt-1" type="number" min={0} max={90} value={s.estimated_delivery_days} onChange={e => set('estimated_delivery_days', e.target.value)} />
+        <p className="text-xs text-slate-500 mt-1">The expected date shown at checkout and on the order. 0 or blank shows no date.</p></div>
+      <div><label className="text-xs text-slate-400" htmlFor="store-branch">Branch that receives app orders</label>
+        <select id="store-branch" className="input mt-1" value={s.default_branch_id} onChange={e => set('default_branch_id', e.target.value)}>
+          <option value="">Automatic (oldest active branch)</option>
+          {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+          {branchMissing && <option value={s.default_branch_id}>Saved branch (not active on this PC)</option>}
+        </select>
+        <p className="text-xs text-slate-500 mt-1">Used when the app does not name a branch. Stock is checked and reserved there.</p></div>
     </div>
-    <button className="btn-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save settings'}</button>
+    <div className="rounded-lg bg-surface-800 p-4 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <div><p className="font-medium">Bank transfer payment</p><p className="text-xs text-slate-500">Cash on delivery is always offered. Turn this off to hide bank transfer at checkout.</p></div>
+        <button className={`${bank ? 'btn-primary' : 'btn-secondary'} btn-sm flex-shrink-0 whitespace-nowrap`} onClick={() => set('bank_transfer_enabled', bank ? '0' : '1')}>{bank ? 'Bank transfer ON' : 'Bank transfer OFF'}</button>
+      </div>
+      <div><label className="text-xs text-slate-400" htmlFor="store-bank">Bank account details shown at checkout</label>
+        <textarea id="store-bank" className="input mt-1" rows={4} maxLength={1000} placeholder={'Account name\nBank and branch\nAccount number'} value={s.bank_transfer_instructions} onChange={e => set('bank_transfer_instructions', e.target.value)} />
+        {bank && !s.bank_transfer_instructions.trim() && <p className="text-xs text-amber-400 mt-1">No account details: customers who choose bank transfer see only a general note, with no account to pay into.</p>}</div>
+    </div>
+    <button className="btn-primary" disabled={saving || !dirty} onClick={save}>{saving ? 'Saving…' : 'Save settings'}</button>
     <DeliveryTimeSection />
   </div>
 }

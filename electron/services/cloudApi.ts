@@ -325,6 +325,16 @@ export class CloudApi {
     return this.request('/api/app/v1/admin/staff/targets', { method: 'POST', body: JSON.stringify(input), signal: AbortSignal.timeout(30_000) })
   }
 
+  async staffCollections(week: string | undefined, month: string | undefined): Promise<Record<string, unknown>> {
+    const q = new URLSearchParams({ ...(week ? { week } : {}), ...(month ? { month } : {}) }).toString()
+    return this.request(`/api/app/v1/admin/staff/collections${q ? `?${q}` : ''}`, { signal: AbortSignal.timeout(60_000) })
+  }
+
+  async staffActivity(staffId: string, from: string, to: string): Promise<Record<string, unknown>> {
+    const q = new URLSearchParams({ staff_id: staffId, from, to }).toString()
+    return this.request(`/api/app/v1/admin/staff/activity?${q}`, { signal: AbortSignal.timeout(60_000) })
+  }
+
   private async requestBinary(path: string): Promise<{ contentType: string; bytes: Buffer }> {
     requireLiveNetwork()
     const fetchFn = (typeof net !== 'undefined' && typeof net.fetch === 'function') ? net.fetch : fetch

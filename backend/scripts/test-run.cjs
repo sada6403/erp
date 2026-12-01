@@ -19,6 +19,9 @@ try {
   // Changes product units, so it runs after the API suites.
   const u = run(['--env-file=.env', '--test', 'tests/unit-assign.test.mjs'])
   code = code || (u.status ?? 1)
+  // Adds its own agents, so it runs apart from the suites that list them.
+  const a = run(['--env-file=.env', '--test', 'tests/staff-activity.test.mjs'])
+  code = code || (a.status ?? 1)
   // Wipes the test tenant's business data, so it runs alone and last.
   const c = run(['--env-file=.env', '--test', 'tests/clear-data.test.mjs'])
   code = code || (c.status ?? 1)

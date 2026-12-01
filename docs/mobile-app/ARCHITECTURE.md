@@ -504,9 +504,15 @@ App: `GET/POST /smartbuy/join-requests` (roles agent, customer; multipart `nic_f
 POS key (`x-api-key`): `GET /admin/join-requests[?status]`, `GET /admin/join-requests/{id}/photo?side=front|back`, `POST /admin/join-requests/{id}/decision {decision: approve|reject, reason?}`; `GET /admin/payment-slips[?status]`, `GET /admin/payment-slips/{id}/image`, `POST /admin/payment-slips/{id}/decision {decision: verify|reject, reason?}`.
 Cloud-only tables: `smartbuy_join_requests`, `order_payment_slips`. Private image store: `PRIVATE_UPLOAD_DIR`. Details: DECISIONS 2026-11-12 Step 6.
 
+### 18.10 Agent collections and activity (POS, built 2026-12-01)
+POS key (`x-api-key`), read only, no schema change, types in `contracts/agentActivity.ts`. POS: Sales Team > Collections & activity (`salesTeam:collections`, `salesTeam:activity`).
+- `GET /admin/staff/collections?week=YYYY-MM-DD&month=YYYY-MM` (both default to now): per agent `week` and `month` figures `{confirmed, confirmed_count, waiting, waiting_count, rejected_count, new_members, visits, deliveries}` plus current `members`. The week is Monday to Sunday (Sri Lanka) around the given day. `confirmed` uses the same contribution statuses as the target achievement; `waiting` is `pending` / `pending_verification`. Lists every active agent plus anyone with figures or members.
+- `GET /admin/staff/activity?staff_id=&from=&to=` (Sri Lanka dates, both included, at most 93 days): `collection`, `visit`, `member`, `delivery` and `sale` rows, newest first, at most 200 of each (`truncated`). Names but no phone numbers. Unknown agent 404.
+- Not covered: orders placed by an agent for a customer are not recorded (agent-assisted ordering is not built).
+
 ## 19. App Control (home banners and home layout)
 
-POS: sidebar group **App Control** (Super Admin only) -> `/admin/app-control/:tab`. Tabs: Banners, Home page, Products (featured toggle, flash deals read-only, show/hide in app), Store settings (ordering on/off, maintenance message, delivery fee, delivery time per branch: moved from Online Store), App Access, Reviews, App Versions, Announcements (placeholder, "Coming in v1.1"). Old routes `/admin/online-store`, `/admin/app-access`, `/admin/reviews`, `/admin/app-versions` redirect to the matching tab. App Requests and Sales Team stay in their own pages.
+POS: sidebar group **App Control** (Super Admin only) -> `/admin/app-control/:tab`. Tabs: Banners, Home page, Products (featured toggle, flash deals read-only, show/hide in app), Store settings (ordering on/off, maintenance message, delivery fee, bank transfer on/off and account details, delivery date in days, branch that receives app orders, delivery time per branch: moved from Online Store), App Access, Reviews, App Versions, Announcements (placeholder, "Coming in v1.1"). Old routes `/admin/online-store`, `/admin/app-access`, `/admin/reviews`, `/admin/app-versions` redirect to the matching tab. App Requests and Sales Team stay in their own pages.
 
 **Data path** (same as Online Store): POS SQLite -> `sync_queue` -> cloud MySQL; `app_banners` and `app_settings` were already in `ALLOWED_TABLES` and the desktop pull list, so no sync code changed.
 

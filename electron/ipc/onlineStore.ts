@@ -22,12 +22,15 @@ function requireAdmin(): Json {
 // Keys must match backend/lib/app/settings.ts SETTING_DEFAULTS.
 export const STORE_SETTING_KEYS = [
   'ordering_enabled', 'maintenance_message', 'min_app_version', 'delivery_flat_fee',
-  'delivery_free_over', 'download_link',
+  'delivery_free_over', 'download_link', 'bank_transfer_enabled', 'bank_transfer_instructions',
+  'default_branch_id', 'estimated_delivery_days',
 ] as const
 const DEFAULTS: Record<string, string> = {
   ordering_enabled: '1', maintenance_message: '', min_app_version: '1.0.0',
   delivery_flat_fee: '0', delivery_free_over: '', download_link: '',
+  bank_transfer_enabled: '1', bank_transfer_instructions: '', default_branch_id: '', estimated_delivery_days: '2',
 }
+const isOn = (v: unknown) => (v === true || v === '1' || v === 1 ? '1' : '0')
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
 
 function getCloud(): CloudApi {
@@ -234,7 +237,20 @@ export function registerOnlineStoreHandlers(ipcMain: IpcMain) {
   safeHandle(ipcMain, 'onlineStore:settings:save', async (_e, p: Json) => {
     const caller = requireAdmin()
     const next: Record<string, string> = {}
-    if (p.ordering_enabled !== undefined) next.ordering_enabled = p.ordering_enabled === true || p.ordering_enabled === '1' || p.ordering_enabled === 1 ? '1' : '0'
+    if (p.ordering_enabled !== undefined) next.ordering_enabled = isOn(p.ordering_enabled)
+    if (p.bank_transfer_enabled !== undefined) next.bank_transfer_enabled = isOn(p.bank_transfer_enabled)
+    if (p.bank_transfer_instructions !== undefined) next.bank_transfer_instructions = String(p.bank_transfer_instructions).trim().slice(0, 1000)
+    if (p.estimated_delivery_days !== undefined) {
+      const raw = String(p.estimated_delivery_days).trim()
+      const n = raw === '' ? 0 : Number(raw)
+      if (!Number.isInteger(n) || n < 0 || n > 90) throw new Error('Delivery date must be a whole number of days (0-90)')
+      next.estimated_delivery_days = String(n)
+    }
+    if (p.default_branch_id !== undefined) {
+      const branch = String(p.default_branch_id ?? '').trim()
+      if (branch && !getDb().prepare('SELECT 1 FROM branches WHERE id=? AND is_active=1').get(branch)) throw new Error('Choose an active branch')
+      next.default_branch_id = branch
+    }
     if (p.maintenance_message !== undefined) next.maintenance_message = String(p.maintenance_message).trim().slice(0, 500)
     if (p.min_app_version !== undefined) {
       const v = String(p.min_app_version).trim()
@@ -254,6 +270,7 @@ export function registerOnlineStoreHandlers(ipcMain: IpcMain) {
       if (l && !/^https?:\/\//i.test(l)) throw new Error('Download link must start with http:// or https://')
       next.download_link = l.slice(0, 300)
     }
+    if (!Object.keys(next).length) return { success: true }
     const db = getDb()
     for (const [key, value] of Object.entries(next)) {
       const existing = db.prepare('SELECT id FROM app_settings WHERE setting_key=?').get(key) as { id: string } | undefined

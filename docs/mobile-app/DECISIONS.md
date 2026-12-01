@@ -267,3 +267,12 @@ pndroid` project had Expo's grey placeholder as `splashscreen_logo.png` (Androi
 - Cancel (POS): managers (`all` or `employees`), own branch, reason required, kept in `audit_logs` (`ORDER_CANCELLED`); no schema change. An order with a standing invoice is cancelled only after the invoice is. The cloud releases the reservation and notifies the customer on sync; the reason is not sent.
 - Before a POS status change or cancel, the PC asks `/api/sync/related` for the order (6 s limit). An order that moved there, or on this PC since the screen loaded, is skipped with a warning. Offline, the change is saved with a warning. Convert to invoice is re-checked the same way, before any stock is deducted.
 - Release order: POS first (all PCs), then the backend: the new agent-route refusal needs a POS that can invoice an already dispatched order.
+
+### 2026-12-01: App settings and agent collections in the POS (v1.1)
+- Store settings now edits `bank_transfer_enabled`, `bank_transfer_instructions`, `estimated_delivery_days` and `default_branch_id`, which the server already read but no screen set. No server change.
+- Saving sends only the edited settings, so a PC with old data cannot overwrite the rest. Two PCs editing the same setting is still last-write-wins.
+- Weekly and monthly collections are Smart Buy contributions by `collected_by_agent_id`, dated by `paid_at`. Confirmed and waiting app cash are shown apart. Sales invoices are listed in the activity log as "Sale credited" and are not added to collections.
+- Weeks are Monday to Sunday, Sri Lanka time.
+- No "orders placed on behalf" in the log: nothing records who placed an order for a customer. It needs a new column when agent-assisted ordering is built.
+- Not built: announcements, a cash-on-delivery switch, a Smart Buy switch in the POS (stays with the super admin).
+- The collections tab needs the updated server; against an older one it says the report is not there yet.

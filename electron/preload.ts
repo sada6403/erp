@@ -378,6 +378,8 @@ const api = {
     overview:    (period?: string) => ipcRenderer.invoke('salesTeam:overview', period),
     targets:     (staffId: string) => ipcRenderer.invoke('salesTeam:targets', staffId),
     setTarget:   (input: unknown) => ipcRenderer.invoke('salesTeam:setTarget', input),
+    collections: (params: { week?: string; month?: string }) => ipcRenderer.invoke('salesTeam:collections', params),
+    activity:    (params: { staff_id: string; from: string; to: string }) => ipcRenderer.invoke('salesTeam:activity', params),
   },
   productReviews: {
     list:      (filters?: unknown) => ipcRenderer.invoke('productReviews:list', filters),

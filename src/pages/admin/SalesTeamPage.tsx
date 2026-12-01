@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { RefreshCw, UserPlus } from 'lucide-react'
 import PageHeader from '@/components/shared/PageHeader'
 import Modal from '@/components/shared/Modal'
+import CollectionsTab from './salesTeam/CollectionsTab'
 import toast from 'react-hot-toast'
 
 interface Member {
@@ -22,6 +23,7 @@ const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits
 const thisMonth = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7)
 
 export default function SalesTeamPage() {
+  const [tab, setTab] = useState<'targets' | 'collections'>('targets')
   const [period, setPeriod] = useState(thisMonth())
   const [rows, setRows] = useState<Member[]>([])
   const [assign, setAssign] = useState<{ items: Assignment[]; agents: Agent[]; levels: Level[] }>({ items: [], agents: [], levels: [] })
@@ -64,11 +66,16 @@ export default function SalesTeamPage() {
   }
 
   return <div className="flex flex-col h-full overflow-hidden">
-    <PageHeader title="Sales Team" subtitle="Hierarchy, monthly targets and target vs achievement (data comes from the mobile app and the invoices)"
-      actions={<div className="flex gap-2">
+    <PageHeader title="Sales Team" subtitle="Hierarchy, targets and what each agent collected (data comes from the mobile app and the invoices)"
+      actions={tab === 'targets' ? <div className="flex gap-2">
         <button className="btn-secondary btn-sm" onClick={load}><RefreshCw size={14} /> Refresh</button>
         <button className="btn-primary btn-sm" onClick={() => setAddFor({})}><UserPlus size={14} /> Add person</button>
-      </div>} />
+      </div> : undefined} />
+    <div className="flex gap-2 px-6 pt-3" role="tablist">
+      {([['targets', 'Targets'], ['collections', 'Collections & activity']] as const).map(([key, label]) =>
+        <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'} onClick={() => setTab(key)}>{label}</button>)}
+    </div>
+    {tab === 'collections' ? <CollectionsTab /> : <>
     <div className="flex items-center gap-3 px-6 py-3 border-b border-slate-800">
       <label className="text-xs text-slate-400">Month</label>
       <input type="month" className="input w-40" value={period} onChange={e => e.target.value && setPeriod(e.target.value)} />
@@ -96,6 +103,7 @@ export default function SalesTeamPage() {
         {!ordered.length && <tr><td colSpan={8} className="table-cell text-center text-slate-500 py-10">Nobody is on the sales hierarchy yet. Add the Director first, then everyone under them.</td></tr>}
       </tbody></table>
     </div>
+    </>}
     {addFor && <AssignModal initial={addFor.staff_id} data={assign} rank={rank} onClose={() => setAddFor(null)} onDone={() => { setAddFor(null); void load() }} />}
     {targetFor && <TargetModal member={targetFor} period={period} onClose={() => setTargetFor(null)} onDone={() => { setTargetFor(null); void load() }} />}
   </div>

@@ -29,6 +29,13 @@ function getCloud(): CloudApi {
 }
 const audit = (caller: Json, action: string, table: string, recordId: string, newValues: Json) =>
   logAudit(getDb(), { userId: (caller.id as string) || null, branchId: (caller.branch_id as string) || null, action, tableName: table, recordId, newValues })
+// A server without these routes answers with its HTML "page not found", which means nothing to the person reading it.
+async function report<T>(read: Promise<T>): Promise<T> {
+  try { return await read } catch (err) {
+    if (err instanceof Error && err.message.trimStart().startsWith('<')) throw new Error('The cloud server does not have this report yet. It appears after the server is updated.')
+    throw err
+  }
+}
 
 export function registerSalesTeamHandlers(ipcMain: IpcMain) {
   safeHandle(ipcMain, 'salesTeam:assignments', async () => {
@@ -58,6 +65,14 @@ export function registerSalesTeamHandlers(ipcMain: IpcMain) {
   safeHandle(ipcMain, 'salesTeam:targets', async (_e, staffId: string) => {
     requireAdmin()
     return { success: true, data: (await getCloud().staffTargets(String(staffId))).items }
+  })
+  safeHandle(ipcMain, 'salesTeam:collections', async (_e, p: Json = {}) => {
+    requireAdmin()
+    return { success: true, data: await report(getCloud().staffCollections(p.week ? String(p.week) : undefined, p.month ? String(p.month) : undefined)) }
+  })
+  safeHandle(ipcMain, 'salesTeam:activity', async (_e, p: Json = {}) => {
+    requireAdmin()
+    return { success: true, data: await report(getCloud().staffActivity(String(p.staff_id || ''), String(p.from || ''), String(p.to || ''))) }
   })
   safeHandle(ipcMain, 'salesTeam:setTarget', async (_e, input: Json) => {
     const caller = requireAdmin()
