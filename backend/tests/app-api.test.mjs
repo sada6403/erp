@@ -380,6 +380,80 @@ test('agent: customer role 403, no token 401, wrong key 401, unknown member 404'
   }
   assert.equal((await call('GET', '/agent/members/00000000-0000-0000-0000-000000000000', { token: agent })).status, 404)
 })
+test('agent delivery: an app order cannot be started or completed until it has a standing invoice', async () => {
+  const id = seed.delivery_order_id
+  const db = await tenantDb()
+  const invoiceId = 'gate-test-inv'
+  const clear = async () => {
+    await db.query('DELETE FROM invoices WHERE id = ?', [invoiceId])
+    await db.query("DELETE FROM stock_reservations WHERE id = 'gate-test-res'")
+  }
+  const state = async () => {
+    const [[o]] = await db.query('SELECT status FROM customer_orders WHERE id = ?', [id])
+    const [[r]] = await db.query("SELECT status FROM stock_reservations WHERE id = 'gate-test-res'")
+    return [o.status, r.status]
+  }
+  try {
+    assert.ok(['127.0.0.1', 'localhost'].includes(process.env.MYSQL_HOST), 'tests only touch a local database')
+    await clear()
+    await db.query("DELETE FROM invoices WHERE id = 'cod-test-inv' OR source_order_id = ?", [id])
+    await db.query("UPDATE customer_orders SET channel = 'app', status = 'ready_for_delivery', invoice_id = NULL, delivered_at = NULL WHERE id = ?", [id])
+    const [[o]] = await db.query('SELECT branch_id, customer_id FROM customer_orders WHERE id = ?', [id])
+    const [[cashier]] = await db.query('SELECT id FROM users LIMIT 1')
+    await db.query("INSERT INTO stock_reservations (id, order_id, product_id, branch_id, quantity, status) VALUES ('gate-test-res', ?, ?, ?, 1, 'committed')", [id, seed.product_ids[0], o.branch_id])
+    const otp = (await call('GET', `/orders/${id}`, { token: customer })).json.delivery_otp
+    const refused = async why => {
+      for (const [p, body] of [['status', { status: 'in_transit' }], ['complete', { otp, event_id: `gate-${why}-${Date.now()}` }]]) {
+        const r = await call('POST', `/agent/deliveries/${id}/${p}`, { token: agent, body })
+        assert.equal(r.status, 409, `${why} ${p}: ${JSON.stringify(r.json)}`)
+        assert.equal(r.json.error.code, 'ORDER_NOT_INVOICED')
+      }
+    }
+
+    await refused('none')
+    assert.deepEqual(await state(), ['ready_for_delivery', 'committed'], 'nothing moved, stock still reserved')
+    await db.query("UPDATE customer_orders SET status = 'dispatched' WHERE id = ?", [id]) // an older POS can still dispatch without an invoice
+    await refused('dispatched')
+    assert.deepEqual(await state(), ['dispatched', 'committed'])
+    await db.query("UPDATE customer_orders SET status = 'ready_for_delivery' WHERE id = ?", [id])
+    await db.query(`INSERT INTO invoices (id, invoice_number, branch_id, customer_id, cashier_id, status, bill_type, subtotal, total_amount, source_order_id)
+      VALUES (?, 'TEST-GATE-0001', ?, ?, ?, 'cancelled', 'RETAIL', 10, 10, ?)`, [invoiceId, o.branch_id, o.customer_id, cashier.id, id])
+    await refused('cancelled-invoice')
+    assert.deepEqual(await state(), ['ready_for_delivery', 'committed'])
+
+    await db.query("UPDATE invoices SET status = 'completed' WHERE id = ?", [invoiceId])
+    const ok = await call('POST', `/agent/deliveries/${id}/status`, { token: agent, body: { status: 'in_transit' } })
+    assert.equal(ok.status, 200, JSON.stringify(ok.json))
+    assert.deepEqual(await state(), ['in_transit', 'released'])
+  } finally {
+    await clear()
+    await db.end()
+  }
+})
+
+test('POS cancel arriving by sync releases the reserved stock', async () => {
+  const productId = seed.product_ids[5]
+  const db = await tenantDb()
+  try {
+    await db.query('UPDATE stocks SET quantity = IF(branch_id = ?, 1, 0), damaged_qty = 0 WHERE product_id = ?', [seed.branches.main, productId])
+    const available = async () => (await call('GET', `/catalog/products?limit=500&branch_id=${seed.branches.main}`)).json.items.find(p => p.id === productId).available_qty
+    const order = await call('POST', '/orders', { token: customer, headers: { 'idempotency-key': `pos-cancel-${Date.now()}` }, body: { items: [{ product_id: productId, quantity: 1 }], branch_id: seed.branches.main, payment_method: 'cod', address: { recipient_name: 'Anula', phone: '0771110001', line1: '10 Temple Road', city: 'Colombo' } } })
+    assert.equal(order.status, 201, JSON.stringify(order.json))
+    assert.equal(await available(), 0)
+
+    const push = await fetch(`${BASE}/api/sync/push`, {
+      method: 'POST', headers: { 'x-api-key': seed.pos_api_key, 'content-type': 'application/json' },
+      body: JSON.stringify({ table: 'customer_orders', operation: 'UPDATE', recordId: order.json.id, record: { id: order.json.id, status: 'cancelled' }, eventId: `evt-pos-cancel-${Date.now()}` }),
+    })
+    assert.equal(push.status, 200, await push.text())
+
+    const [reservations] = await db.query('SELECT status FROM stock_reservations WHERE order_id = ?', [order.json.id])
+    assert.deepEqual(reservations.map(r => r.status), ['released'])
+    assert.equal(await available(), 1)
+    assert.equal((await call('GET', `/orders/${order.json.id}`, { token: customer })).json.status, 'cancelled')
+  } finally { await db.end() }
+})
+
 test('agent delivery: wrong OTP 400, correct OTP completes once (idempotent), other agent order is 404', async () => {
   const id = seed.delivery_order_id
   // Re-arm the seeded order so the suite can be re-run (LOCAL test DB only).

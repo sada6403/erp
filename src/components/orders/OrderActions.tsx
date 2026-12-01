@@ -1,20 +1,35 @@
-// The per-order buttons (convert to invoice, assign agent, next status) and their dialogs, shared by the orders list
-// and the order detail page.
+// The per-order buttons (convert to invoice, assign agent, next status, cancel) and their dialogs, shared by the orders
+// list and the order detail page.
 import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import Modal from '@/components/shared/Modal'
+import CancelOrderModal from '@/components/orders/CancelOrderModal'
 import { useAuthStore } from '@/store/authStore'
-import { CLOSED_STATUSES, CONVERTIBLE_STATUSES, nextStatus, statusLabel } from '@/lib/orderStatus'
+import { CLOSED_STATUSES, CONVERTIBLE_STATUSES, SHIPPED_STATUSES, nextStatus, statusLabel } from '@/lib/orderStatus'
+
+const usePermissions = (): Record<string, unknown> =>
+  (useAuthStore().user as { role?: { permissions?: Record<string, unknown> } } | null)?.role?.permissions || {}
 
 export default function OrderActions({ order, onChanged }: { order: Record<string, unknown>; onChanged: () => void }) {
-  const [dialog, setDialog] = useState<'assign' | 'convert' | null>(null)
+  const [dialog, setDialog] = useState<'assign' | 'convert' | 'cancel' | null>(null)
+  const perms = usePermissions()
   const status = String(order.status)
   const next = nextStatus(status)
+  const open = !CLOSED_STATUSES.includes(status)
+  const invoiceCancelled = order.invoice_status === 'cancelled'
+  const needsInvoice = order.channel === 'app' && !!next && SHIPPED_STATUSES.includes(next) && (!order.invoice_number || invoiceCancelled)
   const advance = async () => {
     if (!next) return
     try {
-      const res = await window.api.orders.updateStatus(order.id, next)
-      if (res.success) { toast.success(`Order marked ${statusLabel(next)}`); onChanged() } else toast.error(res.error)
+      const res = await window.api.orders.updateStatus(order.id, next, { expected_status: status })
+      if (res.success) {
+        toast.success(`Order marked ${statusLabel(next)}`)
+        if (res.warning) toast(res.warning, { icon: '⚠️', duration: 8000 })
+        onChanged()
+      } else {
+        toast.error(res.error)
+        if (res.changed) onChanged()
+      }
     } catch (err) {
       toast.error('Failed to update order status: ' + String(err))
     }
@@ -23,13 +38,17 @@ export default function OrderActions({ order, onChanged }: { order: Record<strin
   // Clicks here (and in the dialogs) must not open the order row underneath.
   return <div className="flex gap-2" onClick={e => e.stopPropagation()}>
     {order.channel === 'app' && (order.invoice_number
-      ? <span className="badge-green" title="Invoice created">Inv {String(order.invoice_number)}</span>
+      ? invoiceCancelled
+        ? <span className="badge-yellow" title="Invoice cancelled">Inv {String(order.invoice_number)} cancelled</span>
+        : <span className="badge-green" title="Invoice created">Inv {String(order.invoice_number)}</span>
       : CONVERTIBLE_STATUSES.includes(status) && <button className="btn-primary btn-sm" onClick={() => setDialog('convert')}>Convert to invoice</button>)}
-    {!CLOSED_STATUSES.includes(status) &&
-      <button className="btn-ghost btn-sm" onClick={() => setDialog('assign')}>{order.assigned_agent_id ? 'Change agent' : 'Assign agent'}</button>}
-    {next && <button className="btn-secondary btn-sm capitalize" onClick={advance}>Mark {statusLabel(next)}</button>}
+    {open && <button className="btn-ghost btn-sm" onClick={() => setDialog('assign')}>{order.assigned_agent_id ? 'Change agent' : 'Assign agent'}</button>}
+    {next && <button className="btn-secondary btn-sm capitalize" onClick={advance} disabled={needsInvoice}
+      title={needsInvoice ? (invoiceCancelled ? 'Its invoice was cancelled: cancel this order' : 'Convert to invoice first') : undefined}>Mark {statusLabel(next)}</button>}
+    {open && Boolean(perms.all || perms.employees) && <button className="btn-ghost btn-sm text-red-400" onClick={() => setDialog('cancel')}>Cancel order</button>}
     {dialog === 'assign' && <AssignAgentModal order={order} onClose={() => setDialog(null)} onDone={done} />}
     {dialog === 'convert' && <ConvertModal order={order} onClose={() => setDialog(null)} onDone={done} />}
+    {dialog === 'cancel' && <CancelOrderModal order={order} onClose={() => setDialog(null)} onDone={done} />}
   </div>
 }
 
@@ -63,8 +82,7 @@ function AssignAgentModal({ order, onClose, onDone }: { order: Record<string, un
 }
 
 function ConvertModal({ order, onClose, onDone }: { order: Record<string, unknown>; onClose: () => void; onDone: () => void }) {
-  const { user } = useAuthStore()
-  const perms = ((user as { role?: { permissions?: Record<string, unknown> } } | null)?.role?.permissions) || {}
+  const perms = usePermissions()
   const canEditPrice = Boolean(perms.all || perms.reports || perms.employees || perms.settings || perms.branches)
   const [lines, setLines] = useState<{ id: string; product_name: string; quantity: number; unit?: string; unit_price: number }[]>([])
   const [prices, setPrices] = useState<Record<string, number>>({})

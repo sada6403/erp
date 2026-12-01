@@ -425,6 +425,7 @@ const api = {
     create:       (payload: unknown) => ipcRenderer.invoke('orders:create', payload),
     updateStatus: (id: string, status: string, payload?: unknown) => ipcRenderer.invoke('orders:updateStatus', id, status, payload),
     bulkUpdateStatus: (ids: string[], action: 'confirm' | 'dispatch', options?: unknown) => ipcRenderer.invoke('orders:bulkUpdateStatus', ids, action, options),
+    cancel: (id: string, reason: string, options?: unknown) => ipcRenderer.invoke('orders:cancel', id, reason, options),
     agentsForOrder: (orderId: string) => ipcRenderer.invoke('orders:agentsForOrder', orderId),
     assignAgent:    (orderId: string, agentId: string | null) => ipcRenderer.invoke('orders:assignAgent', orderId, agentId),
     convertToInvoice: (orderId: string, input?: unknown) => ipcRenderer.invoke('orders:convertToInvoice', orderId, input),

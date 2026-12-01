@@ -798,6 +798,7 @@
     "IDEMPOTENCY_CONFLICT": "This order was already submitted.",
     "IDEMPOTENCY_KEY_REQUIRED": "Please try again.",
     "ORDER_NOT_CANCELLABLE": "This order can no longer be cancelled.",
+    "ORDER_NOT_INVOICED": "The branch has not invoiced this order yet. Ask the branch to create the invoice, then try again.",
     "OTP_INVALID": "Wrong delivery code.",
     "CODE_INVALID": "Wrong code.",
     "CODE_EXPIRED": "Code expired. Request a new one.",

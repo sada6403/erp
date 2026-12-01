@@ -276,6 +276,29 @@ describe('Convert app order to invoice', () => {
     expect([after.p, after.d]).toEqual([550, 0])
   })
 
+  it('cannot be dispatched before it is invoiced; one that left without an invoice is invoiced without moving it back', async () => {
+    sharedStoreData.app_settings = {}
+    setSession(ADMIN)
+    seedStockedProduct('ao-p21', 100, [{ qty: 5, cost: 50, date: '2026-01-01' }])
+    const statusOf = (id: string) => (db.prepare('SELECT status s FROM customer_orders WHERE id=?').get(id) as { s: string }).s
+
+    seedAppOrder('ao-o21', 'ao-p21', 2, 100, { status: 'ready_for_delivery' })
+    expect(await call('orders:updateStatus', 'ao-o21', 'dispatched')).toMatchObject({ success: false, error: 'Convert to invoice first' })
+    expect([statusOf('ao-o21'), stockOf('ao-p21')]).toEqual(['ready_for_delivery', 5])
+    expect((await call('orders:convertToInvoice', 'ao-o21')).success).toBe(true)
+    expect((await call('orders:updateStatus', 'ao-o21', 'dispatched')).success).toBe(true)
+    expect([statusOf('ao-o21'), stockOf('ao-p21')]).toEqual(['dispatched', 3])
+
+    seedAppOrder('ao-o22', 'ao-p21', 1, 100, { status: 'in_transit' })
+    db.prepare('DELETE FROM sync_queue').run()
+    expect((await call('orders:convertToInvoice', 'ao-o22')).success).toBe(true)
+    expect([statusOf('ao-o22'), stockOf('ao-p21')]).toEqual(['in_transit', 2])
+    const pushed = db.prepare("SELECT payload FROM sync_queue WHERE table_name='customer_orders' AND record_id='ao-o22'").get() as { payload: string }
+    expect(JSON.parse(pushed.payload)).toHaveProperty('invoice_id')
+    expect(JSON.parse(pushed.payload)).not.toHaveProperty('status')
+    expect((await call('orders:updateStatus', 'ao-o22', 'delivered')).success).toBe(true)
+  })
+
   it('app order with a taxed product gives the same invoice as a counter sale (subtotal, tax, total)', async () => {
     sharedStoreData.app_settings = {}
     seedStockedProduct('ao-p10', 100, [{ qty: 20, cost: 50, date: '2026-01-01' }])

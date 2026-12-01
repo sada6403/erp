@@ -1,4 +1,5 @@
-// POS order management: paged/filtered list, order detail, and batch confirm / dispatch, against a real SQLite database.
+// POS order management: paged/filtered list, order detail, batch confirm / dispatch, cancel, the invoice-before-dispatch
+// rule and the server re-check, against a real SQLite database.
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
@@ -67,6 +68,8 @@ beforeAll(async () => {
   const { initDatabase, getDb } = await import('../database')
   await initDatabase()
   db = getDb()
+  const { getSyncService } = await import('../services/syncService')
+  vi.spyOn(getSyncService(), 'runSoon').mockImplementation(() => undefined) // no background pushes during these tests
   const { registerOrderHandlers } = await import('../ipc/orders')
   registerOrderHandlers({ handle: (c: string, fn: (...a: unknown[]) => unknown) => { hoisted.registry.set(c, fn) }, on: handle } as unknown as import('electron').IpcMain)
 
@@ -81,6 +84,7 @@ beforeAll(async () => {
   insert('product_uom', { id: 'uom-1', product_id: 'p-rice', uom_name: 'kg', is_base: 1 })
 })
 beforeEach(() => {
+  delete store.app_settings // not connected to a cloud unless a test says so
   db.exec(`DELETE FROM customer_order_items; DELETE FROM invoices; DELETE FROM customer_orders; DELETE FROM sync_queue; DELETE FROM audit_logs`)
   admin()
 })
@@ -254,5 +258,156 @@ describe('orders:bulkUpdateStatus', () => {
     session('stock-only', BR_A, { inventory: true })
     expect((await bulk(['mine'], 'dispatch')).success).toBe(false)
     expect(statusOf('mine')).toBe('confirmed')
+  })
+})
+
+describe('an app order needs a standing invoice before it ships', () => {
+  it('refuses every shipping status without one, and says what to do when the invoice was cancelled', async () => {
+    order('raw', { channel: 'app', status: 'ready_for_delivery' })
+    for (const next of ['dispatched', 'in_transit', 'delivered']) {
+      expect(await call('orders:updateStatus', 'raw', next)).toEqual({ success: false, error: 'Convert to invoice first' })
+    }
+    order('void', { channel: 'app', status: 'ready_for_delivery', invoice_id: 'inv-v' })
+    invoice('inv-v', 'RT-9', { status: 'cancelled' })
+    expect((await call('orders:updateStatus', 'void', 'dispatched')).error).toBe('Invoice RT-9 was cancelled: cancel this order')
+    expect((await call('orders:bulkUpdateStatus', ['void'], 'dispatch')).data.skipped[0].reason).toMatch(/was cancelled/)
+    expect([statusOf('raw'), statusOf('void')]).toEqual(['ready_for_delivery', 'ready_for_delivery'])
+    expect(count('SELECT COUNT(*) n FROM sync_queue')).toBe(0)
+
+    order('counter', { status: 'ready_for_delivery' })
+    expect((await call('orders:updateStatus', 'counter', 'dispatched')).success).toBe(true)
+  })
+})
+
+describe('orders:cancel', () => {
+  const cancel = (id: string, reason: unknown = 'Customer phoned', options?: Record<string, unknown>) => call('orders:cancel', id, reason, options)
+  const manager = () => session('manager-a', BR_A, { pos: true, employees: true })
+
+  it('lets a manager cancel their branch’s order with a reason, which is synced, audited and shown in the history', async () => {
+    insert('users', { id: 'manager-a', name: 'Mala Manager', email: 'manager-a@x.test', password_hash: 'x', role_id: 'role-orders', branch_id: BR_A })
+    order('c1', { channel: 'app', status: 'confirmed' })
+    manager()
+    expect(await cancel('c1', '  Out of stock  ')).toEqual({ success: true, warning: undefined })
+    expect(statusOf('c1')).toBe('cancelled')
+    const pushed = db.prepare("SELECT payload FROM sync_queue WHERE table_name='customer_orders' AND record_id='c1'").get() as { payload: string }
+    expect(JSON.parse(pushed.payload)).toMatchObject({ status: 'cancelled' })
+    const audit = db.prepare("SELECT new_values, user_id FROM audit_logs WHERE action='ORDER_CANCELLED' AND record_id='c1'").get() as { new_values: string; user_id: string }
+    expect([audit.user_id, JSON.parse(audit.new_values)]).toEqual(['manager-a', { status: 'cancelled', reason: 'Out of stock', previous_status: 'confirmed' }])
+    expect((await call('orders:get', 'c1')).data.history.at(-1)).toMatchObject({ status: 'cancelled', detail: 'Out of stock', by: 'Mala Manager' })
+    // a cancelled order stays cancelled
+    expect((await cancel('c1')).error).toBe('This order is already cancelled')
+    expect((await call('orders:updateStatus', 'c1', 'confirmed')).error).toBe('This order is already cancelled')
+    expect((await call('orders:bulkUpdateStatus', ['c1'], 'confirm')).data.eligible).toEqual([])
+    expect(statusOf('c1')).toBe('cancelled')
+  })
+
+  it('refuses cashiers, other branches, a missing reason, finished orders and a status change through the other buttons', async () => {
+    order('mine'); order('theirs', { branch_id: BR_B }); order('done', { status: 'delivered' })
+    cashierA()
+    expect((await cancel('mine')).error).toMatch(/Manager access/)
+    manager()
+    expect((await cancel('theirs')).success).toBe(false)
+    for (const bad of ['', '  a ', null, 'x'.repeat(501)]) expect((await cancel('mine', bad)).error).toMatch(/reason/)
+    expect((await cancel('done')).error).toBe('This order is already delivered')
+    expect((await call('orders:updateStatus', 'mine', 'cancelled')).success).toBe(false)
+    expect((await cancel('mine', 'Duplicate', { expected_status: 'confirmed' })).changed).toBe(true)
+    expect([statusOf('mine'), statusOf('theirs'), statusOf('done')]).toEqual(['pending', 'pending', 'delivered'])
+    expect(count('SELECT COUNT(*) n FROM sync_queue')).toBe(0)
+  })
+
+  it('waits for the invoice to be cancelled, so invoiced stock is not left deducted', async () => {
+    order('inv', { channel: 'app', status: 'ready_for_delivery', invoice_id: 'inv-c1' })
+    expect((await cancel('inv')).error).toMatch(/not synced/)
+    invoice('inv-c1', 'RT-77', { source_order_id: 'inv' })
+    expect((await cancel('inv')).error).toBe('Cancel invoice RT-77 first, so its stock is returned')
+    db.prepare("UPDATE invoices SET status='cancelled' WHERE id='inv-c1'").run()
+    expect((await cancel('inv')).success).toBe(true)
+    expect(statusOf('inv')).toBe('cancelled')
+  })
+})
+
+describe('server re-check before a status change', () => {
+  let related: import('vitest').MockInstance
+  const server = (rows: Record<string, unknown>[]) => related.mockResolvedValue(rows)
+  const at = (id: string, status: string, over: Record<string, unknown> = {}) => ({ id, status, ...over })
+  const unsent = (id: string) => insert('sync_queue', { id: `q-${id}`, table_name: 'customer_orders', record_id: id, operation: 'UPDATE', payload: '{}', status: 'pending' })
+
+  beforeEach(async () => {
+    const { CloudApi } = await import('../services/cloudApi')
+    related?.mockRestore()
+    related = vi.spyOn(CloudApi.prototype, 'related')
+    store.app_settings = { cloud_api_url: 'http://127.0.0.1:9', cloud_api_key: 'test-key' }
+  })
+
+  it('saves when the server agrees, and skips with a warning when the order moved there', async () => {
+    order('same'); order('gone')
+    server([at('same', 'pending')])
+    expect(await call('orders:updateStatus', 'same', 'confirmed', { expected_status: 'pending' })).toEqual({ success: true, warning: undefined })
+    expect(related).toHaveBeenLastCalledWith('customer_orders', 'id', ['same'], 6000)
+    server([at('gone', 'cancelled')])
+    const res = await call('orders:updateStatus', 'gone', 'confirmed')
+    expect(res).toMatchObject({ success: false, changed: true })
+    expect(res.error).toMatch(/Changed to cancelled on the server/)
+    expect(statusOf('gone')).toBe('pending')
+    expect(count("SELECT COUNT(*) n FROM sync_queue WHERE record_id='gone'")).toBe(0)
+  })
+
+  it('skips only the moved orders of a batch, asking once for the preview and once to apply', async () => {
+    order('a'); order('b'); order('c'); order('d', { status: 'confirmed' })
+    server([at('a', 'pending'), at('b', 'cancelled'), at('c', 'pending', { invoice_id: 'elsewhere' })])
+    const options = { expected: { a: 'pending', b: 'pending', c: 'pending', d: 'pending' } }
+    const preview = (await call('orders:bulkUpdateStatus', ['a', 'b', 'c', 'd'], 'confirm', { ...options, preview: true })).data
+    expect(preview.eligible.map((o: any) => o.id)).toEqual(['a'])
+    const done = (await call('orders:bulkUpdateStatus', ['a', 'b', 'c', 'd'], 'confirm', options)).data
+    expect(done.eligible.map((o: any) => o.id)).toEqual(['a'])
+    expect(Object.fromEntries(done.skipped.map((s: any) => [s.id, s.reason]))).toEqual({
+      b: expect.stringMatching(/Changed to cancelled on the server/), c: expect.stringMatching(/Invoiced on another device/),
+      d: 'Changed to confirmed since this screen loaded',
+    })
+    expect(related).toHaveBeenCalledTimes(2)
+    expect(related.mock.calls[1][2]).toEqual(['a', 'b', 'c'])
+    expect([statusOf('a'), statusOf('b'), statusOf('c')]).toEqual(['confirmed', 'pending', 'pending'])
+  })
+
+  it('does not mistake this PC’s own unsent change for someone else’s', async () => {
+    order('ahead', { status: 'confirmed' }); order('stale', { status: 'confirmed' }); order('closed', { status: 'confirmed' }); order('new')
+    unsent('ahead'); unsent('closed'); unsent('new')
+    server([at('ahead', 'pending'), at('stale', 'pending'), at('closed', 'cancelled')])
+    const { data } = await call('orders:bulkUpdateStatus', ['ahead', 'stale', 'closed'], 'dispatch')
+    expect(data.eligible.map((o: any) => o.id)).toEqual(['ahead'])
+    expect(data.skipped.map((s: any) => s.id)).toEqual(['stale', 'closed'])
+    // created on this PC and not sent yet: the server cannot know it
+    expect((await call('orders:updateStatus', 'new', 'confirmed')).success).toBe(true)
+    order('lost')
+    expect((await call('orders:updateStatus', 'lost', 'confirmed')).error).toMatch(/Not found on the server/)
+  })
+
+  it('still works offline, and says the check could not be made', async () => {
+    order('off'); order('off2')
+    related.mockRejectedValue(new Error('net::ERR_INTERNET_DISCONNECTED'))
+    expect((await call('orders:updateStatus', 'off', 'confirmed')).warning).toMatch(/Could not check the server/)
+    expect((await call('orders:bulkUpdateStatus', ['off2'], 'confirm')).data.warning).toMatch(/Could not check the server/)
+    expect([statusOf('off'), statusOf('off2')]).toEqual(['confirmed', 'confirmed'])
+  })
+
+  it('leaves an order alone when a background sync moves it while the server is being asked', async () => {
+    order('race')
+    related.mockImplementation(async () => {
+      db.prepare("UPDATE customer_orders SET status='cancelled' WHERE id='race'").run()
+      return [at('race', 'pending')]
+    })
+    expect(await call('orders:updateStatus', 'race', 'confirmed')).toMatchObject({ success: false, changed: true })
+    expect(statusOf('race')).toBe('cancelled')
+  })
+
+  it('also guards cancelling, and asks nothing when the PC is not connected to a cloud', async () => {
+    order('x', { status: 'confirmed' })
+    server([at('x', 'delivered')])
+    expect(await call('orders:cancel', 'x', 'No longer wanted')).toMatchObject({ success: false, changed: true })
+    expect(statusOf('x')).toBe('confirmed')
+    related.mockClear()
+    delete store.app_settings
+    expect((await call('orders:cancel', 'x', 'No longer wanted')).success).toBe(true)
+    expect(related).not.toHaveBeenCalled()
   })
 })

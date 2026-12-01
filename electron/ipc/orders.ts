@@ -6,7 +6,8 @@ import { enqueuSync } from '../services/syncQueue'
 import { logAudit } from '../services/auditLog'
 import { safeHandle } from './ipcHandler'
 import { settleAppOrderInvoice } from './invoices'
-import { BULK_ACTIONS, bulkBlocker, listOrders, orderDetail, type BulkAction, type OrderListFilters } from '../services/orderBook'
+import { BULK_ACTIONS, bulkBlocker, cancelBlocker, invoiceBlocker, label, listOrders, orderDetail, type BulkAction, type OrderListFilters } from '../services/orderBook'
+import { checkServer } from '../services/orderServerCheck'
 
 const store = createCompanyStore()
 
@@ -33,8 +34,40 @@ function branchLimit(user: Record<string, unknown> | undefined, perms: Record<st
 // reference. Whitelisting closes that off regardless of what's in details.
 const ORDER_UPDATE_ALLOWED_FIELDS = ['notes', 'delivery_date', 'payment_status', 'paid_amount'] as const
 
+type OrderRow = { id: string; order_number: string; branch_id: string | null; status: string; channel: string | null; invoice_id: string | null; needs_call_confirmation: number | null }
+
+const findOrder = (id: string) => getDb().prepare(
+  'SELECT id, order_number, branch_id, status, channel, invoice_id, needs_call_confirmation FROM customer_orders WHERE id=?').get(id) as OrderRow | undefined
+
+/** The order a single-order change acts on; an error when it is missing or belongs to another branch. */
+function ownOrder(id: string, user: Record<string, unknown> | undefined, perms: Record<string, unknown>): OrderRow {
+  const order = findOrder(id)
+  if (!order) throw new Error('Order not found')
+  if (!perms.all && user?.branch_id && order.branch_id !== user.branch_id) {
+    throw new Error('Cannot update an order from another branch')
+  }
+  return order
+}
+
+/** `changed` tells the screen its copy of the order is out of date. */
+const changed = (reason: string) => ({ success: false, changed: true, error: `Nothing was saved. ${reason}.` })
+const movedTo = (status: unknown) => `Changed to ${label(status)} since this screen loaded`
+
+/**
+ * Last look before a single change: the server's copy first (it can take a few seconds), then this PC's row again in case
+ * a background sync moved it meanwhile. Returns the refusal, or the warning to show with the saved change.
+ */
+async function recheck(order: OrderRow): Promise<{ refusal?: ReturnType<typeof changed>; warning?: string }> {
+  const server = await checkServer(getDb(), [order])
+  const moved = server.changed.get(order.id)
+  if (moved) return { refusal: changed(moved) }
+  const now = findOrder(order.id)?.status
+  if (now !== order.status) return { refusal: changed(movedTo(now)) }
+  return { warning: server.warning }
+}
+
 /** Writes a status change: local row, sync queue, app-order settlement and audit trail. Callers check access first. */
-async function applyStatus(id: string, branchId: string | null, status: string, details: Record<string, unknown> = {}, audit: Record<string, unknown> = {}) {
+async function applyStatus(id: string, branchId: string | null, status: string, details: Record<string, unknown> = {}, audit: Record<string, unknown> = {}, action = 'ORDER_STATUS_UPDATED') {
   const user = currentUser()
   const db = getDb()
   const patch: Record<string, unknown> = { status }
@@ -51,7 +84,7 @@ async function applyStatus(id: string, branchId: string | null, status: string, 
     .run({ id, ...patch })
   await enqueuSync('customer_orders', id, 'UPDATE', { id, ...patch })
   if (patch.payment_status === 'paid') await settleAppOrderInvoice(id, (user?.id as string) || null)
-  logAudit(db, { userId: (user?.id as string) || null, branchId, action: 'ORDER_STATUS_UPDATED', tableName: 'customer_orders', recordId: id, newValues: { status, ...audit } })
+  logAudit(db, { userId: (user?.id as string) || null, branchId, action, tableName: 'customer_orders', recordId: id, newValues: { status, ...audit } })
 }
 
 export function registerOrderHandlers(ipcMain: IpcMain) {
@@ -123,22 +156,44 @@ export function registerOrderHandlers(ipcMain: IpcMain) {
   })
 
   safeHandle(ipcMain, 'orders:updateStatus', async (_e, id: string, status: string, details: Record<string, unknown> = {}) => {
-    const allowed = ['pending','confirmed','processing','preparing','ready_for_delivery','dispatched','in_transit','delivered','cancelled','returned']
+    const allowed = ['pending','confirmed','processing','preparing','ready_for_delivery','dispatched','in_transit','delivered','returned']
+    if (status === 'cancelled') throw new Error('Use Cancel order and give a reason')
     if (!allowed.includes(status)) throw new Error('Invalid order status')
     const user = currentUser()
     const perms = currentPerms(user)
     if (!canWorkOrders(perms)) throw new Error('Access required to update an order')
-    const order = getDb().prepare('SELECT branch_id FROM customer_orders WHERE id=?').get(id) as { branch_id: string | null } | undefined
-    if (!order) throw new Error('Order not found')
-    if (!perms.all && user?.branch_id && order.branch_id !== user.branch_id) {
-      throw new Error('Cannot update an order from another branch')
-    }
+    const order = ownOrder(id, user, perms)
+    if (details.expected_status && details.expected_status !== order.status) return changed(movedTo(order.status))
+    if (['cancelled', 'returned'].includes(order.status)) return { success: false, error: `This order is already ${label(order.status)}` }
+    const blocked = status === order.status ? null : invoiceBlocker(getDb(), order, status)
+    if (blocked) return { success: false, error: blocked }
+    const { refusal, warning } = await recheck(order)
+    if (refusal) return refusal
     await applyStatus(id, order.branch_id, status, details)
-    return { success: true }
+    return { success: true, warning }
+  })
+
+  // Cancelling is a manager action (as cancelling a bill is) and needs a reason. The cloud releases an app order's
+  // stock reservation and tells the customer when this change syncs.
+  safeHandle(ipcMain, 'orders:cancel', async (_e, id: string, reason: unknown, options: { expected_status?: string } = {}) => {
+    const user = currentUser()
+    const perms = currentPerms(user)
+    if (!perms.all && !perms.employees) return { success: false, error: 'Manager access required to cancel an order' }
+    const why = String(reason ?? '').trim()
+    if (why.length < 3 || why.length > 500) return { success: false, error: 'Give a reason for cancelling (3 to 500 characters)' }
+    const order = ownOrder(String(id), user, perms)
+    if (options?.expected_status && options.expected_status !== order.status) return changed(movedTo(order.status))
+    const blocked = cancelBlocker(getDb(), order)
+    if (blocked) return { success: false, error: blocked }
+    const { refusal, warning } = await recheck(order)
+    if (refusal) return refusal
+    await applyStatus(order.id, order.branch_id, 'cancelled', {}, { reason: why, previous_status: order.status }, 'ORDER_CANCELLED')
+    return { success: true, warning }
   })
 
   // Batch confirm / dispatch. With `preview` nothing is written: the screen shows exactly what would happen.
-  safeHandle(ipcMain, 'orders:bulkUpdateStatus', async (_e, ids: unknown, action: BulkAction, options: { preview?: boolean; include_call_flagged?: boolean } = {}) => {
+  // `expected` is each order's status as the screen showed it; an order that has moved since is left alone.
+  safeHandle(ipcMain, 'orders:bulkUpdateStatus', async (_e, ids: unknown, action: BulkAction, options: { preview?: boolean; include_call_flagged?: boolean; expected?: Record<string, string> } = {}) => {
     const user = currentUser()
     const perms = currentPerms(user)
     if (!canWorkOrders(perms)) throw new Error('Access required to update orders')
@@ -147,23 +202,36 @@ export function registerOrderHandlers(ipcMain: IpcMain) {
     const db = getDb()
     const target = BULK_ACTIONS[action]
     const limit = branchLimit(user, perms)
+    const candidates: OrderRow[] = []
     const eligible: { id: string; order_number: string }[] = []
     const skipped: { id: string; order_number: string; reason: string }[] = []
+    const skip = (order: OrderRow, reason: string) => skipped.push({ id: order.id, order_number: order.order_number, reason })
     let needsCall = 0
     for (const id of new Set(ids.map(String))) {
-      const order = db.prepare('SELECT id, order_number, branch_id, status, channel, invoice_id, needs_call_confirmation FROM customer_orders WHERE id=?').get(id) as Record<string, any> | undefined
+      const order = findOrder(id)
       if (!order || (limit && order.branch_id !== limit)) { skipped.push({ id, order_number: '', reason: 'Order not found' }); continue }
+      const seen = options?.expected?.[id]
+      if (seen && seen !== order.status) { skip(order, movedTo(order.status)); continue }
       if (action === 'confirm' && order.status === 'pending' && Number(order.needs_call_confirmation) === 1) needsCall++
       const reason = bulkBlocker(db, order, action, options?.include_call_flagged === true)
-      if (reason) { skipped.push({ id, order_number: order.order_number, reason }); continue }
-      if (!options?.preview) {
-        // One order failing must not stop the rest, and each failure is reported.
-        try { await applyStatus(id, order.branch_id, target, {}, { bulk: true }) }
-        catch (err) { skipped.push({ id, order_number: order.order_number, reason: (err as Error).message }); continue }
-      }
-      eligible.push({ id, order_number: order.order_number })
+      if (reason) skip(order, reason)
+      else candidates.push(order)
     }
-    return { success: true, data: { target, preview: Boolean(options?.preview), eligible, skipped, needs_call: needsCall } }
+    // One request for the whole selection.
+    const server = await checkServer(db, candidates)
+    for (const order of candidates) {
+      const moved = server.changed.get(order.id)
+      if (moved) { skip(order, moved); continue }
+      if (!options?.preview) {
+        const now = findOrder(order.id)?.status
+        if (now !== order.status) { skip(order, movedTo(now)); continue }
+        // One order failing must not stop the rest, and each failure is reported.
+        try { await applyStatus(order.id, order.branch_id, target, {}, { bulk: true }) }
+        catch (err) { skip(order, (err as Error).message); continue }
+      }
+      eligible.push({ id: order.id, order_number: order.order_number })
+    }
+    return { success: true, data: { target, preview: Boolean(options?.preview), eligible, skipped, needs_call: needsCall, warning: server.warning } }
   })
 
   // Agents that can be assigned to an order: active agents of the order's branch.

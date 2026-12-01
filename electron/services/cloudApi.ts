@@ -116,10 +116,11 @@ export class CloudApi {
     return this.pages('/api/sync/deletions', since)
   }
 
-  async related(table: string, foreignKey: string, ids: string[]): Promise<Record<string, unknown>[]> {
+  async related(table: string, foreignKey: string, ids: string[], timeoutMs = 15_000): Promise<Record<string, unknown>[]> {
     const result = await this.request<{ data: Record<string, unknown>[] }>('/api/sync/related', {
       method: 'POST',
       body: JSON.stringify({ table, foreignKey, ids }),
+      signal: AbortSignal.timeout(timeoutMs),
     })
     return result.data
   }

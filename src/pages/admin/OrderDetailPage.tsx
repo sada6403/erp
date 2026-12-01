@@ -29,6 +29,7 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
 function eventTitle(e: Order) {
   if (e.kind === 'agent') return e.detail ? `Delivery agent assigned: ${e.detail}` : 'Delivery agent removed'
   if (e.kind === 'invoice') return e.detail ? `Invoice ${e.detail} created` : 'Invoice created'
+  if (e.status === 'cancelled' && e.detail) return `Cancelled: ${e.detail}`
   return e.status === 'pending' ? 'Order placed' : sentence(statusLabel(String(e.status)))
 }
 
@@ -126,7 +127,7 @@ export default function OrderDetailPage() {
             <Field label="Reference" value={order.payment_reference} />
             {Number(order.paid_amount) > 0 && <Field label="Paid on order" value={orderMoney(order.paid_amount)} />}
             {Number(order.wallet_amount) > 0 && <Field label="From wallet" value={orderMoney(order.wallet_amount)} />}
-            <Field label="Invoice" value={invoice ? invoice.invoice_number : 'Not invoiced'} />
+            <Field label="Invoice" value={invoice ? `${invoice.invoice_number}${invoice.status === 'cancelled' ? ' (cancelled)' : ''}` : 'Not invoiced'} />
             {invoice && <><Field label="Invoice paid" value={orderMoney(invoice.paid_amount)} />
               <Field label="Invoice due" value={orderMoney(invoice.due_amount)} /></>}
           </Card>

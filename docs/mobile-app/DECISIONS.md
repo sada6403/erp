@@ -257,5 +257,13 @@ pndroid` project had Expo's grey placeholder as `splashscreen_logo.png` (Androi
 - Sell > Orders is paged (default 50) with search and date / branch / status / channel filters; date filters are Sri Lanka days. Rows open `/admin/orders/:id`.
 - Branch users see only their branch; admins see every branch unless they pick one. Viewing orders needs the same permission as updating them.
 - Batch confirm leaves "Call to confirm" orders alone unless the user ticks that they have called.
-- Batch dispatch leaves un-invoiced app orders alone: dispatching releases the stock reservation and a dispatched order can no longer be invoiced.
+- Batch dispatch leaves un-invoiced app orders alone (see the invoice rule below).
 - "Placed by" / "On behalf of" are derived (app = the customer, POS = staff for the named customer). No agent data exists until agent-assisted ordering is built.
+
+### 2026-11-30: Invoice before dispatch, order cancel, server re-check (v1.1)
+- An app order needs a standing (not cancelled) invoice to become dispatched, in transit or delivered, in the POS and on both delivery-agent routes (409 `ORDER_NOT_INVOICED`). Shipping releases the reservation, so without this the stock is never deducted.
+- A dispatched / in-transit app order without an invoice (older POS versions) can still be invoiced in the POS; its status is neither changed nor pushed.
+- Cloud sync push does not enforce the rule: a PC on an older POS version can still dispatch without an invoice.
+- Cancel (POS): managers (`all` or `employees`), own branch, reason required, kept in `audit_logs` (`ORDER_CANCELLED`); no schema change. An order with a standing invoice is cancelled only after the invoice is. The cloud releases the reservation and notifies the customer on sync; the reason is not sent.
+- Before a POS status change or cancel, the PC asks `/api/sync/related` for the order (6 s limit). An order that moved there, or on this PC since the screen loaded, is skipped with a warning. Offline, the change is saved with a warning. Convert to invoice is not yet re-checked.
+- Release order: POS first (all PCs), then the backend: the new agent-route refusal needs a POS that can invoice an already dispatched order.

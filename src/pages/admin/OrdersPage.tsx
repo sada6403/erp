@@ -140,7 +140,8 @@ export default function OrdersPage() {
         <button className="btn-secondary btn-sm" disabled={page >= pages} onClick={() => setParam({ page: String(page + 1) })}>Next</button>
       </div>
     </div>
-    {bulk && <BulkStatusModal action={bulk} ids={chosen} onClose={() => setBulk(null)} onDone={() => { setBulk(null); setSelected(new Set()); load() }} />}
+    {bulk && <BulkStatusModal action={bulk} statuses={Object.fromEntries(orders.filter(o => selected.has(String(o.id))).map(o => [String(o.id), String(o.status)]))}
+      onClose={() => { setBulk(null); load() }} onDone={() => { setBulk(null); setSelected(new Set()); load() }} />}
     {showForm && <OrderForm onClose={() => setShowForm(false)} onDone={() => { setShowForm(false); load() }} />}
   </div>
 }

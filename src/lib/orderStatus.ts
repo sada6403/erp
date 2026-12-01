@@ -2,7 +2,10 @@
 export const ORDER_FLOW = ['pending', 'confirmed', 'processing', 'preparing', 'ready_for_delivery', 'dispatched', 'in_transit', 'delivered']
 export const ALL_STATUSES = [...ORDER_FLOW, 'cancelled', 'returned']
 export const CLOSED_STATUSES = ['delivered', 'cancelled', 'returned']
-export const CONVERTIBLE_STATUSES = ['confirmed', 'processing', 'preparing', 'ready_for_delivery']
+// Dispatched and in transit are here for orders that left without an invoice before one was required.
+export const CONVERTIBLE_STATUSES = ['confirmed', 'processing', 'preparing', 'ready_for_delivery', 'dispatched', 'in_transit']
+/** An app order needs an invoice before it can move to any of these. */
+export const SHIPPED_STATUSES = ['dispatched', 'in_transit', 'delivered']
 
 export const statusLabel = (status: string) => status.replace(/_/g, ' ')
 

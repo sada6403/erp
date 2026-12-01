@@ -41,7 +41,8 @@ export function listOrders(db: Database.Database, filters: OrderListFilters, bra
   const page = Math.min(Math.max(1, Math.floor(Number(filters.page) || 1)), Math.max(1, Math.ceil(total / pageSize)))
   const rows = db.prepare(`SELECT o.*, b.name branch_name, u.name sales_staff_name, ag.name assigned_agent_name,
       (SELECT COUNT(*) FROM customer_order_items oi WHERE oi.order_id = o.id) item_count,
-      (SELECT invoice_number FROM invoices WHERE id = o.invoice_id OR source_order_id = o.id LIMIT 1) invoice_number
+      (SELECT invoice_number FROM invoices WHERE id = o.invoice_id OR source_order_id = o.id ORDER BY status = 'cancelled' LIMIT 1) invoice_number,
+      (SELECT status FROM invoices WHERE id = o.invoice_id OR source_order_id = o.id ORDER BY status = 'cancelled' LIMIT 1) invoice_status
     FROM customer_orders o
     LEFT JOIN branches b ON b.id = o.branch_id
     LEFT JOIN agents ag ON ag.id = o.assigned_agent_id
@@ -85,6 +86,7 @@ function history(db: Database.Database, order: Row): OrderEvent[] {
     const base = { at: String(a.created_at), by: (a.user_name as string) || null }
     if (a.action === 'ORDER_CREATED') events.push({ ...base, kind: 'status', status: 'pending' })
     else if (a.action === 'ORDER_STATUS_UPDATED' && v.status) events.push({ ...base, kind: 'status', status: String(v.status) })
+    else if (a.action === 'ORDER_CANCELLED') events.push({ ...base, kind: 'status', status: 'cancelled', detail: (v.reason as string) || null })
     else if (a.action === 'ORDER_AGENT_ASSIGNED') {
       const agent = v.assigned_agent_id ? db.prepare('SELECT name FROM agents WHERE id = ?').get(v.assigned_agent_id) as { name: string } | undefined : undefined
       events.push({ ...base, kind: 'agent', detail: v.assigned_agent_id ? agent?.name || 'Unknown agent' : null })
@@ -134,7 +136,7 @@ export function orderDetail(db: Database.Database, id: string, branchLimit: stri
     FROM customer_order_items oi LEFT JOIN products p ON p.id = oi.product_id
     WHERE oi.order_id = ? ORDER BY oi.rowid`).all(id) as Row[]
   const invoice = db.prepare(`SELECT id, invoice_number, total_amount, paid_amount, due_amount, status, created_at FROM invoices
-    WHERE id = ? OR source_order_id = ? LIMIT 1`).get(order.invoice_id || '', id) as Row | undefined
+    WHERE id = ? OR source_order_id = ? ORDER BY status = 'cancelled' LIMIT 1`).get(order.invoice_id || '', id) as Row | undefined
   const events = history(db, order)
 
   const viaApp = order.channel === 'app'
@@ -142,6 +144,7 @@ export function orderDetail(db: Database.Database, id: string, branchLimit: stri
   return {
     ...order,
     invoice_number: invoice?.invoice_number ?? null,
+    invoice_status: invoice?.status ?? null,
     items,
     invoice: invoice ?? null,
     history: events,
@@ -159,10 +162,44 @@ export const BULK_ACTIONS = { confirm: 'confirmed', dispatch: 'dispatched' } as 
 export type BulkAction = keyof typeof BULK_ACTIONS
 
 const DISPATCHABLE = ['confirmed', 'processing', 'preparing', 'ready_for_delivery']
+/** Statuses that mean the goods have left the shop. */
+const SHIPPED = ['dispatched', 'in_transit', 'delivered']
+const CLOSED = ['delivered', 'cancelled', 'returned']
+export const label = (status: unknown) => String(status).replace(/_/g, ' ')
+
+/** The order's invoices as this PC knows them: one still standing, a cancelled one, and whether one has not synced yet. */
+function invoicesOf(db: Database.Database, order: Row) {
+  const rows = db.prepare('SELECT id, invoice_number, status FROM invoices WHERE id = ? OR source_order_id = ?')
+    .all(order.invoice_id || '', order.id) as Row[]
+  return {
+    live: rows.find(r => r.status !== 'cancelled'),
+    cancelled: rows.find(r => r.status === 'cancelled'),
+    unsynced: Boolean(order.invoice_id) && !rows.some(r => r.id === order.invoice_id),
+  }
+}
+
+/**
+ * Shipping an app order releases its stock reservation, so without an invoice first the stock would never be deducted.
+ * Returns why the order cannot move to `target`, or null.
+ */
+export function invoiceBlocker(db: Database.Database, order: Row, target: string): string | null {
+  if (order.channel !== 'app' || !SHIPPED.includes(target)) return null
+  const { live, cancelled } = invoicesOf(db, order)
+  if (live) return null
+  return cancelled ? `Invoice ${cancelled.invoice_number} was cancelled: cancel this order` : 'Convert to invoice first'
+}
+
+/** Why an order cannot be cancelled, or null. Stock that is already invoiced comes back only by cancelling the invoice. */
+export function cancelBlocker(db: Database.Database, order: Row): string | null {
+  if (CLOSED.includes(String(order.status))) return `This order is already ${label(order.status)}`
+  const { live, unsynced } = invoicesOf(db, order)
+  if (live) return `Cancel invoice ${live.invoice_number} first, so its stock is returned`
+  return unsynced ? 'This order has an invoice that has not synced to this PC yet. Sync and try again' : null
+}
 
 /** Why a batch action must leave this order alone, or null when it may be applied. */
 export function bulkBlocker(db: Database.Database, order: Row, action: BulkAction, includeCallFlagged: boolean): string | null {
-  const status = String(order.status).replace(/_/g, ' ')
+  const status = label(order.status)
   if (action === 'confirm') {
     if (order.status !== 'pending') return `Already ${status}`
     if (Number(order.needs_call_confirmation) === 1 && !includeCallFlagged) return 'Call the customer to confirm first'
@@ -170,10 +207,5 @@ export function bulkBlocker(db: Database.Database, order: Row, action: BulkActio
   }
   if (order.status === 'pending') return 'Not confirmed yet'
   if (!DISPATCHABLE.includes(String(order.status))) return `Already ${status}`
-  // Dispatching an app order releases its stock reservation, and a dispatched order can no longer be invoiced:
-  // without an invoice first, the stock would never be deducted.
-  if (order.channel === 'app' && !db.prepare('SELECT 1 FROM invoices WHERE id = ? OR source_order_id = ? LIMIT 1').get(order.invoice_id || '', order.id)) {
-    return 'Convert to invoice first'
-  }
-  return null
+  return invoiceBlocker(db, order, BULK_ACTIONS.dispatch)
 }

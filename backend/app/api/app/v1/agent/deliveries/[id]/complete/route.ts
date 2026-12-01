@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto'
 import { appRoute, need } from '@/lib/app/context'
 import { loadAgentOrder, requireAgent } from '@/lib/app/agentLib'
 import { fail, only, optStr, reqStr, toIso } from '@/lib/app/http'
-import { onOrderStatusChanged } from '@/lib/app/ordersLib'
+import { onOrderStatusChanged, requireInvoiced } from '@/lib/app/ordersLib'
 import { verifyDeliveryOtp } from '@/lib/app/security'
 import type { DeliveryCompleteResponse } from '@/lib/app/contracts/agent'
 
@@ -32,6 +32,7 @@ export const POST = appRoute({ auth: 'user', roles: ['agent'], limiter: 'otp' },
     return { order_id: params.id, status: 'delivered', delivered_at: toIso(o.delivered_at) || new Date().toISOString() }
   }
   if (['cancelled', 'returned'].includes(String(o.status))) fail(409, 'CONFLICT', 'Order is not deliverable.')
+  await requireInvoiced(company.tp, o)
 
   const a = attempts.get(params.id)
   if (a && a.until > Date.now() && a.n >= MAX_ATTEMPTS) fail(429, 'RATE_LIMITED', 'Too many wrong codes. Try again later.')

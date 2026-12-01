@@ -66,7 +66,7 @@ describe('orders list', () => {
     const go = await screen.findByRole('button', { name: 'Confirm 1 order' })
     expect(api.orders.bulkUpdateStatus.mock.calls.every((c: any[]) => c[2].preview)).toBe(true)
     fireEvent.click(go)
-    await waitFor(() => expect(api.orders.bulkUpdateStatus).toHaveBeenLastCalledWith(['o1'], 'confirm', { preview: false, include_call_flagged: true }))
+    await waitFor(() => expect(api.orders.bulkUpdateStatus).toHaveBeenLastCalledWith(['o1'], 'confirm', { preview: false, include_call_flagged: true, expected: { o1: 'pending' } }))
     await screen.findByText('1 order changed to confirmed.')
     expect(api.orders.get).not.toHaveBeenCalled() // none of those clicks opened the order
   })
@@ -90,5 +90,50 @@ describe('orders list', () => {
     api.orders.get.mockResolvedValue({ success: false, error: 'Order not found' })
     app('/admin/orders/nope')
     expect(await screen.findByRole('status')).toHaveTextContent('Order not found')
+  })
+})
+
+describe('order buttons', () => {
+  const rows = (...data: any[]) => api.orders.list.mockResolvedValue({ success: true, data, total: data.length, page: 1, page_size: 50 })
+
+  it('will not offer dispatch for an app order until it has a standing invoice', async () => {
+    rows({ ...row, id: 'a', order_number: 'A', status: 'ready_for_delivery' },
+      { ...row, id: 'b', order_number: 'B', status: 'ready_for_delivery', invoice_number: 'RT-1', invoice_status: 'completed' },
+      { ...row, id: 'c', order_number: 'C', status: 'ready_for_delivery', invoice_number: 'RT-2', invoice_status: 'cancelled' },
+      { ...row, id: 'd', order_number: 'D', status: 'ready_for_delivery', channel: 'pos' })
+    app()
+    await screen.findByText('RT-2', { exact: false })
+    expect(screen.getAllByRole('button', { name: 'Mark dispatched' }).map(b => (b as HTMLButtonElement).disabled)).toEqual([true, false, true, false])
+    expect(screen.getByText('Inv RT-2 cancelled')).toBeInTheDocument()
+  })
+
+  it('sends the status it showed, warns when unchecked and reloads when the order had changed', async () => {
+    rows({ ...row, channel: 'pos' })
+    api.orders.updateStatus = vi.fn(async () => ({ success: false, changed: true, error: 'Nothing was saved. Changed to cancelled on the server.' }))
+    app()
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark confirmed' }))
+    await waitFor(() => expect(api.orders.updateStatus).toHaveBeenCalledWith('o1', 'confirmed', { expected_status: 'pending' }))
+    await waitFor(() => expect(api.orders.list).toHaveBeenCalledTimes(2))
+  })
+
+  it('asks for a reason before cancelling, and only offers it to managers', async () => {
+    rows({ ...row, payment_status: 'paid' })
+    api.orders.cancel = vi.fn(async () => ({ success: true }))
+    app()
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }))
+    const dialog = within(screen.getByRole('heading', { name: 'Cancel order ONL-1001' }).closest('div')!.parentElement!)
+    expect(dialog.getByText(/Refund the customer separately/)).toBeInTheDocument()
+    const confirm = dialog.getByRole('button', { name: 'Cancel order' })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(dialog.getByLabelText(/Reason/), { target: { value: '  Customer phoned ' } })
+    fireEvent.click(confirm)
+    await waitFor(() => expect(api.orders.cancel).toHaveBeenCalledWith('o1', 'Customer phoned', { expected_status: 'pending' }))
+    expect(api.orders.get).not.toHaveBeenCalled()
+
+    cleanup()
+    useAuthStore.setState({ user: { id: 'c', name: 'Cashier', role: { name: 'Cashier', permissions: { pos: true } } } } as any)
+    app()
+    await screen.findByRole('button', { name: 'Mark confirmed' })
+    expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
   })
 })

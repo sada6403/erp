@@ -182,7 +182,7 @@ export async function settleAppOrderInvoice(orderId: string, userId: string | nu
 const lineTaxRate = (item: Record<string, unknown>, real: { tax_rate: number }, isApp: boolean) =>
   isApp && item.locked_tax_rate != null ? Number(item.locked_tax_rate) || 0 : Number(real.tax_rate) || 0
 
-interface AppOrderSource { id: string; orderNumber: string }
+interface AppOrderSource { id: string; orderNumber: string; keepStatus: boolean }
 
 export function registerInvoiceHandlers(ipcMain: IpcMain) {
   // Get next bill number preview
@@ -669,8 +669,8 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
         }
 
         if (appOrder) {
-          db.prepare(`UPDATE customer_orders SET invoice_id=?, status='ready_for_delivery', released_by=?, updated_at=datetime('now') WHERE id=? AND invoice_id IS NULL`)
-            .run(id, (user?.id as string) || null, appOrder.id)
+          db.prepare(`UPDATE customer_orders SET invoice_id=?, status=CASE WHEN ? THEN status ELSE 'ready_for_delivery' END, released_by=?, updated_at=datetime('now') WHERE id=? AND invoice_id IS NULL`)
+            .run(id, appOrder.keepStatus ? 1 : 0, (user?.id as string) || null, appOrder.id)
         }
 
         // Audit log
@@ -701,7 +701,8 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
         source_order_id: appOrder?.id || null, delivery_fee: deliveryFee,
       })
       if (appOrder) {
-        await enqueuSync('customer_orders', appOrder.id, 'UPDATE', { id: appOrder.id, invoice_id: id, status: 'ready_for_delivery', released_by: (user?.id as string) || null })
+        // A shipped order's status is not sent: the delivery agent may be moving it on in the cloud right now.
+        await enqueuSync('customer_orders', appOrder.id, 'UPDATE', { id: appOrder.id, invoice_id: id, ...(appOrder.keepStatus ? {} : { status: 'ready_for_delivery' }), released_by: (user?.id as string) || null })
       }
       for (const movement of movementRecords) {
         await enqueuSync('stock_movements', String(movement.id), 'INSERT', movement)
@@ -783,7 +784,10 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
     const existing = existingFor()
     if (existing) return { success: true, data: { id: existing.id, invoice_number: existing.invoice_number, already_existed: true } }
 
-    if (!['confirmed', 'processing', 'preparing', 'ready_for_delivery'].includes(String(order.status))) {
+    // An order that left the shop without an invoice (from before invoicing was required) can still be invoiced, so its
+    // stock is deducted; it keeps its delivery status.
+    const shipped = ['dispatched', 'in_transit'].includes(String(order.status))
+    if (!shipped && !['confirmed', 'processing', 'preparing', 'ready_for_delivery'].includes(String(order.status))) {
       return { success: false, error: 'Confirm the order before converting it to an invoice' }
     }
     const items = db.prepare('SELECT * FROM customer_order_items WHERE order_id=?').all(order.id) as Record<string, any>[]
@@ -850,7 +854,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
 
     let result: any
     try {
-      result = await createInvoice(payload, { appOrder: { id: String(order.id), orderNumber: String(order.order_number) } })
+      result = await createInvoice(payload, { appOrder: { id: String(order.id), orderNumber: String(order.order_number), keepStatus: shipped } })
     } catch (err) {
       const again = existingFor() || (db.prepare('SELECT id, invoice_number FROM invoices WHERE source_order_id=?').get(order.id) as { id: string; invoice_number: string } | undefined)
       if (again && /UNIQUE/i.test(String((err as Error).message))) return { success: true, data: { id: again.id, invoice_number: again.invoice_number, already_existed: true } }

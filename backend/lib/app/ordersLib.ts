@@ -428,6 +428,18 @@ const EMAIL_FOR_STATUS: Record<string, string> = {
   confirmed: 'order_confirmed', dispatched: 'order_dispatched', in_transit: 'order_dispatched', delivered: 'order_delivered', cancelled: 'order_cancelled',
 }
 
+/**
+ * An app order leaves the shop only after the POS has invoiced it: that is when its stock is deducted, and shipping
+ * releases the reservation. A cancelled invoice does not count (its stock went back).
+ */
+export async function requireInvoiced(db: DbLike, order: Record<string, unknown>): Promise<void> {
+  if (String(order.channel) !== 'app') return
+  const { rows } = await db.query(
+    `SELECT id FROM invoices WHERE (id = ? OR source_order_id = ?) AND COALESCE(status, '') <> 'cancelled' LIMIT 1`,
+    [order.invoice_id ?? null, order.id])
+  if (!rows[0]) fail(409, 'ORDER_NOT_INVOICED', 'The branch has not invoiced this order yet. Ask the branch to create the invoice, then try again.')
+}
+
 /** Append history + notify + release reservations when an order's status moved (idempotent). */
 export async function onOrderStatusChanged(db: DbLike, orderId: string): Promise<void> {
   const { rows } = await db.query<Record<string, unknown>>(`SELECT * FROM customer_orders WHERE id = ?`, [orderId])
