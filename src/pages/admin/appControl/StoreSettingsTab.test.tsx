@@ -39,6 +39,18 @@ describe('store settings', () => {
     await waitFor(() => expect(save()).toBeDisabled())
   })
 
+  it('lets the admin change the delivery fee and the free-delivery amount', async () => {
+    current.delivery_flat_fee = '150'
+    render(<StoreSettingsTab />)
+    const field = async (label: string) => (await screen.findByText(label)).parentElement!.querySelector('input')!
+    const fee = await field('Delivery fee (Rs.)'), freeOver = await field('Free delivery over (Rs., blank = never)')
+    expect(fee).toHaveValue(150)
+    fireEvent.change(fee, { target: { value: '350' } })
+    fireEvent.change(freeOver, { target: { value: '5000' } })
+    fireEvent.click(save())
+    await waitFor(() => expect(api.onlineStore.settingsSave).toHaveBeenCalledWith({ delivery_flat_fee: '350', delivery_free_over: '5000' }))
+  })
+
   it('warns while bank transfer is on without account details', async () => {
     render(<StoreSettingsTab />)
     await screen.findByText(/with no account to pay into/)
