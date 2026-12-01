@@ -283,3 +283,9 @@ pndroid` project had Expo's grey placeholder as `splashscreen_logo.png` (Androi
 - Push jobs older than 24 hours are not sent, so switching the scheduler on does not deliver a backlog.
 - One accepted phone makes a job `sent`: other phones of the same user that failed at that moment are not retried, to avoid showing the same alert twice.
 - No scheduler, environment variable or schema change. Push stays a dry run until `APP_PUSH_ENABLED=1` and something calls `/cron/notifications`; both wait for Moni's approval.
+
+### 2026-12-01: TK stays `supermarket` + Smart Buy override, checked on production (v1.1 M3)
+- **Decision stands (Moni):** TK Fresh Choice keeps business_type `supermarket`; Smart Buy comes from the per-company override; business_type is not changed.
+- Read-only check on production: the override row (`smartbuy`, enabled) **already exists**, so the Phase 2 INSERT in the 2026-11-23 entry must not be run again. `/status` returns `smartbuy: true`, `installments: false`.
+- All Smart Buy data on TK is Play-review demo data (one `pending` scheme, two review agents, one demo wallet of Rs. 500 that matches its ledger). No real scheme or agent yet.
+- Open before real agent work: `/api/app/v1/agent/*` routes and the app's agent screens do not check the Smart Buy module; only Company Admin can open Smart Buy in the POS (`chits`); nothing records who placed an order for a customer; customers have no assigned agent.
