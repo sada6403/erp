@@ -101,6 +101,7 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
   // SmartBuy Wallet — tied directly to the selected customer, no code to
   // scan/type (unlike a coupon, a wallet has no separate "bearer").
   const [walletBalance, setWalletBalance] = useState(0)
+  const [walletUnsent, setWalletUnsent]   = useState<{ count: number; net: number; cloud: number } | null>(null)
   const [walletAmount, setWalletAmount]   = useState('0')
   const [useWallet, setUseWallet]         = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -217,6 +218,9 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
     if (!cart.customer?.id) { setWalletBalance(0); setUseWallet(false); setWalletAmount('0'); return }
     window.api.chits.wallet.detail(cart.customer.id).then((r: { success: boolean; data?: { wallet: Record<string, unknown> | null } }) => {
       const balance = r.success ? Number(r.data?.wallet?.balance || 0) : 0
+      const wallet = r.success ? r.data?.wallet : null
+      setWalletUnsent(Number(wallet?.unsent_count || 0) > 0
+        ? { count: Number(wallet?.unsent_count), net: Number(wallet?.unsent_net), cloud: Number(wallet?.cloud_balance) } : null)
       setWalletBalance(balance)
       if (balance <= 0) { setUseWallet(false); setWalletAmount('0') }
     }).catch(() => { setWalletBalance(0); setUseWallet(false) })
@@ -1015,6 +1019,11 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
                 </div>
               ) : (
                 <p className="text-xs" style={{ color: 'var(--text-3)' }}>Rs.{walletBalance.toFixed(2)} available.</p>
+              )}
+              {cart.customer?.id && walletUnsent && (
+                <p className="text-xs mt-1 text-yellow-400">
+                  Cloud balance Rs.{walletUnsent.cloud.toFixed(2)}; {walletUnsent.count} line(s) on this till not yet uploaded ({walletUnsent.net < 0 ? '−' : '+'}Rs.{Math.abs(walletUnsent.net).toFixed(2)}).
+                </p>
               )}
             </div>
           )}

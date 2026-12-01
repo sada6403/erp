@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { resolveCompany, AccountStatusError, resolveDeviceAuthorization, DeviceAuthorizationError } from '@/lib/auth'
 import type { QueryClient } from '@/lib/db'
 import { applySyncOperation } from '@/lib/sync'
+import { WalletRejected, type WalletState } from '@/lib/walletSync'
 import { syncLimiter } from '@/lib/rateLimit'
 import { assertFeature, resolveEntitlements } from '@/lib/entitlements'
 import { TABLE_MODULE_MAP, ADMIN_LOCK_TABLES } from '@/lib/catalog'
@@ -70,14 +71,16 @@ export async function POST(request: NextRequest) {
 
     // Use a connection from the company's tenant pool
     const conn = await company.tp.connect() as QueryClient
+    let wallet: WalletState | undefined
     try {
-      await applySyncOperation(conn, {
+      ;({ wallet } = await applySyncOperation(conn, {
         table:     body.table as string,
         operation: body.operation as string,
         recordId:  body.recordId as string,
         record:    body.record as Record<string, unknown>,
         eventId:   body.eventId as string | undefined,
-      })
+        deviceId:  request.headers.get('x-device-id'),
+      }))
       // Mobile-app orders: POS-side status/assignment changes drive history, reservations and notifications.
       // Best-effort: must never fail the sync push.
       if (body.table === 'customer_orders' && body.operation !== 'DELETE' && body.operation !== 'delete') {
@@ -100,8 +103,12 @@ export async function POST(request: NextRequest) {
       conn.release()
     }
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json({ success: true, ...(wallet ? { wallet } : {}) })
   } catch (error) {
+    if (error instanceof WalletRejected) {
+      console.warn('[sync/push]', error.message)
+      return NextResponse.json({ error: error.message, code: error.code, wallet: error.wallet }, { status: 409 })
+    }
     const message = error instanceof Error ? error.message : 'Sync push failed'
     console.error('[sync/push]', error)
     return NextResponse.json({ error: message }, { status: 400 })

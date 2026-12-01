@@ -19,6 +19,7 @@ import { registerAdminHandlers } from './ipc/admin'
 import { registerOrderHandlers } from './ipc/orders'
 import { registerAppAccessHandlers } from './ipc/appAccess'
 import { registerAppRequestHandlers } from './ipc/appRequests'
+import { registerWalletAdminHandlers } from './ipc/walletAdmin'
 import { registerSalesTeamHandlers } from './ipc/salesTeam'
 import { registerOnlineStoreHandlers } from './ipc/onlineStore'
 import { registerAppVersionsHandlers } from './ipc/appVersions'
@@ -217,6 +218,7 @@ async function bootstrap() {
   registerOrderHandlers(ipcMain)
   registerAppAccessHandlers(ipcMain)
   registerAppRequestHandlers(ipcMain)
+  registerWalletAdminHandlers(ipcMain)
   registerSalesTeamHandlers(ipcMain)
   registerOnlineStoreHandlers(ipcMain)
   registerAppVersionsHandlers(ipcMain)

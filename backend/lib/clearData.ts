@@ -35,6 +35,8 @@ export const CLEARABLE_TENANT_TABLES = [
   'commission_rule_history',
   'commission_payouts',
   'commission_ledger',
+  'smartbuy_wallet_reviews',
+  'smartbuy_wallet_holds',
   'smartbuy_wallet_transactions',
   'smartbuy_transfer_history',
   'withdrawal_requests',

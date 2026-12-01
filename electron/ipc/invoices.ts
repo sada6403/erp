@@ -12,6 +12,7 @@ import { insertStockMovement } from '../services/stockMovement'
 import { syncStockRow, syncCustomerRow } from '../services/stockSync'
 import { redeemCouponInTransaction, reverseCouponForInvoice, type CouponRedemptionResult } from './coupons'
 import { debitWalletForInvoice, reverseWalletForInvoice, type WalletDebitResult, type WalletReversalResult } from '../services/smartbuyWallet'
+import { reserveWalletSpend } from '../services/walletOnline'
 import { resolveApplicableDiscount } from './discounts'
 import { safeHandle } from './ipcHandler'
 import { computeAndRecordCommission } from '../services/commissionEngine'
@@ -200,7 +201,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
   // (app orders) both go through here so stock, FIFO batches, commission and
   // sync enqueue are never duplicated. `opts.appOrder` is only ever supplied by
   // the main process, never by the renderer.
-  const createInvoice = async (payload: any, opts: { appOrder?: AppOrderSource } = {}) => {
+  const buildInvoice = async (payload: any, opts: { appOrder?: AppOrderSource; walletTransactionId?: string }) => {
       // Phase 1 device-authorization work — defense in depth alongside the
       // App.tsx route-level lock screen: a locked device can't record a
       // sale via this handler even if the renderer's guard were somehow
@@ -641,6 +642,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
         if (walletAmount > 0) {
           walletDebitResult = debitWalletForInvoice(db, {
             customerId: String(payload.customer_id), amount: walletAmount, invoiceId: id, branchId, userId: (user?.id as string) || null,
+            transactionId: opts.walletTransactionId,
           })
         }
 
@@ -750,8 +752,9 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
       }
       const walletDebit = walletDebitResult as WalletDebitResult | null
       if (walletDebit) {
-        await enqueuSync('smartbuy_wallet', walletDebit.walletId, 'UPDATE', walletDebit.walletRow)
+        // Ledger line first: the cloud computes the balance from the lines.
         await enqueuSync('smartbuy_wallet_transactions', walletDebit.transactionId, 'INSERT', walletDebit.transactionRow)
+        await enqueuSync('smartbuy_wallet', walletDebit.walletId, 'UPDATE', walletDebit.walletRow)
         await enqueuSync('payments', walletDebit.paymentId, 'INSERT', walletDebit.paymentRow)
       }
 
@@ -764,6 +767,19 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
       }
 
       return { success: true, data: { id, invoice_number: invoiceNumber, bill_type: billType } }
+  }
+  // A till that requires internet for wallet payments reserves the money in the cloud before the sale is built (the
+  // network wait must not sit between taking the bill number and saving the bill).
+  const createInvoice = async (payload: any, opts: { appOrder?: AppOrderSource } = {}) => {
+    const walletAmount = Number(payload?.smartbuy_wallet?.amount || 0)
+    const reservation = walletAmount > 0 && payload.customer_id && (payload.bill_type || 'RETAIL') === 'RETAIL' && !isDeviceLocked()
+      ? await reserveWalletSpend(getDb(), { customerId: String(payload.customer_id), amount: walletAmount })
+      : null
+    try {
+      return await buildInvoice(payload, { ...opts, walletTransactionId: reservation?.transactionId })
+    } finally {
+      await reservation?.releaseUnlessSpent()
+    }
   }
   safeHandle(ipcMain, 'invoices:create', (_e, payload) => createInvoice(payload))
 
@@ -1263,8 +1279,8 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
         await enqueuSync('coupon_redemptions', reversal.redemptionId, 'INSERT', reversal.redemptionRow)
       }
       for (const reversal of walletReversals) {
-        await enqueuSync('smartbuy_wallet', reversal.walletId, 'UPDATE', reversal.walletRow)
         await enqueuSync('smartbuy_wallet_transactions', reversal.transactionId, 'INSERT', reversal.transactionRow)
+        await enqueuSync('smartbuy_wallet', reversal.walletId, 'UPDATE', reversal.walletRow)
       }
       return { success: true }
   })

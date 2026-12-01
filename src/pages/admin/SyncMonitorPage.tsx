@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import PageHeader from '@/components/shared/PageHeader'
+import WalletReviews from '@/components/admin/WalletReviews'
 import { useSyncStatus } from '@/hooks/useSyncStatus'
 import { RefreshCw, Wifi, WifiOff, CheckCircle2, AlertCircle, Clock, FlaskConical, Trash2, Activity } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -233,6 +234,7 @@ export default function SyncMonitorPage() {
       />
 
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        {canManageSync && <WalletReviews hasRefused={queue.some(item => item.status === 'rejected')} />}
         {branchHub?.configured && (
           <section className="card p-4 space-y-3" aria-label="Branch server">
             <h3 className="font-semibold text-sm">Branch server · {branchHub.terminal_id}</h3>
@@ -350,7 +352,7 @@ export default function SyncMonitorPage() {
                     <tr key={item.id} className="table-row">
                       <td className="table-cell font-mono">{item.table_name}</td>
                       <td className="table-cell"><span className={operationClass(item.operation)}>{item.operation}</span></td>
-                      <td className="table-cell"><span className={item.status === 'failed' ? 'badge-red' : 'badge-yellow'}>{item.status}</span></td>
+                      <td className="table-cell"><span className={item.status === 'failed' || item.status === 'rejected' ? 'badge-red' : 'badge-yellow'}>{item.status === 'rejected' ? 'refused' : item.status}</span></td>
                       <td className="table-cell">{item.attempts}</td>
                       <td className="table-cell text-red-400 max-w-xs truncate" title={item.last_error || ''}>{item.last_error || '-'}</td>
                       <td className="table-cell text-right">

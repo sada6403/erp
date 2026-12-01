@@ -289,3 +289,13 @@ pndroid` project had Expo's grey placeholder as `splashscreen_logo.png` (Androi
 - Read-only check on production: the override row (`smartbuy`, enabled) **already exists**, so the Phase 2 INSERT in the 2026-11-23 entry must not be run again. `/status` returns `smartbuy: true`, `installments: false`.
 - All Smart Buy data on TK is Play-review demo data (one `pending` scheme, two review agents, one demo wallet of Rs. 500 that matches its ledger). No real scheme or agent yet.
 - Open before real agent work: `/api/app/v1/agent/*` routes and the app's agent screens do not check the Smart Buy module; only Company Admin can open Smart Buy in the POS (`chits`); nothing records who placed an order for a customer; customers have no assigned agent.
+
+### 2026-12-01: Wallet balance comes from the ledger (v1.1 M4, option A)
+- Moni's choices: option A; a refused sale can be **collected from the customer or written off**, reason required; "require internet for wallet payment" is a setting, **default off** while TK has one till. Design: ARCHITECTURE §10.
+- A refused sale stands (goods have left); only its payment is open until the Super Admin decides. Cancelling the sale closes the item.
+- Write-off records the ledger credit and the reason, not an expense. Collected re-dates the payment to the day the money was taken.
+- 2.11.3 never uploaded the wallet debit of a redemption reversal. v1.1 uploads it, queues the old unsent ones once at startup, and now also sends the commission cancel, stock movement and voided voucher of a reversal.
+- Release order: POS first (all PCs), then the backend. Keep the online-only setting off until both are updated: a 2.11.3 PC ignores it, retries a refused payment and has no screen to settle it.
+- The backend creates `smartbuy_wallet_reviews` and `smartbuy_wallet_holds` on the first request after deploy (additive; needs Moni's go with the deploy).
+- Not covered: a redemption wallet credit entered twice on two offline PCs.
+- Found while testing, not changed: cloud `updated_at` has whole seconds and the pull checkpoint has milliseconds, so a row written later in the same second as a PC's pull never reaches that PC until it changes again.

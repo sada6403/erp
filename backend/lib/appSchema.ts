@@ -437,4 +437,41 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
   `ALTER TABLE customer_order_items ADD COLUMN variant_id VARCHAR(191) NULL`,
   `ALTER TABLE customer_order_items ADD COLUMN variant_name VARCHAR(255) NULL`,
   `ALTER TABLE customer_order_items ADD COLUMN product_name VARCHAR(255) NULL`,
+
+  // ── Smart Buy wallet (cloud-only, see lib/walletSync.ts) ──────────────
+  // Wallet spends a till pushed that the ledger could not cover, until an admin collects or writes them off.
+  `CREATE TABLE IF NOT EXISTS smartbuy_wallet_reviews (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       transaction_id VARCHAR(191) NOT NULL,
+       wallet_id VARCHAR(191) NULL,
+       customer_id VARCHAR(191) NOT NULL,
+       invoice_id VARCHAR(191) NULL,
+       redemption_id VARCHAR(191) NULL,
+       amount DECIMAL(14,2) NOT NULL,
+       ledger_balance DECIMAL(14,2) NOT NULL,
+       source VARCHAR(64) NULL,
+       payload TEXT NOT NULL,
+       device_id VARCHAR(255) NULL,
+       status VARCHAR(16) NOT NULL DEFAULT 'open',
+       reason TEXT NULL,
+       resolved_by VARCHAR(191) NULL,
+       resolved_at DATETIME NULL,
+       collection_method VARCHAR(24) NULL,
+       collection_reference VARCHAR(255) NULL,
+       write_off_transaction_id VARCHAR(191) NULL,
+       ${TS},
+       UNIQUE KEY uq_wallet_review_txn (transaction_id),
+       INDEX idx_wallet_review_status (status, created_at),
+       INDEX idx_wallet_review_invoice (invoice_id)
+     )`,
+  // Money reserved by a till that requires internet for wallet payments, until its ledger line arrives.
+  `CREATE TABLE IF NOT EXISTS smartbuy_wallet_holds (
+       transaction_id VARCHAR(191) NOT NULL PRIMARY KEY,
+       customer_id VARCHAR(191) NOT NULL,
+       amount DECIMAL(14,2) NOT NULL,
+       device_id VARCHAR(255) NULL,
+       expires_at DATETIME NOT NULL,
+       ${TS},
+       INDEX idx_wallet_hold_customer (customer_id, expires_at)
+     )`,
 ]

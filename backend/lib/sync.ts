@@ -5,6 +5,7 @@ import {prepareUserIdentity} from './loginIdentity'
 import {validateSyncedBatch} from './batchValidation'
 import {validatePurchaseInvoice} from './purchaseIdentity'
 import {validatePurchaseDependencies} from './purchaseDependencies'
+import { WALLET_TABLES, WalletRejected, applyWalletSync, closeReviewsForCancelledInvoice, readWalletState, saveWalletReview, walletStateForRecord, type WalletState } from './walletSync'
 
 export const ALLOWED_TABLES = new Set([
   'product_batch_identities',
@@ -250,8 +251,8 @@ async function resolveRoleId(client: QueryClient, record: Record<string, unknown
 
 export async function applySyncOperation(
   client: QueryClient,
-  input: { table: string; operation: string; recordId: string; record: Record<string, unknown>; eventId?: string }
-): Promise<void> {
+  input: { table: string; operation: string; recordId: string; record: Record<string, unknown>; eventId?: string; deviceId?: string | null }
+): Promise<{ wallet?: WalletState }> {
   let lock: string | undefined
   try {
     if(input.table==='product_search_keywords') {
@@ -286,10 +287,13 @@ export async function applySyncOperation(
           throw new Error('Sync event identity mismatch')
         }
         await client.query('COMMIT')
-        return
+        return WALLET_TABLES.has(input.table) ? { wallet: await walletStateForRecord(client, input.table, input.recordId, input.record) } : {}
       }
     }
-    await applyOperation(client, input)
+    const wallet = await applyOperation(client, input)
+    if (input.table === 'invoices' && input.operation !== 'DELETE' && input.record.status === 'cancelled') {
+      await closeReviewsForCancelledInvoice(client, input.recordId)
+    }
     if(input.table==='products' && (input.record.is_active===0||input.record.is_active===false)) {
       try { await client.query('UPDATE product_search_keywords SET is_active=0,version=version+1,updated_at=CURRENT_TIMESTAMP(3) WHERE product_id=? AND is_active=1',[input.recordId]) }
       catch(error) { if((error as {code?:string}).code!=='ER_NO_SUCH_TABLE')throw error }
@@ -301,8 +305,14 @@ export async function applySyncOperation(
       )
     }
     await client.query('COMMIT')
+    return wallet ? { wallet } : {}
   } catch (error) {
     await client.query('ROLLBACK')
+    if (error instanceof WalletRejected) {
+      // If the review item cannot be saved, that error is thrown instead, so the till keeps retrying.
+      if (error.review) await saveWalletReview(client, error.review)
+      if (error.customerId) error.wallet = await readWalletState(client, error.customerId)
+    }
     throw error
   } finally {
     if (lock) await client.query('SELECT RELEASE_LOCK(?)', [lock])
@@ -316,8 +326,9 @@ async function applyOperation(
     operation: string
     recordId: string
     record: Record<string, unknown>
+    deviceId?: string | null
   }
-): Promise<void> {
+): Promise<WalletState | void> {
   assertTable(input.table)
   if(input.operation!=='DELETE')await validatePurchaseDependencies(client,input.record)
   if(input.table==='product_search_keywords') { await applyKeywordSync(client,input);return }
@@ -328,6 +339,8 @@ async function applyOperation(
       .filter(([key]) => columns.has(key) && key !== 'sync_warehouse_key')
       .map(([key, value]) => [key, normalizeValue(value)])
   )
+  // Wallet balances come from the ledger, never from the pushing till (see lib/walletSync.ts).
+  if (WALLET_TABLES.has(input.table)) return applyWalletSync(client, { ...input, record })
   if(input.table==='purchase_orders'&&input.operation!=='DELETE'&&columns.has('supplier_invoice_number'))await validatePurchaseInvoice(client,record,String(record.id||input.recordId))
 
   if(input.table==='product_batches'&&columns.has('batch_identity_id')&&input.operation!=='DELETE')await validateSyncedBatch(client,record,String(record.id||input.recordId))

@@ -1735,6 +1735,10 @@ function runMigrations(): void {
     db.exec(`ALTER TABLE smartbuy_wallet_transactions ADD COLUMN invoice_id TEXT REFERENCES invoices(id)`)
   }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_smartbuy_wallet_txn_invoice ON smartbuy_wallet_transactions(invoice_id)`)
+  // Local only: set when the cloud refused this line (it then counts in no balance). See services/walletLedger.ts.
+  if (!hasColumn('smartbuy_wallet_transactions', 'rejected_at')) {
+    db.exec(`ALTER TABLE smartbuy_wallet_transactions ADD COLUMN rejected_at TEXT`)
+  }
 
   // Winner transfer history — a permanent record of every exceptional
   // Super-Admin-approved reassignment, kept separate from chit_members so

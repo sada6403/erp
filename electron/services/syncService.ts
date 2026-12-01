@@ -5,7 +5,10 @@ import path from 'path'
 import { createHash } from 'crypto'
 import { app, BrowserWindow } from 'electron'
 import bcrypt from 'bcryptjs'
-import { CloudApi, CloudRateLimitError, DeviceRevokedError } from './cloudApi'
+import { CloudApi, CloudRateLimitError, DeviceRevokedError, WalletRejectedError, type PushResult } from './cloudApi'
+import { adoptWalletId, applyCloudWallet, closeRejectedLines, hasEarlierUnsentLine, requeueUnsentReversalLines } from './walletLedger'
+import { logAudit } from './auditLog'
+import { createNotification } from '../ipc/notifications'
 import { decryptSecret, pushBrandingToCloud } from '../ipc/settings'
 import { CLOUD_BRANDING_KEYS, hasCloudBrandingDifferences } from './companyBranding'
 import { reconcileLocalDefaultRoles } from './roleReconcile'
@@ -222,6 +225,8 @@ export class SyncService {
         this.startupReconcileDone = true
         await this.reconcileDefaultRolesFromCloud(cloud)
         await this.reconcileUserRolesFromCloud(cloud)
+        const missed = await requeueUnsentReversalLines(getDb())
+        if (missed) console.info(`[SyncService] Queued ${missed} wallet reversal line(s) that an earlier version never uploaded`)
       }
       if (this.needsBootstrapPull()) {
         this.ensureLocalSystemRoles()
@@ -243,7 +248,8 @@ export class SyncService {
       notifyRendererDataChanged()
       await this.syncBranding(cloud)
       await this.reconcileSupportSession(cloud)
-      const unfinished = getDb().prepare("SELECT COUNT(*) AS n FROM sync_queue WHERE status != 'synced'").get() as { n: number }
+      // 'rejected' rows are not retried: they wait for an admin decision (wallet reviews).
+      const unfinished = getDb().prepare("SELECT COUNT(*) AS n FROM sync_queue WHERE status NOT IN ('synced','rejected')").get() as { n: number }
       const isolated = getDb().prepare("SELECT COUNT(*) AS n FROM sync_pull_quarantine WHERE status='pending'").get() as { n: number }
       const warnings: string[] = []
       if (unfinished.n) warnings.push(`${unfinished.n} upload(s) queued for background retry`)
@@ -639,8 +645,9 @@ export class SyncService {
       }
 
       const effectiveOp = (item.table_name === 'stocks' && item.operation === 'UPDATE') ? 'INSERT' : item.operation
+      let pushed: PushResult | void
       try {
-        await this.pushWithParentRepair(cloud, db, {
+        pushed = await this.pushWithParentRepair(cloud, db, {
           table: item.table_name, operation: effectiveOp,
           recordId: item.record_id, record: normalizeForCloud(payload), eventId: item.id,
         })
@@ -650,7 +657,7 @@ export class SyncService {
           || !/^[a-z][a-z0-9_]*$/.test(item.table_name)) throw error
         const full = db.prepare(`SELECT * FROM ${item.table_name} WHERE id=?`).get(item.record_id) as Record<string, unknown> | undefined
         if (!full) throw error
-        await this.pushWithParentRepair(cloud, db, { table: item.table_name, operation: 'INSERT', recordId: item.record_id, eventId: item.id,
+        pushed = await this.pushWithParentRepair(cloud, db, { table: item.table_name, operation: 'INSERT', recordId: item.record_id, eventId: item.id,
           record: normalizeForCloud({ ...full, ...payload }) })
       }
 
@@ -666,12 +673,15 @@ export class SyncService {
 
       db.prepare(`UPDATE sync_queue SET status='synced', failure_cycles=0, next_retry_at=NULL, synced_at=datetime('now') WHERE id=?`)
         .run(item.id)
+      // After marking it sent, so the line just accepted is not counted twice.
+      if (pushed && pushed.wallet) applyCloudWallet(db, pushed.wallet)
     } catch (err: unknown) {
       if (err instanceof CloudRateLimitError) {
         db.prepare(`UPDATE sync_queue SET status='pending', attempts=?, last_error=? WHERE id=?`)
           .run(item.attempts, err.message, item.id)
         throw err
       }
+      if (err instanceof WalletRejectedError && this.recordWalletRejection(db, item, err)) return
       const message = err instanceof Error ? err.message : String(err)
       const attempts = item.attempts + 1
       const status = attempts >= MAX_ATTEMPTS ? 'failed' : 'pending'
@@ -690,6 +700,39 @@ export class SyncService {
     }
   }
 
+  /**
+   * The cloud refused a wallet line. It stops counting here, its upload is not retried, and a refused spend on a live sale
+   * is raised to the admin. Returns false when the line should simply be retried (an earlier line is still unsent).
+   */
+  private recordWalletRejection(db: ReturnType<typeof getDb>, item: SyncItem, error: WalletRejectedError): boolean {
+    if (item.table_name !== 'smartbuy_wallet_transactions') return false
+    const line = db.prepare(`SELECT t.*, c.name AS customer_name, i.invoice_number, i.status AS invoice_status
+      FROM smartbuy_wallet_transactions t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN invoices i ON i.id=t.invoice_id
+      WHERE t.id=?`).get(item.record_id) as Record<string, unknown> | undefined
+    if (!line || hasEarlierUnsentLine(db, item.id, item.record_id)) return false
+    const needsDecision = line.transaction_type === 'debit' && line.invoice_status !== 'cancelled'
+    db.transaction(() => {
+      db.prepare(`UPDATE smartbuy_wallet_transactions SET rejected_at=datetime('now') WHERE id=?`).run(item.record_id)
+      db.prepare(`UPDATE sync_queue SET status=?, attempts=?, next_retry_at=NULL, last_error=?,
+        synced_at=CASE WHEN ?='synced' THEN datetime('now') ELSE NULL END WHERE id=?`)
+        .run(needsDecision ? 'rejected' : 'synced', item.attempts + 1, error.message, needsDecision ? 'rejected' : 'synced', item.id)
+      logAudit(db, {
+        userId: (line.created_by as string) || null, branchId: null,
+        action: 'SMARTBUY_WALLET_REJECTED', tableName: 'smartbuy_wallet_transactions', recordId: item.record_id,
+        newValues: { type: line.transaction_type, amount: line.amount, source: line.source, invoiceId: line.invoice_id, reason: error.message },
+      })
+    })()
+    if (error.wallet) applyCloudWallet(db, error.wallet)
+    if (needsDecision) {
+      const what = line.invoice_number ? `on bill ${line.invoice_number}` : 'recorded as a manual deduction or reversal'
+      createNotification('wallet_payment_rejected', 'Wallet payment refused',
+        `Rs.${Number(line.amount).toFixed(2)} from ${line.customer_name || 'a customer'}'s wallet ${what} was refused by the cloud. ` +
+        'Collect it from the customer or write it off in Sync Monitor.',
+        { transaction_id: item.record_id, invoice_id: line.invoice_id, customer_id: line.customer_id }, { requiredPermission: 'all' })
+    }
+    return true
+  }
+
   private async pushWithParentRepair(
     cloud: CloudApi,
     db: ReturnType<typeof getDb>,
@@ -701,10 +744,9 @@ export class SyncService {
       eventId: string
     },
     ancestors = new Set<string>()
-  ): Promise<void> {
+  ): Promise<PushResult | void> {
     try {
-      await cloud.push(request)
-      return
+      return await cloud.push(request)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       const missingColumn = message.match(/FOREIGN KEY \(`([^`]+)`\)/i)?.[1]
@@ -748,7 +790,7 @@ export class SyncService {
 
       // The failed child transaction has no receipt, so the original event
       // id remains safe to retry after its exact missing parent is restored.
-      await cloud.push(request)
+      return await cloud.push(request)
     }
   }
 
@@ -1255,7 +1297,10 @@ export class SyncService {
     }>
     let cleared = false
     for (const foreignKey of foreignKeys) {
-      if (foreignKey.to !== 'id' || String(foreignKey.on_delete).toUpperCase() !== 'SET NULL') continue
+      // A refused wallet payment's line never reaches the cloud, so other tills keep the payment without that link
+      // (the cloud touches the payment again if the line is accepted later).
+      const walletLink = table === 'payments' && foreignKey.from === 'wallet_transaction_id'
+      if (foreignKey.to !== 'id' || (String(foreignKey.on_delete).toUpperCase() !== 'SET NULL' && !walletLink)) continue
       const value = row[foreignKey.from]
       if (value === null || value === undefined || value === '') continue
       const parentId = String(value)
@@ -1337,6 +1382,18 @@ export class SyncService {
           return
         }
       }
+    }
+    // One wallet per customer: take over the cloud's wallet id before writing the cloud's row.
+    if (table === 'smartbuy_wallet' && row.id && row.customer_id) adoptWalletId(db, String(row.customer_id), String(row.id))
+    // A line that arrives from the cloud is accepted there (a written-off debit comes back this way).
+    if (table === 'smartbuy_wallet_transactions') {
+      row = { ...row, rejected_at: null }
+      closeRejectedLines(db, [String(row.id)], 'Accepted by the cloud')
+    }
+    // A refused wallet payment that an admin collected comes back as a cash/card/bank payment.
+    if (table === 'payments' && row.method !== 'smartbuy_wallet') {
+      const refused = db.prepare('SELECT wallet_transaction_id AS id FROM payments WHERE id=?').get(row.id) as { id: string | null } | undefined
+      if (refused?.id) closeRejectedLines(db, [refused.id], 'Collected from the customer')
     }
     if (table === 'branches') {
       reconcileIncomingBranch(db, String(row.id || ''), row.code)
@@ -1520,6 +1577,10 @@ export class SyncService {
       // pullTables persists one actionable summary per table instead of
       // flooding logs with the same historical constraint failure each cycle.
       throw err
+    }
+    // The cloud's balance does not include what this till has not uploaded yet.
+    if (table === 'smartbuy_wallet' && row.customer_id) {
+      applyCloudWallet(db, { id: String(row.id), customer_id: String(row.customer_id), balance: Number(row.balance) })
     }
   }
 

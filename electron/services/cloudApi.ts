@@ -35,6 +35,19 @@ export class DeviceRevokedError extends Error {
   }
 }
 
+// The cloud refused a wallet change (HTTP 409). `wallet` is the cloud's wallet, which the till takes over.
+export class WalletRejectedError extends Error {
+  constructor(message: string, public readonly wallet?: PushResult['wallet']) {
+    super(message)
+    this.name = 'WalletRejectedError'
+  }
+}
+
+export interface PushResult {
+  /** Returned for wallet rows and ledger lines by backends that compute the balance from the ledger. */
+  wallet?: { id: string | null; customer_id: string; balance: number }
+}
+
 export class CloudApi {
   requestPasswordReset(email:string){return this.request('/api/auth/password-reset/request',{method:'POST',body:JSON.stringify({email})})}
   private readonly baseUrl: string
@@ -57,11 +70,28 @@ export class CloudApi {
     recordId: string
     record: Record<string, unknown>
     eventId: string
-  }): Promise<void> {
-    await this.request('/api/sync/push', {
+  }): Promise<PushResult> {
+    return (await this.request<PushResult | null>('/api/sync/push', {
       method: 'POST',
       body: JSON.stringify(input),
-    })
+    })) || {}
+  }
+
+  // Smart Buy wallet (POS key). Holds are for tills that require internet for wallet payments.
+  async walletHold(input: { transaction_id: string; customer_id: string; amount: number }): Promise<{ available: number }> {
+    return this.request('/api/sync/wallet/hold', { method: 'POST', body: JSON.stringify(input), signal: AbortSignal.timeout(10_000) })
+  }
+
+  async walletRelease(transactionId: string): Promise<void> {
+    await this.request('/api/sync/wallet/release', { method: 'POST', body: JSON.stringify({ transaction_id: transactionId }), signal: AbortSignal.timeout(10_000) })
+  }
+
+  async walletReviews(status: 'open' | 'all'): Promise<{ items: Array<Record<string, unknown>> }> {
+    return this.request(`/api/sync/wallet/reviews?status=${status}`)
+  }
+
+  async walletReviewResolve(id: string, input: { action: 'collected' | 'written_off'; reason: string; method?: string; reference?: string; resolved_by?: string }): Promise<{ item: Record<string, unknown> }> {
+    return this.request(`/api/sync/wallet/reviews/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify(input), signal: AbortSignal.timeout(30_000) })
   }
 
   // The server caps each response at PAGE_SIZE rows (see backend/app/api/sync/changes/route.ts)
@@ -389,6 +419,9 @@ export class CloudApi {
         : ''
       if (code === 'DEVICE_REVOKED' || code === 'DEVICE_SUSPENDED') {
         throw new DeviceRevokedError(message, code)
+      }
+      if (code === 'WALLET_REJECTED') {
+        throw new WalletRejectedError(message, (payload as { wallet?: PushResult['wallet'] }).wallet)
       }
       throw new Error(message)
     }

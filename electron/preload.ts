@@ -363,6 +363,12 @@ const api = {
     resetRequests: (filters?: unknown) => ipcRenderer.invoke('appAccess:resetRequests', filters),
     resendTempPassword: (requestId: string) => ipcRenderer.invoke('appAccess:resendTempPassword', requestId),
   },
+  walletAdmin: {
+    reviews:      (status?: 'open' | 'all') => ipcRenderer.invoke('wallet:reviews:list', status),
+    resolve:      (id: string, input: unknown) => ipcRenderer.invoke('wallet:reviews:resolve', id, input),
+    settingsGet:  () => ipcRenderer.invoke('wallet:settings:get'),
+    settingsSave: (input: { online_only: boolean }) => ipcRenderer.invoke('wallet:settings:save', input),
+  },
   appRequests: {
     joinList:    (filters?: unknown) => ipcRenderer.invoke('joinRequests:list', filters),
     joinPhoto:   (id: string, side: 'front' | 'back') => ipcRenderer.invoke('joinRequests:photo', id, side),

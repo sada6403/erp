@@ -302,17 +302,27 @@ player's own links/branding may not be hidden under its terms. YouTube cannot me
 
 ## 10. Wallet consistency (critical, before wallet checkout ships)
 
-Found in code: the POS desktop debits `smartbuy_wallet.balance` locally
-(`electron/services/smartbuyWallet.ts`) and syncs the whole row with an absolute balance; the cloud
-applies last-write-wins. An app debit in the cloud and a POS debit (especially offline) can overwrite
-each other → double spend.
+The problem: the POS debited `smartbuy_wallet.balance` locally and synced the whole row with an absolute balance; the
+cloud applied last-write-wins, so two tills (or a till and the app) could overwrite each other → double spend.
 
-- **A (default). Ledger-authoritative balance:** on sync push of `smartbuy_wallet`, the server ignores the
-  incoming `balance`, locks the row and recomputes `SUM(credit) − SUM(debit)` from
-  `smartbuy_wallet_transactions`. A debit that makes it negative is rejected and flagged for review.
-- **B. Online-only wallet redemption at POS:** POS wallet payment requires a live server debit.
+Option A is built (v1.1, `backend/lib/walletSync.ts`):
 
-App wallet checkout always goes through the server with an idempotency key.
+- **Ledger-authoritative balance.** The cloud ignores a pushed balance and recomputes it from
+  `smartbuy_wallet_transactions` for the customer, with the wallet row locked first. The push reply carries the
+  cloud wallet; the till shows cloud balance + its own lines not yet accepted.
+- **Immutable ledger.** An accepted line cannot be changed or deleted; repeating it is a no-op. One wallet per
+  customer: a second id from another till is merged into the first.
+- **Refusals** answer 409 `WALLET_REJECTED`: a debit the ledger (less other tills' holds) cannot cover, a refund for a
+  payment the cloud never accepted, an edit of accepted history, or a line already settled. A refused debit becomes a
+  row in `smartbuy_wallet_reviews`; a Super Admin closes it in Sync Monitor with a reason, either **collect from the
+  customer** (the sale's wallet payment becomes cash / card / bank transfer) or **write off** (a `wallet_write_off`
+  credit plus the original debit, net zero; no expense entry).
+- **Online-only setting** `app_settings.wallet_online_only` (default off). On: the POS takes a 24-hour hold in
+  `smartbuy_wallet_holds` before the sale and does not sell without it.
+- POS routes (POS key): `/api/sync/wallet/hold`, `/release`, `/reviews`, `/reviews/[id]`.
+
+App wallet checkout always goes through the server with an idempotency key. It must lock the wallet row, compute the
+balance from the ledger and **subtract unexpired holds**.
 
 ## 11. UI & themes
 
