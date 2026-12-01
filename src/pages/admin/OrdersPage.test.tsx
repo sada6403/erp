@@ -116,6 +116,18 @@ describe('order buttons', () => {
     await waitFor(() => expect(api.orders.list).toHaveBeenCalledTimes(2))
   })
 
+  it('invoices against the status it showed, and closes and reloads when the order had changed', async () => {
+    rows({ ...row, status: 'confirmed' })
+    api.orders.convertToInvoice = vi.fn(async () => ({ success: false, changed: true, error: 'Nothing was invoiced. Changed to cancelled on the server.' }))
+    app()
+    fireEvent.click(await screen.findByRole('button', { name: 'Convert to invoice' }))
+    await screen.findByText('Keeri Samba')
+    fireEvent.click(screen.getByRole('button', { name: 'Create invoice' }))
+    await waitFor(() => expect(api.orders.convertToInvoice).toHaveBeenCalledWith('o1', { price_overrides: [], reason: '', expected_status: 'confirmed' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Create invoice' })).toBeNull())
+    expect(api.orders.list).toHaveBeenCalledTimes(2)
+  })
+
   it('asks for a reason before cancelling, and only offers it to managers', async () => {
     rows({ ...row, payment_status: 'paid' })
     api.orders.cancel = vi.fn(async () => ({ success: true }))

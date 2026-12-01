@@ -21,6 +21,8 @@ import { sendSms } from '../services/smsService'
 import { sendWhatsApp } from '../services/whatsappService'
 import { notificationAllowed } from '../services/chitNotifications'
 import { isDeviceLocked } from '../services/licenseService'
+import { checkServer } from '../services/orderServerCheck'
+import { label } from '../services/orderBook'
 import { downloadPastSalesTemplate, importSalesFromExcel, exportBillsToExcel } from '../services/salesImportExport'
 import { reduceSaleBatchQuantity, quoteBatchPrice, allocateSaleBatches, reverseInvoiceBatchAllocations, type SaleBatchAllocation } from '../services/batchInventory'
 import {validateMrp} from '../lib/purchaseMath'
@@ -768,7 +770,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
   // Convert an app order (channel='app') into exactly one invoice. Prices are
   // the order's locked unit_price; the invoice core (stock, FIFO, sync) is the
   // shared `createInvoice`.
-  safeHandle(ipcMain, 'orders:convertToInvoice', async (_e, orderId: string, input: { price_overrides?: { item_id: string; unit_price: number }[]; reason?: string } = {}) => {
+  safeHandle(ipcMain, 'orders:convertToInvoice', async (_e, orderId: string, input: { price_overrides?: { item_id: string; unit_price: number }[]; reason?: string; expected_status?: string } = {}) => {
     const db = getDb()
     const user = getAuthUser()
     const perms = ((user?.role as Record<string, unknown>)?.permissions as Record<string, unknown>) || (user?.permissions as Record<string, unknown>) || {}
@@ -783,6 +785,11 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
     ).get(order.invoice_id || '', order.id) as { id: string; invoice_number: string } | undefined
     const existing = existingFor()
     if (existing) return { success: true, data: { id: existing.id, invoice_number: existing.invoice_number, already_existed: true } }
+
+    // `changed` tells the screen its copy of the order is out of date.
+    const stale = (reason: string) => ({ success: false, changed: true, error: `Nothing was invoiced. ${reason}.` })
+    const movedTo = (status: unknown) => stale(`Changed to ${label(status)} since this screen loaded`)
+    if (input.expected_status && input.expected_status !== order.status) return movedTo(order.status)
 
     // An order that left the shop without an invoice (from before invoicing was required) can still be invoiced, so its
     // stock is deducted; it keeps its delivery status.
@@ -852,6 +859,16 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
       notes: `App order ${order.order_number}`,
     }
 
+    // Invoicing takes stock and moves the order on, so a stale screen must not do it to an order the customer cancelled or
+    // that moved elsewhere. Asked last: nothing below pauses before the stock is deducted.
+    const server = await checkServer(db, [{ id: String(order.id), status: String(order.status), invoice_id: order.invoice_id || null }])
+    const raced = existingFor() // a second click finished while this one was waiting
+    if (raced) return { success: true, data: { id: raced.id, invoice_number: raced.invoice_number, already_existed: true } }
+    const moved = server.changed.get(String(order.id))
+    if (moved) return stale(moved)
+    const now = (db.prepare('SELECT status FROM customer_orders WHERE id=?').get(order.id) as { status: string } | undefined)?.status
+    if (now !== order.status) return movedTo(now)
+
     let result: any
     try {
       result = await createInvoice(payload, { appOrder: { id: String(order.id), orderNumber: String(order.order_number), keepStatus: shipped } })
@@ -875,7 +892,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
       userId: (user?.id as string) || null, branchId: String(order.branch_id), action: 'APP_ORDER_CONVERTED',
       tableName: 'customer_orders', recordId: String(order.id), newValues: { invoice_id: result.data.id, invoice_number: result.data.invoice_number },
     })
-    return { success: true, data: { ...result.data, already_existed: false } }
+    return { success: true, data: { ...result.data, already_existed: false }, warning: server.warning }
   })
 
   // Convert QUOTATION → RETAIL (deducts stock, changes bill_type)

@@ -299,6 +299,63 @@ describe('Convert app order to invoice', () => {
     expect((await call('orders:updateStatus', 'ao-o22', 'delivered')).success).toBe(true)
   })
 
+  it('re-checks the server first, so a stale screen cannot revive a cancelled order or deduct stock', async () => {
+    setSession(ADMIN)
+    seedStockedProduct('ao-p31', 100, [{ qty: 5, cost: 50, date: '2026-01-01' }])
+    const { CloudApi } = await import('../services/cloudApi')
+    const { getSyncService } = await import('../services/syncService')
+    const background = vi.spyOn(getSyncService(), 'runSoon').mockImplementation(() => undefined)
+    const server = vi.spyOn(CloudApi.prototype, 'related')
+    sharedStoreData.app_settings = { cloud_api_url: 'http://127.0.0.1:9', cloud_api_key: 'test-key' }
+    const orderRow = (id: string) => db.prepare('SELECT status, invoice_id FROM customer_orders WHERE id=?').get(id)
+    const invoices = (id: string) => (db.prepare('SELECT COUNT(*) c FROM invoices WHERE source_order_id=?').get(id) as { c: number }).c
+    const queued = (id: string) => (db.prepare('SELECT COUNT(*) c FROM sync_queue WHERE record_id=?').get(id) as { c: number }).c
+    const untouched = (id: string, status: string) => {
+      expect([orderRow(id), invoices(id), queued(id), stockOf('ao-p31')]).toEqual([{ status, invoice_id: null }, 0, 0, 5])
+    }
+    try {
+      seedAppOrder('ao-o31', 'ao-p31', 1, 100)
+      server.mockResolvedValue([{ id: 'ao-o31', status: 'cancelled' }])
+      const refused = await call('orders:convertToInvoice', 'ao-o31', { expected_status: 'confirmed' })
+      expect(refused).toMatchObject({ success: false, changed: true })
+      expect(refused.error).toMatch(/Nothing was invoiced\. Changed to cancelled on the server/)
+      server.mockResolvedValue([{ id: 'ao-o31', status: 'dispatched' }])
+      expect((await call('orders:convertToInvoice', 'ao-o31')).error).toMatch(/Changed to dispatched on the server/)
+      server.mockResolvedValue([{ id: 'ao-o31', status: 'confirmed', invoice_id: 'made-elsewhere' }])
+      expect((await call('orders:convertToInvoice', 'ao-o31')).error).toMatch(/Invoiced on another device/)
+      untouched('ao-o31', 'confirmed')
+
+      // a background sync brings the cancellation in while the server is being asked
+      seedAppOrder('ao-o32', 'ao-p31', 1, 100)
+      server.mockImplementation(async () => {
+        db.prepare("UPDATE customer_orders SET status='cancelled' WHERE id='ao-o32'").run()
+        return [{ id: 'ao-o32', status: 'confirmed' }]
+      })
+      expect(await call('orders:convertToInvoice', 'ao-o32')).toMatchObject({ success: false, changed: true })
+      untouched('ao-o32', 'cancelled')
+      // already cancelled on this PC while the screen still showed it confirmed
+      server.mockClear()
+      expect((await call('orders:convertToInvoice', 'ao-o32', { expected_status: 'confirmed' })).error).toMatch(/Changed to cancelled since this screen loaded/)
+      expect(server).not.toHaveBeenCalled()
+
+      // the server agrees: invoiced once, even on a double click
+      server.mockResolvedValue([{ id: 'ao-o31', status: 'confirmed' }])
+      const [a, b] = await Promise.all([call('orders:convertToInvoice', 'ao-o31'), call('orders:convertToInvoice', 'ao-o31')])
+      expect([a.success, b.success, a.data.id === b.data.id, a.warning]).toEqual([true, true, true, undefined])
+      expect([invoices('ao-o31'), stockOf('ao-p31')]).toEqual([1, 4])
+
+      // offline: still invoiced, with a warning
+      seedAppOrder('ao-o33', 'ao-p31', 1, 100)
+      server.mockRejectedValue(new Error('net::ERR_INTERNET_DISCONNECTED'))
+      expect((await call('orders:convertToInvoice', 'ao-o33')).warning).toMatch(/Could not check the server/)
+      expect([invoices('ao-o33'), stockOf('ao-p31')]).toEqual([1, 3])
+    } finally {
+      server.mockRestore()
+      background.mockRestore()
+      sharedStoreData.app_settings = {}
+    }
+  })
+
   it('app order with a taxed product gives the same invoice as a counter sale (subtotal, tax, total)', async () => {
     sharedStoreData.app_settings = {}
     seedStockedProduct('ao-p10', 100, [{ qty: 20, cost: 50, date: '2026-01-01' }])

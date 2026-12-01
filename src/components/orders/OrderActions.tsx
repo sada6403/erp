@@ -88,6 +88,8 @@ function ConvertModal({ order, onClose, onDone }: { order: Record<string, unknow
   const [prices, setPrices] = useState<Record<string, number>>({})
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  // The status the person saw when they opened this, so an order that moved meanwhile is not invoiced.
+  const [seen] = useState(String(order.status))
   useEffect(() => {
     window.api.orders.get(order.id)
       .then((r: any) => { if (r.success) { setLines(r.data.items); setPrices(Object.fromEntries(r.data.items.map((i: any) => [i.id, Number(i.unit_price)]))) } else toast.error(r.error || 'Failed to load order') })
@@ -99,10 +101,16 @@ function ConvertModal({ order, onClose, onDone }: { order: Record<string, unknow
     setBusy(true)
     try {
       const res = await window.api.orders.convertToInvoice(order.id, {
-        price_overrides: changed.map(l => ({ item_id: l.id, unit_price: prices[l.id] })), reason,
+        price_overrides: changed.map(l => ({ item_id: l.id, unit_price: prices[l.id] })), reason, expected_status: seen,
       })
-      if (res.success) { toast.success(res.data.already_existed ? `Invoice ${res.data.invoice_number} already exists` : `Invoice ${res.data.invoice_number} created`); onDone() }
-      else toast.error(res.error)
+      if (res.success) {
+        toast.success(res.data.already_existed ? `Invoice ${res.data.invoice_number} already exists` : `Invoice ${res.data.invoice_number} created`)
+        if (res.warning) toast(res.warning, { icon: '⚠️', duration: 8000 })
+        onDone()
+      } else {
+        toast.error(res.error)
+        if (res.changed) onDone()
+      }
     } catch (err) {
       toast.error('Failed to convert order: ' + String(err))
     } finally { setBusy(false) }
