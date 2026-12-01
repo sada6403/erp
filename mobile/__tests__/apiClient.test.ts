@@ -69,6 +69,7 @@ describe('api client', () => {
     const { client, tokens, onSessionExpired } = setup((c) => (c.url === '/auth/refresh' ? fail(c, 401, 'UNAUTHORIZED') : fail(c, 401, 'TOKEN_EXPIRED')));
     await expect(client.get('/orders')).rejects.toBeInstanceOf(AppApiError);
     expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    expect(onSessionExpired).toHaveBeenCalledWith(undefined, 'old-r');
     expect(tokens.current).toBeNull();
   });
 
@@ -89,7 +90,7 @@ describe('api client', () => {
     const { client, calls, tokens, onSessionExpired } = setup((c) => fail(c, 403, code));
     await expect(client.get('/orders')).rejects.toMatchObject({ code });
     expect(tokens.current).toBeNull();
-    expect(onSessionExpired).toHaveBeenCalledWith(code);
+    expect(onSessionExpired).toHaveBeenCalledWith(code, 'old-r');
     expect(calls).toEqual(['GET /orders']);
   });
 

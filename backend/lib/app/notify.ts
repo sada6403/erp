@@ -50,6 +50,19 @@ export async function enqueueNotification(db: Q, n: NotifyInput): Promise<void> 
 const EXPO_URL = 'https://exp.host/--/api/v2/push/send'
 const EXPO_RECEIPTS = 'https://exp.host/--/api/v2/push/getReceipts'
 const MAX_ATTEMPTS = 5
+/** A phone alert about something a day old is noise: such jobs are closed unsent (the in-app inbox keeps the message). */
+export const PUSH_EXPIRY_HOURS = 24
+const EXPO_TIMEOUT_MS = 10_000
+/** Expo's limit of messages in one send request. */
+const BATCH = 100
+
+type Tp = ReturnType<typeof tenantPool>
+type JobRow = { id: string; user_id: string; type: string; channel: string; title: string; body: string; data: unknown; attempts: number }
+type Message = Record<string, unknown> & { to: string }
+type Outgoing = { job: JobRow; messages: Message[] }
+type Ticket = { status: string; id?: string; message?: string; details?: { error?: string } }
+type Receipt = { status: string; details?: { error?: string } }
+export interface PushResult { processed: number; sent: number; failed: number; expired: number; dryRun: boolean; busy?: boolean }
 
 function pushEnabled(): boolean {
   return process.env.APP_PUSH_ENABLED === '1'
@@ -65,21 +78,57 @@ function inQuietHours(settings: Record<string, unknown>): boolean {
   return a <= b ? c >= a && c < b : c >= a || c < b
 }
 
-type JobRow = { id: string; user_id: string; type: string; channel: string; title: string; body: string; data: unknown; attempts: number }
+/** POST to Expo with a time limit. Answers with its `data`, or why there is none. */
+async function expoPost<T>(url: string, body: unknown): Promise<{ data?: T; error?: string }> {
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', ...(process.env.EXPO_ACCESS_TOKEN ? { authorization: `Bearer ${process.env.EXPO_ACCESS_TOKEN}` } : {}) },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(EXPO_TIMEOUT_MS),
+    })
+    const j = await res.json().catch(() => null) as { data?: T; errors?: Array<{ code?: string }> } | null
+    if (!res.ok || !j?.data) {
+      const code = j?.errors?.[0]?.code
+      return { error: `HTTP ${res.status}${code ? ` ${code}` : ''}` }
+    }
+    return { data: j.data }
+  } catch (e) {
+    return { error: (e as { name?: string } | null)?.name === 'TimeoutError' ? 'timed out' : 'network error' }
+  }
+}
 
-/** Process one tenant's queue. Dry-run (log only) unless APP_PUSH_ENABLED=1. */
-export async function runNotificationWorker(dbSchema: string): Promise<{ processed: number; sent: number; failed: number; dryRun: boolean }> {
+/** Process one tenant's queue: emails, then push. Push is a dry-run (log only) unless APP_PUSH_ENABLED=1. */
+export async function runNotificationWorker(dbSchema: string): Promise<PushResult> {
   await ensureTenantCompatibility(dbSchema)
-  const tp = tenantPool(dbSchema)
   // Emails first, independent of the push dry-run flag; EMAIL_MODE / EMAIL_ALLOWLIST decide who may receive mail.
   await runEmailWorker(dbSchema).catch(e => console.error('[email] worker failed', e instanceof Error ? e.message.replace(/\S+@\S+/g, '[email]') : 'error'))
+  return runPushWorker(dbSchema)
+}
+
+/** The push half. One run per tenant at a time (MySQL named lock), so overlapping cron calls cannot send a job twice. */
+export async function runPushWorker(dbSchema: string): Promise<PushResult> {
+  const tp = tenantPool(dbSchema)
   const dryRun = !pushEnabled()
+  const name = `push:${dbSchema}`.slice(0, 64)
+  const lock = await tp.connect()
+  try {
+    const got = await lock.query<{ ok: number }>(`SELECT GET_LOCK(?, 0) AS ok`, [name])
+    if (Number(got.rows[0]?.ok) !== 1) return { processed: 0, sent: 0, failed: 0, expired: 0, dryRun, busy: true }
+    try { return await drainPush(tp, dryRun) } finally { await lock.query(`SELECT RELEASE_LOCK(?)`, [name]) }
+  } finally { lock.release() }
+}
+
+async function drainPush(tp: Tp, dryRun: boolean): Promise<PushResult> {
+  const old = await tp.query(
+    `UPDATE notification_jobs SET status='skipped', last_error='expired' WHERE status='pending' AND created_at < DATE_SUB(NOW(), INTERVAL ? HOUR)`, [PUSH_EXPIRY_HOURS])
   const { rows } = await tp.query<JobRow>(
     `SELECT id, user_id, type, channel, title, body, data, attempts FROM notification_jobs
       WHERE status = 'pending' AND next_attempt_at <= NOW() ORDER BY created_at LIMIT 100`
   )
-  let sent = 0, failed = 0
-  const messages: Array<{ job: JobRow; msg: Record<string, unknown> }> = []
+  const out: PushResult = { processed: rows.length, sent: 0, failed: 0, expired: Number((old.rows as unknown as { affectedRows?: number }).affectedRows ?? 0), dryRun }
+  let batch: Outgoing[] = []
+  let size = 0
 
   for (const job of rows) {
     const { rows: users } = await tp.query(`SELECT notification_settings FROM app_users WHERE id = ? AND deleted_at IS NULL`, [job.user_id])
@@ -89,55 +138,47 @@ export async function runNotificationWorker(dbSchema: string): Promise<{ process
     if (job.channel === 'offers' && inQuietHours(settings)) {
       await tp.query(`UPDATE notification_jobs SET next_attempt_at = DATE_ADD(NOW(), INTERVAL 1 HOUR) WHERE id=?`, [job.id]); continue
     }
-    const { rows: devs } = await tp.query(`SELECT expo_push_token FROM app_devices WHERE user_id = ?`, [job.user_id])
+    const { rows: devs } = await tp.query<{ expo_push_token: string }>(
+      `SELECT expo_push_token FROM app_devices WHERE user_id = ? ORDER BY last_seen_at DESC LIMIT ${BATCH}`, [job.user_id])
     if (!devs.length) { await tp.query(`UPDATE notification_jobs SET status='skipped', last_error='no device' WHERE id=?`, [job.id]); continue }
     const data = parseJson<Record<string, unknown>>(job.data, {})
-    for (const d of devs as Array<{ expo_push_token: string }>) {
-      messages.push({
-        job,
-        msg: { to: d.expo_push_token, title: job.title, body: job.body, data: { ...data, type: job.type }, channelId: job.channel, sound: 'default', priority: 'high' },
-      })
+    const messages: Message[] = devs.map(d => (
+      { to: d.expo_push_token, title: job.title, body: job.body, data: { ...data, type: job.type }, channelId: job.channel, sound: 'default', priority: 'high' }))
+    if (dryRun) {
+      for (const msg of messages) console.log('[push dry-run]', JSON.stringify({ to: msg.to.slice(0, 24) + '...', title: job.title, channel: job.channel }))
+      await tp.query(`UPDATE notification_jobs SET status='sent', sent_at=NOW(), last_error='dry-run' WHERE id=?`, [job.id]); out.sent++
+      continue
     }
+    if (size + messages.length > BATCH) { await sendBatch(tp, batch, out); batch = []; size = 0 }
+    batch.push({ job, messages }); size += messages.length
   }
-
-  if (dryRun) {
-    for (const { job, msg } of messages) console.log('[push dry-run]', JSON.stringify({ to: String(msg.to).slice(0, 24) + '...', title: job.title, channel: job.channel }))
-    const ids = [...new Set(messages.map(m => m.job.id))]
-    for (const id of ids) { await tp.query(`UPDATE notification_jobs SET status='sent', sent_at=NOW(), last_error='dry-run' WHERE id=?`, [id]); sent++ }
-    return { processed: rows.length, sent, failed, dryRun }
-  }
-
-  for (let i = 0; i < messages.length; i += 100) {
-    const chunk = messages.slice(i, i + 100)
-    let tickets: Array<{ status: string; id?: string; message?: string; details?: { error?: string } }> = []
-    let httpFailed = false
-    try {
-      const res = await fetch(EXPO_URL, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json', ...(process.env.EXPO_ACCESS_TOKEN ? { authorization: `Bearer ${process.env.EXPO_ACCESS_TOKEN}` } : {}) },
-        body: JSON.stringify(chunk.map(c => c.msg)),
-      })
-      const j = await res.json() as { data?: typeof tickets }
-      tickets = j.data ?? []
-      httpFailed = !res.ok
-    } catch { httpFailed = true }
-    for (let k = 0; k < chunk.length; k++) {
-      const { job, msg } = chunk[k]
-      const t = tickets[k]
-      if (httpFailed || !t) { await retryJob(tp, job, 'expo request failed'); failed++; continue }
-      if (t.status === 'ok') {
-        await tp.query(`UPDATE notification_jobs SET status='sent', sent_at=NOW(), last_error=? WHERE id=?`, [`ticket:${t.id ?? ''}`, job.id]); sent++
-      } else if (t.details?.error === 'DeviceNotRegistered') {
-        await tp.query(`DELETE FROM app_devices WHERE expo_push_token = ?`, [msg.to])
-        await tp.query(`UPDATE notification_jobs SET status='sent', last_error='token removed' WHERE id=?`, [job.id])
-      } else { await retryJob(tp, job, t.message || t.details?.error || 'push error'); failed++ }
-    }
-  }
-  await checkReceipts(tp)
-  return { processed: rows.length, sent, failed, dryRun }
+  if (batch.length) await sendBatch(tp, batch, out)
+  if (!dryRun) await checkReceipts(tp)
+  return out
 }
 
-async function retryJob(tp: ReturnType<typeof tenantPool>, job: JobRow, err: string) {
+/** All of a job's phones go in one request, so a job gets one verdict and is never resent once any phone accepted it. */
+async function sendBatch(tp: Tp, batch: Outgoing[], out: PushResult) {
+  const res = await expoPost<Ticket[]>(EXPO_URL, batch.flatMap(b => b.messages))
+  let at = 0
+  for (const { job, messages } of batch) {
+    const accepted: Array<[ticket: string, token: string]> = []
+    const errors: string[] = []
+    for (const msg of messages) {
+      const t = res.data?.[at++]
+      if (!t) errors.push(`expo request failed: ${res.error ?? 'no ticket'}`)
+      else if (t.status === 'ok') accepted.push([t.id ?? '', msg.to])
+      else if (t.details?.error === 'DeviceNotRegistered') await tp.query(`DELETE FROM app_devices WHERE expo_push_token = ?`, [msg.to])
+      else errors.push([t.details?.error, t.message].filter(Boolean).join(': ') || 'push error')
+    }
+    if (accepted.length) {
+      await tp.query(`UPDATE notification_jobs SET status='sent', sent_at=NOW(), last_error=? WHERE id=?`, [`ticket:${JSON.stringify(accepted)}`, job.id]); out.sent++
+    } else if (errors.length) { await retryJob(tp, job, errors[0]); out.failed++ }
+    else await tp.query(`UPDATE notification_jobs SET status='skipped', last_error='token removed' WHERE id=?`, [job.id])
+  }
+}
+
+async function retryJob(tp: Tp, job: JobRow, err: string) {
   const attempts = job.attempts + 1
   if (attempts >= MAX_ATTEMPTS) {
     await tp.query(`UPDATE notification_jobs SET status='failed', attempts=?, last_error=? WHERE id=?`, [attempts, err.slice(0, 500), job.id])
@@ -150,27 +191,37 @@ async function retryJob(tp: ReturnType<typeof tenantPool>, job: JobRow, err: str
   }
 }
 
-/** Receipts carry the final DeviceNotRegistered verdict; remove dead tokens. */
-async function checkReceipts(tp: ReturnType<typeof tenantPool>) {
-  const { rows } = await tp.query<{ id: string; last_error: string; user_id: string }>(
-    `SELECT id, last_error, user_id FROM notification_jobs
+/**
+ * Receipts carry the delivery verdict. Dead tokens are removed and the error code is kept on the job
+ * ("receipt:error:InvalidCredentials" means the FCM key at Expo is wrong); "failed" when no phone got it.
+ */
+async function checkReceipts(tp: Tp) {
+  const { rows } = await tp.query<{ id: string; last_error: string }>(
+    `SELECT id, last_error FROM notification_jobs
       WHERE status='sent' AND last_error LIKE 'ticket:%' AND sent_at < DATE_SUB(NOW(), INTERVAL 2 MINUTE)
-        AND sent_at > DATE_SUB(NOW(), INTERVAL 1 DAY) LIMIT 300`
+        AND sent_at > DATE_SUB(NOW(), INTERVAL 1 DAY) ORDER BY sent_at LIMIT 300`
   )
-  if (!rows.length) return
-  try {
-    const ids = rows.map(r => r.last_error.slice(7)).filter(Boolean)
-    const res = await fetch(EXPO_RECEIPTS, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids }) })
-    const j = await res.json() as { data?: Record<string, { status: string; details?: { error?: string; expoPushToken?: string } }> }
-    for (const r of rows) {
-      const rec = j.data?.[r.last_error.slice(7)]
-      if (!rec) continue
-      if (rec.status === 'error' && rec.details?.error === 'DeviceNotRegistered' && rec.details.expoPushToken) {
-        await tp.query(`DELETE FROM app_devices WHERE expo_push_token = ?`, [rec.details.expoPushToken])
-      }
-      await tp.query(`UPDATE notification_jobs SET last_error='receipt:${rec.status === 'ok' ? 'ok' : 'error'}' WHERE id=?`, [r.id])
+  const jobs = rows.map(r => ({ id: r.id, tickets: parseJson<Array<[string, string]>>(r.last_error.slice(7), []) })).filter(j => j.tickets.length)
+  const ids = jobs.flatMap(j => j.tickets.map(t => t[0]))
+  const receipts: Record<string, Receipt> = {}
+  for (let i = 0; i < ids.length; i += 300) {
+    const res = await expoPost<Record<string, Receipt>>(EXPO_RECEIPTS, { ids: ids.slice(i, i + 300) })
+    if (!res.data) { console.error('[push] receipt check failed:', res.error); break } // the next run asks again
+    Object.assign(receipts, res.data)
+  }
+  for (const job of jobs) {
+    if (job.tickets.some(([id]) => !receipts[id])) continue // not all ready yet
+    const codes: string[] = []
+    for (const [id, token] of job.tickets) {
+      if (receipts[id].status !== 'error') continue
+      const code = receipts[id].details?.error || 'unknown'
+      codes.push(code)
+      if (code === 'DeviceNotRegistered') await tp.query(`DELETE FROM app_devices WHERE expo_push_token = ?`, [token])
+      else console.error('[push] delivery refused:', code)
     }
-  } catch { /* try again next run */ }
+    await tp.query(`UPDATE notification_jobs SET status=?, last_error=? WHERE id=?`, [
+      codes.length === job.tickets.length ? 'failed' : 'sent', codes.length ? `receipt:error:${[...new Set(codes)].join(',')}` : 'receipt:ok', job.id])
+  }
 }
 
 export async function runNotificationWorkerAll() {

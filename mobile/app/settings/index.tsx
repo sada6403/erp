@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Linking, Pressable, View } from 'react-native';
+import { AppState, Linking, Pressable, View } from 'react-native';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -49,7 +49,10 @@ export default function SettingsScreen() {
   const [perm, setPerm] = useState<string>('undetermined');
 
   useEffect(() => {
-    getPermissionStatus().then(setPerm).catch(() => undefined);
+    const read = () => getPermissionStatus().then(setPerm).catch(() => undefined);
+    read();
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && read());
+    return () => sub.remove();
   }, []);
 
   const pickLang = (code: (typeof LANGS)[number]['code']) => {

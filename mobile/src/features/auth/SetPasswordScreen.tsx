@@ -14,7 +14,7 @@ import { authApi } from '@/api/endpoints';
 import { useServerActionGuard } from '@/features/common/hooks';
 import { useUiStore } from '@/store/uiStore';
 import { useSessionStore } from '@/store/sessionStore';
-import { applyAuth, homeRouteFor } from './session';
+import { applyAuth, homeRouteFor, viaPushExplainer } from './session';
 import { setPasswordSchema, type SetPasswordForm } from './schemas';
 
 /** Forced on first login (temporary password) and reused by Settings > Change password. */
@@ -43,7 +43,7 @@ export function SetPasswordScreen({ voluntary = false }: { voluntary?: boolean }
         } else if (!useSessionStore.getState().user?.email) {
           router.replace('/verify-email');
         } else {
-          router.replace(homeRouteFor(user) as never);
+          router.replace(viaPushExplainer(homeRouteFor(user)) as never);
         }
       } catch (e) {
         showToast(errorMessage(e, t));

@@ -47,7 +47,8 @@ export interface ApiClientOptions {
   deviceId?: () => string | undefined;
   /** Called when the refresh token is rejected: the user must sign in again. */
   /** `reason` is set to the error code when the server ended the session (ACCOUNT_DISABLED / ACCOUNT_LOCKED). */
-  onSessionExpired?: (reason?: string) => void;
+  /** `refreshToken` is the one just discarded, so the app can still detach this phone from that session. */
+  onSessionExpired?: (reason?: string, refreshToken?: string) => void;
   /** Called with false on network error / 5xx, true on any successful response. */
   onReachability?: (reachable: boolean) => void;
   onTokensRotated?: (tokens: AuthTokens) => void;
@@ -132,8 +133,9 @@ export function createApiClient(opts: ApiClientOptions): AxiosInstance {
         (appError.code === 'ACCOUNT_DISABLED' || appError.code === 'ACCOUNT_LOCKED') &&
         !url.startsWith('/auth/login')
       ) {
+        const ended = (await opts.tokens.get())?.refreshToken;
         await opts.tokens.clear();
-        opts.onSessionExpired?.(appError.code);
+        opts.onSessionExpired?.(appError.code, ended);
         throw appError;
       }
       const canRefresh =
@@ -157,8 +159,9 @@ export function createApiClient(opts: ApiClientOptions): AxiosInstance {
         const e = toAppError(refreshErr);
         // A dead phone line must not log the user out; only a rejected refresh token does.
         if (!e.isUnreachable) {
+          const ended = (await opts.tokens.get())?.refreshToken;
           await opts.tokens.clear();
-          opts.onSessionExpired?.();
+          opts.onSessionExpired?.(undefined, ended);
         }
         throw e;
       }

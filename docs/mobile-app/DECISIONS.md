@@ -276,3 +276,10 @@ pndroid` project had Expo's grey placeholder as `splashscreen_logo.png` (Androi
 - No "orders placed on behalf" in the log: nothing records who placed an order for a customer. It needs a new column when agent-assisted ordering is built.
 - Not built: announcements, a cash-on-delivery switch, a Smart Buy switch in the POS (stays with the super admin).
 - The collections tab needs the updated server; against an older one it says the report is not there yet.
+- Known limit, **before a second branch is added**: "Branch that receives app orders" (`default_branch_id`) has no effect on app checkout. The app always sends a branch: the customer's pick, otherwise the first from `/api/app/v1/branches`, which is ordered by name. Left as is while TK has one branch. Possible fix, backend only and usable by current app builds: list the default branch first.
+
+### 2026-12-01: Push registration and sender (v1.1)
+- The app keeps its own registration current instead of registering only from the permission screen. Agents and first-login users now pass that screen too.
+- Push jobs older than 24 hours are not sent, so switching the scheduler on does not deliver a backlog.
+- One accepted phone makes a job `sent`: other phones of the same user that failed at that moment are not retried, to avoid showing the same alert twice.
+- No scheduler, environment variable or schema change. Push stays a dry run until `APP_PUSH_ENABLED=1` and something calls `/cron/notifications`; both wait for Moni's approval.

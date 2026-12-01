@@ -15,7 +15,7 @@ import { useServerActionGuard } from '@/features/common/hooks';
 import { useSessionStore } from '@/store/sessionStore';
 import { useUiStore } from '@/store/uiStore';
 import { codeSchema, emailSchema } from './schemas';
-import { homeRouteFor } from './session';
+import { homeRouteFor, viaPushExplainer } from './session';
 
 /** Optional "Add email" then 6-digit verification code (company SMTP, 15 min). */
 export function VerifyEmailScreen() {
@@ -32,7 +32,7 @@ export function VerifyEmailScreen() {
   const emailForm = useForm<{ email: string }>({ resolver: zodResolver(emailSchema), defaultValues: { email: user?.email ?? '' } });
   const codeForm = useForm<{ code: string }>({ resolver: zodResolver(codeSchema), defaultValues: { code: '' } });
 
-  const leave = () => router.replace((user ? homeRouteFor({ ...user, must_change_password: false }) : '/') as never);
+  const leave = () => router.replace((user ? viaPushExplainer(homeRouteFor({ ...user, must_change_password: false })) : '/') as never);
 
   const sendCode = emailForm.handleSubmit((v) =>
     guard(async () => {

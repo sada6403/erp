@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,7 +7,7 @@ import { useTheme } from '@/theme';
 import { Text } from '@/components/Text';
 import { Button } from '@/components/Button';
 import { useSessionStore } from '@/store/sessionStore';
-import { registerDevice, requestPermission } from './push';
+import { getPermissionStatus, registerDevice, requestPermission } from './push';
 
 /** Shown once after login, before the Android 13+ POST_NOTIFICATIONS prompt. */
 export function PermissionExplainer() {
@@ -26,7 +26,9 @@ export function PermissionExplainer() {
   const allow = async () => {
     setBusy(true);
     try {
-      if (await requestPermission()) await registerDevice();
+      // Android no longer shows the prompt once refused: only the phone settings can switch notifications on.
+      if ((await getPermissionStatus()) === 'denied') await Linking.openSettings();
+      else if (await requestPermission()) await registerDevice();
     } catch {
       /* push is optional; the inbox still works */
     } finally {

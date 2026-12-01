@@ -248,6 +248,15 @@ closed or killed — like WhatsApp or Daraz.
   hours for offers.
 - Backend: `notification_jobs` queue table + worker (cron route every minute); retries; removes dead
   tokens (`DeviceNotRegistered`).
+- Sender (`lib/app/notify.ts`): one run per company at a time (MySQL named lock; a second call answers `busy`);
+  jobs still pending after 24 hours become `skipped` / `expired`; up to 100 messages per request, never splitting
+  a job; 10 s time limit per Expo request; 5 attempts (2, 4, 8, 16 minutes apart). A job any phone accepted is
+  never resent. Receipts are read on a later run: the error code stays in `last_error`
+  (`receipt:error:<code>`, or `receipt:ok`), and the job is `failed` when no phone got it.
+- Registration (app): the signed-in phone registers by itself at sign-in, after a temporary password is changed,
+  when the app returns to the foreground or reconnects, and when the device token changes; an unchanged
+  registration is repeated once a day. It never asks for the permission by itself. Signing out, or a session
+  that ends by itself, detaches the phone; offline, it stays attached until the next sign-in on that phone.
 
 ### 8.1b Transactional email (added 2026-11-13)
 Every user-facing event that has a push/inbox entry can also send a branded email, through the same queue hooks (`enqueueNotification({ ..., email: { type, entityId } })`).

@@ -22,6 +22,9 @@ try {
   // Adds its own agents, so it runs apart from the suites that list them.
   const a = run(['--env-file=.env', '--test', 'tests/staff-activity.test.mjs'])
   code = code || (a.status ?? 1)
+  // The push sender, with Expo stubbed. It works the job queue itself, so it runs apart.
+  const p = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/push-sender.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (p.status ?? 1)
   // Wipes the test tenant's business data, so it runs alone and last.
   const c = run(['--env-file=.env', '--test', 'tests/clear-data.test.mjs'])
   code = code || (c.status ?? 1)

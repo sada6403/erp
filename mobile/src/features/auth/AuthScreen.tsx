@@ -18,7 +18,7 @@ import { ENV } from '@/lib/env';
 import { authApi } from '@/api/endpoints';
 import { useSessionStore } from '@/store/sessionStore';
 import { useUiStore } from '@/store/uiStore';
-import { homeRouteFor, login, register } from './session';
+import { homeRouteFor, login, register, viaPushExplainer } from './session';
 import { perf, perfNow } from '@/lib/perf';
 import { useCompany } from '@/features/common/hooks';
 import { loginSchema, registerSchema, resetSchema, type LoginForm, type RegisterForm } from './schemas';
@@ -92,11 +92,9 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
     const home = homeRouteFor(user);
     if (pending && home === '/') {
       useSessionStore.getState().setPendingRoute(null);
-      router.replace(pending as never);
-    } else if (!useSessionStore.getState().pushExplained && home !== '/set-password') {
-      router.replace({ pathname: '/notification-permission', params: { next: home } } as never);
+      router.replace(viaPushExplainer(pending) as never);
     } else {
-      router.replace(home as never);
+      router.replace(viaPushExplainer(home) as never);
     }
   };
 
