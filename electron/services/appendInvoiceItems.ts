@@ -1,6 +1,8 @@
 import type Database from 'better-sqlite3'
 import crypto from 'crypto'
 import { usesSupermarketStock } from './supermarketModule'
+import { deductVariantStock } from './variantInventory'
+import { queueSaleChanges } from './saleOutbox'
 import { allocateSaleBatches, quoteBatchPrice } from './batchInventory'
 import { resolveApplicableDiscount } from '../ipc/discounts'
 import { isAdminTypeRole } from './pinPolicy'
@@ -45,13 +47,8 @@ export function appendInvoiceItems(db: Database.Database, user: Row, settings: R
         const variant = db.prepare('SELECT * FROM product_variants WHERE id=? AND product_id=? AND is_active=1').get(item.variant_id, product.id) as Row | undefined
         if (!variant) throw new Error('Product variant is unavailable')
         expected = Number(variant.selling_price) || expected
-        // Same branch-level variant stock as normal billing (product_variants has no stock column).
-        const current = db.prepare('SELECT * FROM product_variant_stocks WHERE variant_id=? AND branch_id=?').get(variant.id, invoice.branch_id) as Row | undefined
-        if (!supermarket && !settings.allow_negative_stock && Number(current?.quantity || 0) - Number(current?.damaged_qty || 0) < qty) throw new Error('Insufficient variant stock')
-        if (current) db.prepare("UPDATE product_variant_stocks SET quantity=quantity-?,updated_at=datetime('now') WHERE id=?").run(qty, current.id)
-        else db.prepare("INSERT INTO product_variant_stocks (id,variant_id,product_id,branch_id,quantity,damaged_qty,updated_at) VALUES (?,?,?,?,?,0,datetime('now'))").run(crypto.randomUUID(), variant.id, product.id, invoice.branch_id, -qty)
-        const stock = db.prepare('SELECT * FROM product_variant_stocks WHERE variant_id=? AND branch_id=?').get(variant.id, invoice.branch_id) as Row
-        sync.push({ table: 'product_variant_stocks', id: String(stock.id), row: stock, op: current ? 'UPDATE' : 'INSERT' })
+        const stock = deductVariantStock(db, product.id, variant.id, invoice.branch_id, qty, { enforce: !supermarket && !settings.allow_negative_stock })
+        sync.push({ table: 'product_variant_stocks', id: String(stock.id), row: stock, op: 'UPDATE' })
       }
       if (!isAdminTypeRole(perms) && Math.abs(price - expected) > 0.01) throw new Error('Product price changed; refresh the product')
       const allowed = resolveApplicableDiscount(db, product.id, price, invoice.branch_id)?.pct || 0
@@ -98,6 +95,7 @@ export function appendInvoiceItems(db: Database.Database, user: Row, settings: R
     }
     logAudit(db, { userId: user.id, branchId: invoice.branch_id, action: 'INVOICE_ITEMS_ADDED', tableName: 'invoices', recordId: id, oldValues: { total_amount: invoice.total_amount }, newValues: { total_amount: total, extra_amount: extra, item_count: payload.items.length } })
     sync.push({ table: 'invoices', id, row: db.prepare('SELECT * FROM invoices WHERE id=?').get(id) as Row, op: 'UPDATE' })
+    queueSaleChanges(db, sync, stockProducts, invoice.branch_id)
     return { id, invoice_number: invoice.invoice_number, extra_amount: extra, change: money(received - extra), branch_id: invoice.branch_id }
   })()
   return { result, sync, stockProducts: [...stockProducts] }

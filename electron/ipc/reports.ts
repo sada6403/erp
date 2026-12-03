@@ -1,3 +1,4 @@
+import { invoiceNetRevenueSql, lineNetRevenueSql, unallocatedQuantitySql, eligibleSaleSql } from '../services/reportRevenue'
 import { usesSupermarketStock } from '../services/supermarketModule'
 import { ipcMain, dialog, BrowserWindow, app } from 'electron'
 import fs from 'fs'
@@ -336,6 +337,7 @@ export function registerReportHandlers() {
 
       const summary = safeGet(db, `
         SELECT
+          COALESCE(SUM(${invoiceNetRevenueSql}),0) as net_revenue,
           COUNT(DISTINCT i.id) as invoice_count,
           COALESCE(SUM(i.subtotal), 0) as subtotal,
           COALESCE(SUM(i.discount_amount), 0) as discount,
@@ -358,8 +360,8 @@ export function registerReportHandlers() {
             SUM(CASE WHEN cost_known=0 THEN quantity-returned_quantity ELSE 0 END) unknown_cost_qty
           FROM sale_batch_allocations GROUP BY invoice_item_id
         )
-        SELECT COALESCE(SUM(${usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) ? 'ac.cogs' : 'ii.quantity * COALESCE(p.cost_price,0)'}), 0) as cogs,
-          COALESCE(SUM(ac.unknown_cost_qty), 0) as unknown_cost_qty
+        SELECT COALESCE(SUM((CASE WHEN ${eligibleSaleSql} THEN ${usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) ? 'ac.cogs' : unallocatedQuantitySql + ' * COALESCE(p.cost_price,0)'} ELSE 0 END)), 0) as cogs,
+          COALESCE(SUM(CASE WHEN NOT (${eligibleSaleSql}) THEN 0 WHEN ac.invoice_item_id IS NULL THEN ${unallocatedQuantitySql} ELSE ac.unknown_cost_qty END), 0) as unknown_cost_qty
         FROM invoice_items ii
         JOIN invoices i ON i.id = ii.invoice_id
         LEFT JOIN allocation_costs ac ON ac.invoice_item_id = ii.id
@@ -375,10 +377,11 @@ export function registerReportHandlers() {
           `, expenseScope.params, { expense_total: 0, expense_paid: 0 })
         : { expense_total: 0, expense_paid: 0 }
 
-      const profit = Number((summary as Record<string, number>).sales_total || 0)
+      const profitValue = Number((summary as Record<string, number>).net_revenue || 0)
         - Number((cogs as Record<string, number>).cogs || 0)
         - Number((expenses as Record<string, number>).expense_total || 0)
 
+      const profit = usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) && Number((cogs as Record<string, number>).unknown_cost_qty) > 0 ? null : profitValue
       const periodSales = safeAll(db, `
         SELECT ${groupExpr} as period,
           COUNT(DISTINCT i.id) as invoice_count,
@@ -397,25 +400,27 @@ export function registerReportHandlers() {
       // groupBy filter), so the same date range can be sliced any way.
       const periodCogs = safeAll(db, `
         WITH allocation_costs AS (
-          SELECT invoice_item_id, SUM((quantity-returned_quantity) * unit_cost) cogs
+          SELECT invoice_item_id, SUM((quantity-returned_quantity) * unit_cost) cogs,
+            SUM(CASE WHEN cost_known=0 THEN quantity-returned_quantity ELSE 0 END) unknown_cost_qty
           FROM sale_batch_allocations GROUP BY invoice_item_id
         ), invoice_cogs AS (
-          SELECT ii.invoice_id, SUM(${usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) ? 'COALESCE(ac.cogs,0)' : 'ii.quantity * COALESCE(p.cost_price,0)'}) as cogs
+          SELECT ii.invoice_id, SUM(${usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) ? 'COALESCE(ac.cogs,0)' : unallocatedQuantitySql + ' * COALESCE(p.cost_price,0)'}) as cogs,
+            SUM(CASE WHEN ac.invoice_item_id IS NULL THEN ${unallocatedQuantitySql} ELSE COALESCE(ac.unknown_cost_qty,0) END) unknown_cost_qty
           FROM invoice_items ii
           LEFT JOIN allocation_costs ac ON ac.invoice_item_id = ii.id
           LEFT JOIN products p ON p.id=ii.product_id
           GROUP BY ii.invoice_id
         )
         SELECT ${groupExpr} as period,
-          COALESCE(SUM(i.total_amount), 0) as sales_total,
-          COALESCE(SUM(ic.cogs), 0) as cogs
+          COALESCE(SUM(${invoiceNetRevenueSql}), 0) as sales_total,
+          COALESCE(SUM(CASE WHEN ${eligibleSaleSql} THEN ic.cogs ELSE 0 END), 0) as cogs, COALESCE(SUM(CASE WHEN ${eligibleSaleSql} THEN ic.unknown_cost_qty ELSE 0 END),0) unknown_cost_qty
         FROM invoices i
         LEFT JOIN invoice_cogs ic ON ic.invoice_id = i.id
         ${where}
         GROUP BY period
         ORDER BY period DESC
         LIMIT 366
-      `, params) as Array<{ period: string; sales_total: number; cogs: number }>
+      `, params) as Array<{ period: string; sales_total: number; cogs: number; unknown_cost_qty:number }>
 
       const periodExpenseRows = tableExists(db, 'expenses') ? safeAll(db, `
         SELECT ${groupExpr.replace(/i\./g, 'e.')} as period, COALESCE(SUM(amount), 0) as expense_total
@@ -429,14 +434,15 @@ export function registerReportHandlers() {
         const salesTotal = Number(row.sales_total) || 0
         const cogs = Number(row.cogs) || 0
         const expenseTotal = expenseByPeriod.get(row.period) || 0
-        const grossProfit = salesTotal - cogs
+        const grossProfit = usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) && Number(row.unknown_cost_qty)>0 ? null : salesTotal - cogs
         return {
           period: row.period,
           sales_total: salesTotal,
           cogs,
           gross_profit: grossProfit,
           expenses: expenseTotal,
-          net_profit: grossProfit - expenseTotal,
+          net_profit: grossProfit == null ? null : grossProfit - expenseTotal,
+          unknown_cost_qty: row.unknown_cost_qty,
         }
       })
 
@@ -458,9 +464,9 @@ export function registerReportHandlers() {
           COALESCE(SUM(ii.line_total), 0) as sales_total,
           COALESCE(SUM(ii.discount_amount), 0) as discount_total,
           COALESCE(SUM(ii.tax_amount), 0) as tax_total,
-          COALESCE(SUM(${usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) ? 'ac.cogs' : 'ii.quantity * COALESCE(p.cost_price,0)'}), 0) as cost_total,
-          COALESCE(SUM(ac.unknown_cost_qty), 0) as unknown_cost_qty,
-          COALESCE(SUM(ii.line_total - ${usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) ? 'COALESCE(ac.cogs,0)' : 'ii.quantity * COALESCE(p.cost_price,0)'}), 0) as gross_profit,
+          COALESCE(SUM((CASE WHEN ${eligibleSaleSql} THEN ${usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) ? 'ac.cogs' : unallocatedQuantitySql + ' * COALESCE(p.cost_price,0)'} ELSE 0 END)), 0) as cost_total,
+          COALESCE(SUM(CASE WHEN NOT (${eligibleSaleSql}) THEN 0 WHEN ac.invoice_item_id IS NULL THEN ${unallocatedQuantitySql} ELSE ac.unknown_cost_qty END), 0) as unknown_cost_qty,
+          COALESCE(SUM(${lineNetRevenueSql} - (CASE WHEN ${eligibleSaleSql} THEN ${usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) ? 'COALESCE(ac.cogs,0)' : unallocatedQuantitySql + ' * COALESCE(p.cost_price,0)'} ELSE 0 END)), 0) as gross_profit,
           COALESCE((SELECT SUM(s.quantity) FROM stocks s WHERE s.product_id = p.id${stockBranchId ? ' AND s.branch_id = ?' : ''}), 0) as current_stock,
           COALESCE(SUM(CASE WHEN ins.id IS NOT NULL THEN ii.quantity ELSE 0 END), 0) as installment_qty,
           COALESCE(SUM(CASE WHEN ins.id IS NOT NULL THEN ii.line_total ELSE 0 END), 0) as installment_sales
@@ -475,6 +481,10 @@ export function registerReportHandlers() {
         LIMIT 200
       `, [...(stockBranchId ? [stockBranchId] : []), ...params])
 
+      for (const row of productSales) {
+        row.profit_is_complete = !usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) || Number(row.unknown_cost_qty || 0) === 0
+        if (!row.profit_is_complete) row.gross_profit = null
+      }
       const customerSales = safeAll(db, `
         SELECT COALESCE(c.name, 'Walk-in Customer') as customer_name, c.phone as customer_phone,
           COUNT(DISTINCT i.id) as invoice_count,
@@ -676,7 +686,7 @@ export function registerReportHandlers() {
       return {
         success: true,
         data: {
-          summary: { ...summary, cogs: (cogs as Record<string, number>).cogs, expenses: (expenses as Record<string, number>).expense_total, profit },
+          summary: { ...summary, profit_is_complete: profit !== null, cost_basis: usesSupermarketStock(store.get('app_settings') as Record<string, unknown>) ? 'immutable_batch_allocations' : 'current_product_cost_estimate', unknown_cost_qty: (cogs as Record<string, number>).unknown_cost_qty, cogs: (cogs as Record<string, number>).cogs, expenses: (expenses as Record<string, number>).expense_total, profit },
           periodSales,
           periodProfitLoss,
           productSales,

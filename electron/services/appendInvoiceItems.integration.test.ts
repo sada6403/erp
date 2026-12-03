@@ -19,6 +19,8 @@ beforeEach(() => {
     INSERT INTO invoice_items VALUES('original','bill','p',NULL,NULL,1,100,0,0,0,0,100);
     CREATE TABLE payments(id TEXT PRIMARY KEY,invoice_id TEXT,method TEXT,amount REAL,reference TEXT,received_by TEXT); INSERT INTO payments VALUES('old-payment','bill','cash',100,NULL,'cashier');
     CREATE TABLE stock_movements(id TEXT,product_id TEXT,variant_id TEXT,from_branch_id TEXT,to_branch_id TEXT,quantity REAL,movement_type TEXT,reference_order_id TEXT,reference_transfer_id TEXT,reference_branch_transfer_id TEXT,notes TEXT,created_by TEXT,status TEXT);
+    CREATE TABLE sync_stock_baselines(record_id TEXT,quantity REAL,damaged_qty REAL);
+    CREATE TABLE sync_queue(id TEXT PRIMARY KEY,table_name TEXT,record_id TEXT,operation TEXT,payload TEXT,status TEXT DEFAULT 'pending',attempts INTEGER DEFAULT 0,failure_cycles INTEGER DEFAULT 0,next_retry_at TEXT,last_error TEXT);
   `)
 })
 afterEach(() => db.close())
@@ -33,6 +35,28 @@ describe('add extra products to a paid bill', () => {
     const over = { ...payload(), expected_total: 300, expected_item_count: 2, items: [{ product_id: 'p', variant_id: 'v-red', quantity: 9, unit_price: 100 }] }
     expect(() => appendInvoiceItems(db, user, {}, 'bill', over)).toThrow('Insufficient variant stock')
     expect(db.prepare('SELECT quantity FROM product_variant_stocks WHERE id=?').get('vs')).toEqual({ quantity: 3 })
+  })
+  it('AUD-013 rolls the appended sale back when durable outbox insertion fails', () => {
+    db.exec("CREATE TRIGGER reject_queue BEFORE INSERT ON sync_queue BEGIN SELECT RAISE(ABORT,'outbox failed'); END")
+    expect(()=>appendInvoiceItems(db,user,{},'bill',payload())).toThrow('outbox failed')
+    expect(db.prepare('SELECT total_amount FROM invoices').get()).toEqual({total_amount:100})
+    expect(db.prepare('SELECT quantity FROM stocks').get()).toEqual({quantity:10})
+  })
+  it.each([5, 1, 0])('uses the actual branch variant stock ledger with available quantity %s', quantity => {
+    db.exec(`CREATE TABLE product_variants(id TEXT PRIMARY KEY,product_id TEXT,is_active INTEGER,selling_price REAL);
+      INSERT INTO product_variants VALUES('v','p',1,100);
+      CREATE TABLE product_variant_stocks(id TEXT PRIMARY KEY,variant_id TEXT,product_id TEXT,branch_id TEXT,quantity REAL,damaged_qty REAL,updated_at TEXT);`)
+    db.prepare("INSERT INTO product_variant_stocks VALUES('vs','v','p','main',?,0,NULL)").run(quantity)
+    const data = payload()
+    Object.assign(data.items[0], { variant_id: 'v' })
+    if (quantity < 2) {
+      expect(() => appendInvoiceItems(db, user, {}, 'bill', data)).toThrow('Insufficient variant stock')
+      expect(db.prepare('SELECT quantity FROM stocks').get()).toEqual({ quantity: 10 })
+    } else {
+      const result = appendInvoiceItems(db, user, {}, 'bill', data)
+      expect(db.prepare('SELECT quantity FROM product_variant_stocks').get()).toEqual({ quantity: 3 })
+      expect(result.sync.some(row => row.table === 'product_variant_stocks' && row.id === 'vs')).toBe(true)
+    }
   })
   it('keeps the original lines and number, takes only extra payment and deducts extra stock once', () => {
     const result = appendInvoiceItems(db, user, {}, 'bill', payload())

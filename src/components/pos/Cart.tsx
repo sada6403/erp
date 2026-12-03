@@ -1,7 +1,7 @@
 import { useCartStore } from '@/store/cartStore'
 import { useAuthStore } from '@/store/authStore'
 import { ShoppingCart, Trash2, Plus, Minus, Tag, ChevronDown, AlertTriangle } from 'lucide-react'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, memo } from 'react'
 import toast from 'react-hot-toast'
 import NumberInput from '@/components/shared/NumberInput'
 
@@ -28,7 +28,7 @@ interface Props {
   onPay?: () => void
 }
 
-export default function Cart({ focusedIdx = -1, onFocusIdx, discountPlans = [], onPay }: Props) {
+function Cart({ focusedIdx = -1, onFocusIdx, discountPlans = [], onPay }: Props) {
   const cart = useCartStore()
   const { user } = useAuthStore()
   const [showDiscount, setShowDiscount] = useState(false)
@@ -359,3 +359,4 @@ export default function Cart({ focusedIdx = -1, onFocusIdx, discountPlans = [], 
     </div>
   )
 }
+export default memo(Cart)

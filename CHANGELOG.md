@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.11.9 - 2026-12-03 - Safer sales, returns and faster product loading
+
+- Billing: retrying a payment no longer creates a second bill; the sale and its sync records are saved together. Confirming a cash retail bill prints the thermal bill, and a printer failure is shown while the bill stays saved. Thermal bills use the Receipt printer when no Invoice printer is assigned.
+- Variants: billing keeps the selected variant and counts its branch stock. Missing variant counts do not block a bill. Returns restore variant stock.
+- Returns: each returned line must belong to the bill, cannot exceed what was sold, and refunds the amount paid after discount and tax. Bills with an unpaid balance or from an online order must be settled first.
+- Suppliers: retrying a payment does not pay twice, older payments can be loaded, and all contact fields are saved. Paid amounts change only through Supplier Payments.
+- Products: product pages load in parts, barcode ownership is checked when saving, and editing a product no longer overwrites live variant stock.
+- Reports: profit deducts returns and tax. Reorder advice ignores expired stock. The litre aliases work in POS quantity entry.
+
 ## 2.11.8 - 2026-11-29 - Keyboard billing, bill recall and extra items on a paid bill
 
 - Publishes the keyboard billing work tested locally as 2.11.4-2.11.6:

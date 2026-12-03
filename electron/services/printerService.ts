@@ -246,7 +246,13 @@ export async function printHtmlForModule(
   module: AssignedModule,
   opts: { design: PrintDesign; paperType: string; branchId: string; deviceId: string }
 ): Promise<void> {
+  // Thermal bills are configured under the Receipt purpose in Settings, while
+  // full-page invoices use Invoice. Reuse the receipt assignment for thermal
+  // invoice payloads so POS bills reach the selected receipt printer.
   const row = resolvePrinterForModule(module, { branchId: opts.branchId, deviceId: opts.deviceId })
+    || (module === 'invoice' && opts.design === 'thermal'
+      ? resolvePrinterForModule('receipt', { branchId: opts.branchId, deviceId: opts.deviceId })
+      : null)
   if (row && row.connection_type === 'windows_driver' && row.printer_name) {
     return printHtml(html, opts.design, opts.paperType, {
       deviceName: row.printer_name, silent: true, copies: row.copies,

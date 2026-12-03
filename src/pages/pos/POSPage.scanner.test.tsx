@@ -6,6 +6,7 @@ import { useCartStore } from '@/store/cartStore'
 
 const soap = { id: 'soap', name: 'SUNLIGHT', sku: 'TKF-002', barcode: '4791034012345', unit: 'pcs', selling_price: 120, cost_price: 90, tax_rate: 0, stock: 50, is_active: 1 }
 const rice = { id: 'rice', name: 'KEERI SAMBA', sku: 'TKF-021', barcode: '4791034099999', unit: 'kg', selling_price: 300, cost_price: 250, tax_rate: 0, stock: 80, is_active: 1 }
+let productList: ReturnType<typeof vi.fn>
 
 function apiProxy(overrides: Record<string, unknown>): unknown {
   const handler: ProxyHandler<object> = {
@@ -22,8 +23,13 @@ function apiProxy(overrides: Record<string, unknown>): unknown {
 
 beforeEach(() => {
   useCartStore.getState().clear()
+  productList = vi.fn(async () => ({ success: true, data: [soap, rice] }))
   ;(window as any).api = apiProxy({
-    products: apiProxy({ list: async () => ({ success: true, data: [soap, rice] }) }),
+    products: apiProxy({
+      list: productList,
+      search: async (query: string) => ({ success: true, data: [soap, rice].filter(p => `${p.name} ${p.sku} ${p.barcode}`.toLowerCase().includes(query.toLowerCase())) }),
+      searchSku: async (code: string) => ({ success: true, data: [soap, rice].find(p => p.sku === code || p.barcode === code) || null }),
+    }),
     settings: apiProxy({ get: async () => ({ success: true, data: { business_type: 'supermarket' } }) }),
     invoices: apiProxy({ nextNumber: async () => ({ success: true, data: 'INV-1' }) }),
     keywords: undefined,
@@ -90,6 +96,26 @@ describe('POS barcode scanning', { timeout: 15000 }, () => {
     expect(useCartStore.getState().items).toHaveLength(0)
     fireEvent.keyDown(search, { key: 'Enter' })
     await waitFor(() => expect(useCartStore.getState().items).toHaveLength(1))
+  })
+  it('retains a quickly typed product name rather than clearing it as an unknown barcode', async () => {
+    render(<MemoryRouter><POSPage /></MemoryRouter>)
+    const search = screen.getByPlaceholderText(/Search name, SKU, barcode/)
+    await scan(search, 'SUNLIGHT')
+    await act(async () => { await new Promise(r => setTimeout(r, 200)) })
+    expect((search as HTMLInputElement).value).toBe('SUNLIGHT')
+    expect(useCartStore.getState().items).toHaveLength(0)
+  })
+  it('keeps the bounded grid mounted across scans and leaves search focus intact', async () => {
+    render(<MemoryRouter><POSPage /></MemoryRouter>)
+    const search = screen.getByPlaceholderText(/Search name, SKU, barcode/)
+    await waitFor(() => expect(document.querySelectorAll('.pos-product-card')).toHaveLength(2))
+    expect(document.activeElement).toBe(search)
+    await scan(search, soap.barcode, true)
+    await waitFor(() => expect(useCartStore.getState().items).toHaveLength(1))
+    await scan(search, soap.barcode, true)
+    await waitFor(() => expect(useCartStore.getState().items[0].quantity).toBe(2))
+    expect(productList).toHaveBeenCalledTimes(1)
+    expect(productList.mock.calls[0][0]).toMatchObject({limit:61,metadata:false})
   })
 })
 

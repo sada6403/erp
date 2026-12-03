@@ -1,3 +1,4 @@
+import { supplierProfile } from '../services/supplierProfile'
 import {allocateLoginId,backfillLoginIds,hasLoginIds} from '../services/loginIdentity'
 import type { IpcMain } from 'electron'
 import { claimBillingInvoice } from '../branchHub/billing'
@@ -1527,23 +1528,25 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
     }
     return { success: true, data: getDb().prepare('SELECT * FROM suppliers ORDER BY name').all() }
   })
-  safeHandle(ipcMain, 'admin:suppliers:payments', (_e, supplierId: string) => {
+  safeHandle(ipcMain, 'admin:suppliers:payments', (_e, supplierId: string, options: {cursor?:string} = {}) => {
     const db = getDb()
     if (!canManageProcurement(db, authUser())) {
       return { success: false, error: 'Supplier management is available only at the main branch' }
     }
     const supplier = db.prepare('SELECT id FROM suppliers WHERE id=?').get(supplierId)
     if (!supplier) return { success: false, error: 'Supplier not found' }
-    const payments = db.prepare(`
-      SELECT sp.*, u.name AS paid_by_name, b.name AS branch_name
-      FROM supplier_payments sp
-      LEFT JOIN users u ON u.id = sp.paid_by
-      LEFT JOIN branches b ON b.id = sp.branch_id
-      WHERE sp.supplier_id = ?
-      ORDER BY sp.payment_date DESC, sp.created_at DESC
-      LIMIT 200
-    `).all(supplierId)
-    return { success: true, data: payments }
+    let cursor: string[] | undefined
+    if (options.cursor) {
+      if (typeof options.cursor !== 'string' || options.cursor.length > 1000) throw new Error('Invalid payment history cursor')
+      cursor = JSON.parse(options.cursor)
+      if (!Array.isArray(cursor) || cursor.length !== 3 || !cursor.every(value => typeof value === 'string')) throw new Error('Invalid payment history cursor')
+    }
+    const rows = db.prepare(`SELECT sp.*,u.name AS paid_by_name,b.name AS branch_name FROM supplier_payments sp
+      LEFT JOIN users u ON u.id=sp.paid_by LEFT JOIN branches b ON b.id=sp.branch_id
+      WHERE sp.supplier_id=? ${cursor ? 'AND (sp.payment_date,sp.created_at,sp.id)<(?,?,?)' : ''}
+      ORDER BY sp.payment_date DESC,sp.created_at DESC,sp.id DESC LIMIT 201`).all(supplierId,...(cursor || [])) as Record<string,unknown>[]
+    const payments=rows.slice(0,200), last=payments.at(-1)
+    return {success:true,data:payments,next_cursor:rows.length>200 && last ? JSON.stringify([last.payment_date,last.created_at,last.id]) : undefined}
   })
   safeHandle(ipcMain, 'admin:suppliers:payDue', async (_e, supplierId: string, p: Record<string, unknown>) => {
     const db = getDb()
@@ -1552,6 +1555,15 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
       return { success: false, error: 'Supplier payments are available only at the main branch' }
     }
 
+    const requestId = p.request_id == null ? null : String(p.request_id).toLowerCase()
+    if (requestId && !/^[a-z0-9_-]{8,36}$/.test(requestId)) throw new Error('Invalid payment request identity')
+    if (requestId) {
+      const previous = db.prepare('SELECT * FROM supplier_payments WHERE id=?').get(requestId) as Record<string, unknown> | undefined
+      if (previous) {
+        if (previous.supplier_id !== supplierId || Number(previous.amount) !== Number(p.amount) || previous.payment_method !== p.payment_method || String(previous.reference_no || '') !== String(p.reference_no || '').trim() || String(previous.payment_date) !== String(p.payment_date) || String(previous.notes || '') !== String(p.notes || '').trim()) throw new Error('Payment request identity was reused with different details')
+        return { success: true, data: { id: requestId, balance_after: previous.balance_after } }
+      }
+    }
     const supplier = db.prepare('SELECT id, name, due_balance FROM suppliers WHERE id=? AND is_active=1')
       .get(supplierId) as { id: string; name: string; due_balance: number } | undefined
     if (!supplier) return { success: false, error: 'Active supplier not found' }
@@ -1571,7 +1583,7 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
     tomorrow.setHours(24, 0, 0, 0)
     if (parsedPaymentDate >= tomorrow) return { success: false, error: 'Supplier payment date cannot be in the future' }
 
-    const id = crypto.randomUUID()
+    const id = requestId || crypto.randomUUID()
     const balanceAfter = Math.max(0, Number((balanceBefore - amount).toFixed(2)))
     const record = {
       id,
@@ -1627,17 +1639,19 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
     const dup = getDb().prepare('SELECT id FROM suppliers WHERE LOWER(name) = LOWER(?)').get(name) as { id: string } | undefined
     if (dup) return { success: false, error: `A supplier named "${name}" already exists`, existingId: dup.id }
     const id = crypto.randomUUID()
-    getDb().prepare(`INSERT INTO suppliers (id,name,contact,phone,email,address,tax_number)
-      VALUES (@id,@name,@contact,@phone,@email,@address,@tax_number)`)
-      .run({ id, name, contact:p.contact||null, phone:p.phone||null,
-             email:p.email||null, address:p.address||null, tax_number:p.tax_number||null })
-    await enqueuSync('suppliers', id, 'INSERT', { id, ...p })
+    const db = getDb()
+    const values = { ...supplierProfile(p), name }
+    db.transaction(() => {
+      const keys = Object.keys(values)
+      db.prepare('INSERT INTO suppliers (id,' + keys.join(',') + ') VALUES (@id,' + keys.map(key => '@' + key).join(',') + ')').run({ id, ...values })
+      queueInventoryRecord(db, 'suppliers', db.prepare('SELECT * FROM suppliers WHERE id=?').get(id) as Record<string, unknown>)
+    })()
     return { success: true, data: { id } }
   })
   safeHandle(ipcMain, 'admin:suppliers:update', async (_e, id: string, p) => {
     const db = getDb()
     if (!canManageProcurement(db, authUser())) return { success: false, error: 'Supplier management is available only at the main branch' }
-    const { fields, values } = safeUpdateFields(db, 'suppliers', p)
+    const { fields, values } = safeUpdateFields(db, 'suppliers', supplierProfile(p))
     if (fields) db.prepare(`UPDATE suppliers SET ${fields}, updated_at=datetime('now') WHERE id=@id`).run({ ...values, id })
     await enqueuSync('suppliers', id, 'UPDATE', { id, ...values })
     return { success: true }

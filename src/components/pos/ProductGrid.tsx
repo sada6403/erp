@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, memo } from 'react'
 import type { Product } from '@/types'
 import { Package, AlertCircle, MapPin, ArrowRightLeft, Check, X, Layers } from 'lucide-react'
 import { useAuthStore } from '@/store/authStore'
@@ -320,7 +320,13 @@ function CrossBranchModal({
 }
 
 // ─── Product Grid ─────────────────────────────────────────────────────────────
-export default function ProductGrid({ categoryId, onSelect }: Props) {
+function ProductGrid({ categoryId, onSelect }: Props) {
+  const { user } = useAuthStore()
+  const branchId = user?.branch_id || user?.branch?.id
+  const [page, setPage] = useState(0)
+  const [hasNext, setHasNext] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const requestRevision = useRef(0)
   const [products, setProducts]         = useState<Product[]>([])
   const [loading, setLoading]           = useState(true)
   const [focused, setFocused]           = useState(0)
@@ -330,18 +336,37 @@ export default function ProductGrid({ categoryId, onSelect }: Props) {
   const gridRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback((silent = false) => {
+    const revision = ++requestRevision.current
     if (!silent) setLoading(true)
-    window.api.products.list({ category_id: categoryId || undefined, is_active: true })
-      .then((res: any) => { if (res.success) setProducts(res.data as Product[]) })
-      .finally(() => setLoading(false))
-  }, [categoryId])
+    window.api.products.list({ category_id: categoryId || undefined, is_active: true,
+      branch_id: branchId, limit: 61, offset: page * 60, metadata: false })
+      .then((res: any) => {
+        if (revision !== requestRevision.current) return
+        if (!res.success) throw new Error(res.error || 'Cannot load products')
+        const visible = (res.data as Product[]).slice(0, 60)
+        setProducts(visible)
+        setHasNext(res.data.length > 60)
+        setLoadError('')
+      })
+      .catch((error: Error) => {
+        if (revision === requestRevision.current) setLoadError(error.message)
+      })
+      .finally(() => { if (revision === requestRevision.current) setLoading(false) })
+  }, [categoryId, branchId, page])
 
-  useEffect(() => { setFocused(0); load() }, [load])
-
-  // Product pack/box units rarely change — fetch once, not per category
-  // switch, so switching categories never re-triggers this extra request.
+  useEffect(() => { setPage(0); setProducts([]) }, [categoryId, branchId, user?.id])
   useEffect(() => {
-    window.api.products.uomListAll().then((res: any) => {
+    setFocused(0); load()
+    return () => { requestRevision.current++ }
+  }, [load, user?.id])
+
+  // Load display units only for this bounded page; discard stale responses.
+  useEffect(() => {
+    let disposed = false
+    setPackUomMap(new Map())
+    if (!products.length) return
+    window.api.products.uomListAll(products.map(product => product.id)).then((res: any) => {
+      if (disposed) return
       if (res.success) {
         const map = new Map<string, PackUom>()
         for (const row of res.data as { product_id: string; uom_name: string; conversion_factor: number }[]) {
@@ -350,7 +375,8 @@ export default function ProductGrid({ categoryId, onSelect }: Props) {
         setPackUomMap(map)
       }
     }).catch(() => undefined)
-  }, [])
+    return () => { disposed = true }
+  }, [products])
 
   // Refresh stock counts after a sale (or any stock change) without flashing the skeleton
   useEffect(() => {
@@ -378,7 +404,14 @@ export default function ProductGrid({ categoryId, onSelect }: Props) {
     </div>
   )
 
-  if (products.length === 0) return (
+  if (loadError) return (
+    <div role="alert" className="p-4">
+      <p>{loadError}</p>
+      <button className="btn-secondary mt-2" onClick={() => load()}>Retry products</button>
+    </div>
+  )
+
+  if (products.length === 0 && page === 0) return (
     <div className="flex flex-col items-center justify-center h-64 enterprise-panel" style={{ color: 'var(--text-3)' }}>
       <Package size={42} className="mb-3 opacity-40" />
       <p className="text-sm font-medium" style={{ color: 'var(--text-2)' }}>No products found</p>
@@ -388,6 +421,11 @@ export default function ProductGrid({ categoryId, onSelect }: Props) {
 
   return (
     <>
+      <nav aria-label="Product pages" className="flex items-center gap-3 mb-3">
+        <button className="btn-secondary" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous products</button>
+        <span aria-live="polite">Page {page + 1}</span>
+        <button className="btn-secondary" disabled={!hasNext} onClick={() => setPage(p => p + 1)}>Next products</button>
+      </nav>
       <div ref={gridRef} onKeyDown={handleKeyDown}
         className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-3">
         {products.map((product, idx) => (
@@ -428,15 +466,19 @@ export default function ProductGrid({ categoryId, onSelect }: Props) {
 }
 
 // ─── Product Card ─────────────────────────────────────────────────────────────
+export default memo(ProductGrid)
+
 function ProductCard({ product, pack, isFocused, onFocus, onSelect, onCheckBranches }: {
   product: Product; pack: PackUom | null; isFocused: boolean
   onFocus: () => void; onSelect: () => void; onCheckBranches: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const mounted = useRef(false)
   const outOfStock = !product.stock || product.stock <= 0
   const lowStock = product.stock && product.stock <= product.min_stock_level
 
   useEffect(() => {
+    if (!mounted.current) { mounted.current = true; return }
     if (isFocused) ref.current?.focus()
   }, [isFocused])
 
@@ -451,7 +493,7 @@ function ProductCard({ product, pack, isFocused, onFocus, onSelect, onCheckBranc
       {/* Product image / icon */}
       <div className="pos-product-media w-full aspect-[4/3] rounded-lg flex items-center justify-center mb-3 overflow-hidden border">
         {resolveImageSrc(product.image_url) ? (
-          <img src={resolveImageSrc(product.image_url)} alt={product.name}
+          <img src={resolveImageSrc(product.image_url)} alt={product.name} loading="lazy" decoding="async"
             className="w-full h-full object-cover rounded-lg" />
         ) : (
           <Package size={32} style={{ color: 'var(--text-3)' }} />

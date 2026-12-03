@@ -3,7 +3,7 @@
 
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
-PRAGMA synchronous = NORMAL;
+PRAGMA synchronous = FULL;
 
 -- ─── BRANCHES ──────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS branches (
