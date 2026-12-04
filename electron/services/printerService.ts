@@ -6,6 +6,8 @@ import path from 'path'
 import fs from 'fs'
 import { getDb } from '../database'
 import { getOrCreateDeviceId } from '../ipc/activation'
+import { receiptProfile } from './receiptEscPos'
+export { renderHtmlRaster } from './thermalRaster'
 
 const store = createCompanyStore()
 
@@ -22,6 +24,11 @@ export interface PrinterConfigRow {
   ip_address: string | null
   port: number | null
   paper_size: string | null
+  paper_width?: string | null
+  chars_per_line?: number | null
+  feed_lines?: number | null
+  cut_mode?: string | null
+  render_mode?: string | null
   assigned_module: AssignedModule
   copies: number
   is_active: number
@@ -70,6 +77,11 @@ export function upsertPrinterConfig(input: {
   paperSize?: string | null
   assignedModule: AssignedModule
   copies?: number
+  paperWidth?: string
+  charsPerLine?: number
+  feedLines?: number
+  cutMode?: string
+  renderMode?: string
   createdBy?: string | null
 }): PrinterConfigRow {
   const db = getDb()
@@ -98,6 +110,12 @@ export function upsertPrinterConfig(input: {
     copies, input.createdBy ?? null
   )
 
+  // Thermal profile for this terminal: paper width, characters per line, feed and cut.
+  const profile = receiptProfile({ paper_width: input.paperWidth, chars_per_line: input.charsPerLine, feed_lines: input.feedLines, cut_mode: input.cutMode, render_mode: input.renderMode })
+  db.prepare(`UPDATE printers SET paper_width=?, chars_per_line=?, feed_lines=?, cut_mode=?, render_mode=?
+    WHERE branch_id = ? AND device_id = ? AND assigned_module = ?`).run(
+    profile.paperWidth, profile.charsPerLine, profile.feedLines, profile.cutMode, profile.renderMode,
+    input.branchId, deviceId, input.assignedModule)
   const row = db.prepare(`
     SELECT * FROM printers WHERE branch_id = ? AND device_id = ? AND assigned_module = ?
   `).get(input.branchId, deviceId, input.assignedModule) as PrinterConfigRow
@@ -142,7 +160,7 @@ export async function printHtml(
   html: string,
   design: PrintDesign = 'thermal',
   paperType = '80mm',
-  opts: { deviceName?: string; silent?: boolean; copies?: number } = {}
+  opts: { deviceName?: string; silent?: boolean; copies?: number; fitContentHeight?: boolean } = {}
 ): Promise<void> {
   const tmpPath = path.join(app.getPath('temp'), `invoice-${Date.now()}.html`)
   fs.writeFileSync(tmpPath, html, 'utf-8')
@@ -161,8 +179,15 @@ export async function printHtml(
 
     win.loadFile(tmpPath)
 
-    win.webContents.on('did-finish-load', () => {
-      win.webContents.print(printOptionsForDesign(design, paperType, opts), (success, errorType) => {
+    win.webContents.on('did-finish-load', async () => {
+      const options = printOptionsForDesign(design, paperType, opts)
+      if (opts.fitContentHeight && design === 'thermal') {
+        // A fixed 297mm page feeds blank paper and makes the driver cut long
+        // bills in the middle. Size the page to the rendered bill instead.
+        const px = Number(await win.webContents.executeJavaScript('Math.ceil(Math.max(document.body.scrollHeight, document.documentElement.scrollHeight))').catch(() => 0))
+        if (px > 0) options.pageSize = { width: (options.pageSize as { width: number }).width, height: thermalPageHeightMicrons(px) }
+      }
+      win.webContents.print(options, (success, errorType) => {
         win.close()
         try { fs.unlinkSync(tmpPath) } catch { /* ignore */ }
         if (success) resolve()
@@ -175,6 +200,11 @@ export async function printHtml(
       resolve()
     })
   })
+}
+
+/** CSS px (96 dpi) to microns plus a small bottom margin; Electron needs at least 352. */
+export function thermalPageHeightMicrons(px: number) {
+  return Math.max(30000, Math.min(3000000, Math.ceil(px * 25400 / 96) + 3000))
 }
 
 function printOptionsForDesign(

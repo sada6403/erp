@@ -2452,6 +2452,11 @@ function runMigrations(): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_printers_scope_module
       ON printers(branch_id, device_id, assigned_module);
   `)
+  // Thermal printer profile per terminal (additive; old rows use safe defaults).
+  for (const [column, type] of [['paper_width', 'TEXT'], ['chars_per_line', 'INTEGER'], ['feed_lines', 'INTEGER'], ['cut_mode', 'TEXT'], ['render_mode', 'TEXT']]) {
+    const exists = (db.prepare("PRAGMA table_info(printers)").all() as { name: string }[]).some(c => c.name === column)
+    if (!exists) db.exec(`ALTER TABLE printers ADD COLUMN ${column} ${type}`)
+  }
 
   // ── One-time repair: merge duplicate stock rows created by a past sync bug ──
   // NULL warehouse_id defeats UNIQUE(product_id,branch_id,warehouse_id), so a

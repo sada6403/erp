@@ -8,7 +8,7 @@ import { safeHandle } from './ipcHandler'
 import { getDb } from '../database'
 import { logAudit } from '../services/auditLog'
 import {
-  listSystemPrinters, printHtml, printHtmlForModule, resolveEscPosTarget, resolvePrinterForModule,
+  listSystemPrinters, printHtml, printHtmlForModule, renderHtmlRaster, resolveEscPosTarget, resolvePrinterForModule,
   getCurrentBranchId, getCurrentDeviceId,
   listPrinterConfigs, upsertPrinterConfig, deletePrinterConfig, getPrinterConfigById,
   type AssignedModule, type ConnectionType,
@@ -25,6 +25,7 @@ import { buildInstallmentCardHtml } from '../templates/installmentTemplates'
 import { buildCouponHtml, buildSmartBuyVoucherGridHtml } from '../templates/couponTemplates'
 import { buildReceiptText } from '../templates/receiptTemplates'
 import { sendRawToWindowsPrinter, isTextOnlyPrinter, pickReceiptPrinter } from '../services/windowsRawPrint'
+import { receiptProfile, buildTextReceipt, feedAndCut, needsUnicode, PrintDeduper, type ReceiptProfile } from '../services/receiptEscPos'
 
 const store = createCompanyStore()
 
@@ -474,6 +475,8 @@ export function registerPrinterHandlers(ipcMain: IpcMain) {
       paperSize: (payload.paperSize as string) || null,
       assignedModule: payload.assignedModule as AssignedModule,
       copies: payload.copies != null ? Number(payload.copies) : undefined,
+      paperWidth: payload.paperWidth as string | undefined, charsPerLine: payload.charsPerLine as number | undefined,
+      feedLines: payload.feedLines as number | undefined, cutMode: payload.cutMode as string | undefined, renderMode: payload.renderMode as string | undefined,
       createdBy: (user?.id as string) || null,
     })
 
@@ -515,6 +518,15 @@ export function registerPrinterHandlers(ipcMain: IpcMain) {
     const row = getPrinterConfigById(id)
     if (!row) return { success: false, error: 'Printer assignment not found' }
 
+    if (row.connection_type === 'windows_driver' && isTextOnlyPrinter(row.printer_name)) {
+      const settings = store.get('app_settings') as Record<string, unknown> || {}
+      return sendRawToWindowsPrinter(row.printer_name, buildEscPos({
+        invoice_number: 'TEST-0001', invoice_date: new Date().toLocaleString('en-GB'), cashier_name: 'Test',
+        customer_name: `${row.assigned_module.toUpperCase()} test`,
+        items: [{ product_name: 'Test Item with a long product name to check wrapping', sku: 'TEST', quantity: 12.5, unit_price: 1250, line_total: 15625 }],
+        subtotal: 15625, discount_amount: 0, tax_amount: 0, total_amount: 15625, paid_amount: 16000, change_amount: 375, payment_method: 'cash',
+      }, settings, receiptProfile(row, selectedPaperType(settings, 'thermal'))))
+    }
     if (row.connection_type === 'windows_driver') {
       const html = `<html><body style="font-family:monospace;padding:8px;">
         <p>TEST PRINT</p><p>${row.assigned_module.toUpperCase()}</p><p>${row.printer_name}</p>
@@ -536,7 +548,7 @@ export function registerPrinterHandlers(ipcMain: IpcMain) {
       subtotal: 0, discount_amount: 0, tax_amount: 0, total_amount: 0,
       paid_amount: 0, change_amount: 0, payment_method: 'cash',
     }
-    const buffer = buildEscPos(samplePayload, settings)
+    const buffer = buildEscPos(samplePayload, settings, receiptProfile(row, selectedPaperType(settings, 'thermal')))
     return sendRawToPrinter(row.ip_address, row.port || 9100, buffer)
   })
 }
@@ -559,72 +571,49 @@ function escFontSize(w: number, h: number) {
   const n = ((Math.max(0, Math.min(7, w))) << 4) | Math.max(0, Math.min(7, h))
   return Buffer.from([GS, 0x21, n])
 }
-function escFeed(lines = 1) { return Buffer.from(new Array(lines).fill(0x0A)) }
-function escCut() { return Buffer.from([GS, 0x56, 0x00]) }
 // ESC/POS printers generally only render the default codepage's ASCII/Latin
 // range reliably without a codepage-switch command — strip anything outside
 // it so unsupported characters don't come out as garbage instead of failing loudly.
 function escSafe(s: string): string { return s.replace(/[^\x20-\x7E]/g, '') }
 function escText(s: string): Buffer { return Buffer.from(escSafe(s), 'ascii') }
-function padLine(left: string, right: string, width = 42): string {
-  const l = left.length > width ? left.slice(0, width) : left
-  const space = Math.max(1, width - l.length - right.length)
-  return l + ' '.repeat(space) + right
-}
 
 // A POS bill must print straight to the receipt printer, never through the
 // Windows print dialog. Assigned printer first (network ESC/POS or Windows
 // queue), else a detected receipt printer. Text-only drivers get raw ESC/POS.
-async function printThermalBill(html: string, payload: InvoicePayload, settings: Record<string, unknown>, paperType: string, branchId: string | null): Promise<{ success: boolean; error?: string }> {
+// Text the printer cannot draw (Tamil) is sent as a raster image instead.
+const thermalDeduper = new PrintDeduper()
+async function printThermalBill(html: string, payload: InvoicePayload, settings: Record<string, unknown>, paperType: string, branchId: string | null): Promise<{ success: boolean; error?: string; duplicate?: boolean }> {
+  if (!thermalDeduper.shouldPrint(`${payload.invoice_number}|${payload.total_amount}|${payload.items?.length}`)) return { success: true, duplicate: true }
   const scope = branchId ? { branchId, deviceId: getCurrentDeviceId() } : null
   const row = scope ? (resolvePrinterForModule('invoice', scope) || resolvePrinterForModule('receipt', scope)) : null
+  const profile = receiptProfile(row || {}, paperType)
   const copies = Math.max(1, Math.min(5, Number(row?.copies) || 1))
-  const escpos = () => buildEscPos(payload, settings, paperType === '58mm' ? 32 : 42)
   const repeat = async (send: () => Promise<{ success: boolean; error?: string }>) => {
     for (let i = 0; i < copies; i++) { const result = await send(); if (!result.success) return result }
     return { success: true }
   }
-  if (row?.connection_type === 'network_escpos' && row.ip_address) return repeat(() => sendRawToPrinter(row.ip_address!, row.port || 9100, escpos()))
+  const escpos = async () => {
+    const text = [settings.company_name, settings.company_address, settings.company_phone, settings.invoice_thermal_footer_message,
+      payload.customer_name, payload.cashier_name, ...(payload.items || []).map(item => item.product_name)].map(v => String(v ?? '')).join('\n')
+    const image = profile.renderMode === 'image' || (profile.renderMode === 'auto' && needsUnicode(text))
+    return image ? renderHtmlRaster(html, profile) : buildEscPos(payload, settings, profile)
+  }
+  if (row?.connection_type === 'network_escpos' && row.ip_address) { const bytes = await escpos(); return repeat(() => sendRawToPrinter(row.ip_address!, row.port || 9100, bytes)) }
   const assigned = row?.connection_type === 'windows_driver' ? row.printer_name : undefined
   const name = assigned || pickReceiptPrinter(await listSystemPrinters())
   if (!name) return { success: false, error: 'No receipt printer found. Connect the thermal printer and select it in Settings > Printers (Receipt).' }
-  if (isTextOnlyPrinter(name)) return repeat(() => sendRawToWindowsPrinter(name, escpos()))
+  if (isTextOnlyPrinter(name) || profile.renderMode !== 'auto') { const bytes = await escpos(); return repeat(() => sendRawToWindowsPrinter(name, bytes)) }
   try {
-    await printHtml(html, 'thermal', paperType, { deviceName: name, silent: true, copies })
+    // Real driver: page as tall as the bill, so no extra paper and no mid-bill cut.
+    await printHtml(html, 'thermal', profile.paperWidth, { deviceName: name, silent: true, copies, fitContentHeight: true })
     return { success: true }
   } catch (error) {
     return { success: false, error: `Printer "${name}": ${(error as Error).message}` }
   }
 }
 
-function buildEscPos(payload: InvoicePayload, settings: Record<string, unknown>, W = 42): Buffer {
-  const currency = String(settings.currency_symbol || 'Rs.')
-  const fmt = (n: number) => `${currency}${Number(n || 0).toFixed(2)}`
-  const companyName = escSafe(String(settings.company_name || 'Nature Plantation'))
-  const parts: Buffer[] = [escInit(), escAlign(1), escBold(true), escFontSize(1, 1), escText(companyName + '\n'), escFontSize(0, 0), escBold(false)]
-  if (settings.company_address) parts.push(escText(String(settings.company_address) + '\n'))
-  if (settings.company_phone) parts.push(escText(String(settings.company_phone) + '\n'))
-  parts.push(escText('-'.repeat(W) + '\n'), escAlign(0))
-  parts.push(escText(`Invoice: ${payload.invoice_number}\n`))
-  parts.push(escText(`Date: ${payload.invoice_date || ''}\n`))
-  if (payload.cashier_name) parts.push(escText(`Cashier: ${payload.cashier_name}\n`))
-  if (payload.customer_name && payload.customer_name !== 'Walk-in') parts.push(escText(`Customer: ${payload.customer_name}\n`))
-  parts.push(escText('-'.repeat(W) + '\n'))
-  for (const item of payload.items) {
-    parts.push(escText(item.product_name.slice(0, W) + '\n'))
-    parts.push(escText(padLine(`  ${item.quantity} x ${fmt(item.unit_price)}`, fmt(item.line_total), W) + '\n'))
-  }
-  parts.push(escText('-'.repeat(W) + '\n'))
-  parts.push(escText(padLine('Subtotal', fmt(payload.subtotal), W) + '\n'))
-  if (payload.discount_amount > 0) parts.push(escText(padLine('Discount', '-' + fmt(payload.discount_amount), W) + '\n'))
-  if (payload.tax_amount > 0) parts.push(escText(padLine('Tax', fmt(payload.tax_amount), W) + '\n'))
-  parts.push(escBold(true), escText(padLine('TOTAL', fmt(payload.total_amount), W) + '\n'), escBold(false))
-  if (Number(payload.paid_amount) > 0) parts.push(escText(padLine(`Paid (${String(payload.payment_method || 'cash').replace(/_/g, ' ')})`, fmt(payload.paid_amount), W) + '\n'))
-  if (Number(payload.change_amount) > 0) parts.push(escText(padLine('Change', fmt(payload.change_amount), W) + '\n'))
-  parts.push(escText('-'.repeat(W) + '\n'), escAlign(1))
-  parts.push(escText(String(settings.invoice_thermal_footer_message || 'Thank you for shopping with us!') + '\n'))
-  parts.push(escFeed(3), escCut())
-  return Buffer.concat(parts)
+function buildEscPos(payload: InvoicePayload, settings: Record<string, unknown>, profile: ReceiptProfile = receiptProfile({}, selectedPaperType(settings, 'thermal'))): Buffer {
+  return buildTextReceipt({ ...payload, due_amount: (payload as { due_amount?: number }).due_amount }, settings, profile)
 }
 
 // Kitchen ticket over raw ESC/POS — no prices, bigger font for kitchen-floor
@@ -642,7 +631,7 @@ function buildKitchenTicketEscPos(payload: KitchenTicketPayload, settings: Recor
   }
   parts.push(escText('-'.repeat(W) + '\n'))
   if (payload.notes) parts.push(escText(payload.notes + '\n'))
-  parts.push(escFeed(3), escCut())
+  parts.push(feedAndCut(receiptProfile({}, selectedPaperType(settings, 'thermal'))))
   return Buffer.concat(parts)
 }
 

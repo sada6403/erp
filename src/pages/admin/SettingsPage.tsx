@@ -1770,6 +1770,12 @@ function PrinterAssignmentRow({ module, label, printers, config, onSaved }: {
   const [ipAddress, setIpAddress] = useState(config?.ip_address || '')
   const [port, setPort] = useState(config?.port || 9100)
   const [copies, setCopies] = useState(config?.copies || 1)
+  const thermal = module === 'receipt' || module === 'invoice'
+  const [paperWidth, setPaperWidth] = useState<string>(config?.paper_width || '80mm')
+  const [charsPerLine, setCharsPerLine] = useState<number>(config?.chars_per_line || (config?.paper_width === '58mm' ? 32 : 48))
+  const [feedLines, setFeedLines] = useState<number>(config?.feed_lines ?? 4)
+  const [cutMode, setCutMode] = useState<string>(config?.cut_mode || 'partial')
+  const [renderMode, setRenderMode] = useState<string>(config?.render_mode || 'auto')
   const [saving, setSaving] = useState(false)
 
   const save = async () => {
@@ -1790,6 +1796,7 @@ function PrinterAssignmentRow({ module, label, printers, config, onSaved }: {
         ipAddress: connectionType === 'network_escpos' ? ipAddress : null,
         port: connectionType === 'network_escpos' ? Number(port) || 9100 : null,
         copies: Math.max(1, Number(copies) || 1),
+        ...(thermal ? { paperWidth, charsPerLine: Number(charsPerLine), feedLines: Number(feedLines), cutMode, renderMode } : {}),
       }) as { success: boolean; error?: string }
       if (res.success) { toast.success(`${label} printer saved`); await onSaved() }
       else toast.error(res.error || 'Failed to save')
@@ -1859,6 +1866,36 @@ function PrinterAssignmentRow({ module, label, printers, config, onSaved }: {
           </Field>
           <Field label="Port">
             <NumberInput value={port} onChange={e => setPort(e.target.value)} className="input" placeholder="9100" />
+          </Field>
+        </div>
+      )}
+      {thermal && (
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-2">
+          <Field label="Paper width">
+            <select value={paperWidth} onChange={e => { setPaperWidth(e.target.value); setCharsPerLine(e.target.value === '58mm' ? 32 : 48) }} className="input">
+              <option value="80mm">80mm</option>
+              <option value="58mm">58mm</option>
+            </select>
+          </Field>
+          <Field label="Characters per line">
+            <NumberInput min={24} max={64} value={charsPerLine} onChange={e => setCharsPerLine(Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Feed before cut (lines)">
+            <NumberInput min={0} max={12} value={feedLines} onChange={e => setFeedLines(Number(e.target.value))} className="input" />
+          </Field>
+          <Field label="Cut">
+            <select value={cutMode} onChange={e => setCutMode(e.target.value)} className="input">
+              <option value="partial">Partial cut</option>
+              <option value="full">Full cut</option>
+              <option value="none">No cut (tear off)</option>
+            </select>
+          </Field>
+          <Field label="Print mode">
+            <select value={renderMode} onChange={e => setRenderMode(e.target.value)} className="input">
+              <option value="auto">Automatic</option>
+              <option value="text">Text (fastest, English only)</option>
+              <option value="image">Image (Tamil and logos)</option>
+            </select>
           </Field>
         </div>
       )}
@@ -1990,8 +2027,8 @@ function PrinterSettings({
 
       <Section title="Print Assignments">
         <p className="text-xs -mt-1 mb-3" style={{ color: 'var(--text-3)' }}>
-          Assign a specific printer to each document type. Leave a type unassigned to keep
-          using the Windows default printer with a print dialog, same as before.
+          Assign a printer to each document type on this terminal. Thermal bills print without a
+          dialog; most 80mm printers fit 48 characters per line and 58mm printers fit 32.
         </p>
         {configsLoading ? (
           <div className="text-sm" style={{ color: 'var(--text-3)' }}>Loading…</div>

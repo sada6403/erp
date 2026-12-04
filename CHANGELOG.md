@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.11.12 - 2026-12-04 - Thermal bills: alignment, line breaks and cutting
+
+- Text bills start a new line on every printer. Some printers ignore the normal line-feed byte, so all bill lines ran together; lines now end with the ESC/POS "print and feed" command.
+- 80mm printers use 48 characters per line and 58mm printers use 32 (was 42 for both). Long product names wrap instead of being cut, and amounts stay right aligned.
+- Paper is fed and then cut only after the whole bill has printed. Partial cut, full cut or no cut, and the feed before the cut, can be set per terminal in Settings > Printers.
+- Printers with a proper driver: the page is as long as the bill, so no extra blank paper and no cut in the middle of a long bill. The bill stays inside the printable 72mm (48mm on 58mm rolls), centred, with columns that fit.
+- Tamil product names print as an image instead of being dropped. Print mode can be set to Automatic, Text or Image.
+- The same bill sent twice within 4 seconds (auto print plus a key press) prints once.
+
 ## 2.11.11 - 2026-12-04 - Smaller cart on the billing screen
 
 - POS: the cart takes about one third of the screen instead of half, and the product grid shows four products per row on wide screens.
