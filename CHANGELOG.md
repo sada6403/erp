@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.11.10 - 2026-12-04 - Bills print straight to the thermal printer
+
+- POS bills (pay, reprint) print directly to the receipt printer without the Windows print dialog.
+- Thermal printers installed with the "Generic / Text Only" driver now print: the bill is sent as ESC/POS. Before, nothing came out.
+- When no printer is assigned, the app uses the connected thermal printer and never PDF, XPS or Fax. If none is found, it shows a message to select one in Settings > Printers.
+- The ESC/POS bill also shows the paid amount and change.
+
 ## 2.11.9 - 2026-12-03 - Safer sales, returns and faster product loading
 
 - Billing: retrying a payment no longer creates a second bill; the sale and its sync records are saved together. Confirming a cash retail bill prints the thermal bill, and a printer failure is shown while the bill stays saved. Thermal bills use the Receipt printer when no Invoice printer is assigned.

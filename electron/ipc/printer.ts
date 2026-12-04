@@ -24,6 +24,7 @@ import { buildDeliveryNoteHtml, buildTransferNoteHtml } from '../templates/deliv
 import { buildInstallmentCardHtml } from '../templates/installmentTemplates'
 import { buildCouponHtml, buildSmartBuyVoucherGridHtml } from '../templates/couponTemplates'
 import { buildReceiptText } from '../templates/receiptTemplates'
+import { sendRawToWindowsPrinter, isTextOnlyPrinter, pickReceiptPrinter } from '../services/windowsRawPrint'
 
 const store = createCompanyStore()
 
@@ -81,6 +82,7 @@ export function registerPrinterHandlers(ipcMain: IpcMain) {
       html = html.includes('</body>') ? html.replace('</body>', `${slip}</body>`) : `${html}${slip}`
     }
     const branchId = getCurrentBranchId()
+    if (design === 'thermal') return printThermalBill(html, trustedPayload, settings, selectedPaperType(settings, design), branchId)
     if (branchId) {
       await printHtmlForModule(html, 'invoice', { design, paperType: selectedPaperType(settings, design), branchId, deviceId: getCurrentDeviceId() })
     } else {
@@ -570,8 +572,32 @@ function padLine(left: string, right: string, width = 42): string {
   return l + ' '.repeat(space) + right
 }
 
-function buildEscPos(payload: InvoicePayload, settings: Record<string, unknown>): Buffer {
-  const W = 42
+// A POS bill must print straight to the receipt printer, never through the
+// Windows print dialog. Assigned printer first (network ESC/POS or Windows
+// queue), else a detected receipt printer. Text-only drivers get raw ESC/POS.
+async function printThermalBill(html: string, payload: InvoicePayload, settings: Record<string, unknown>, paperType: string, branchId: string | null): Promise<{ success: boolean; error?: string }> {
+  const scope = branchId ? { branchId, deviceId: getCurrentDeviceId() } : null
+  const row = scope ? (resolvePrinterForModule('invoice', scope) || resolvePrinterForModule('receipt', scope)) : null
+  const copies = Math.max(1, Math.min(5, Number(row?.copies) || 1))
+  const escpos = () => buildEscPos(payload, settings, paperType === '58mm' ? 32 : 42)
+  const repeat = async (send: () => Promise<{ success: boolean; error?: string }>) => {
+    for (let i = 0; i < copies; i++) { const result = await send(); if (!result.success) return result }
+    return { success: true }
+  }
+  if (row?.connection_type === 'network_escpos' && row.ip_address) return repeat(() => sendRawToPrinter(row.ip_address!, row.port || 9100, escpos()))
+  const assigned = row?.connection_type === 'windows_driver' ? row.printer_name : undefined
+  const name = assigned || pickReceiptPrinter(await listSystemPrinters())
+  if (!name) return { success: false, error: 'No receipt printer found. Connect the thermal printer and select it in Settings > Printers (Receipt).' }
+  if (isTextOnlyPrinter(name)) return repeat(() => sendRawToWindowsPrinter(name, escpos()))
+  try {
+    await printHtml(html, 'thermal', paperType, { deviceName: name, silent: true, copies })
+    return { success: true }
+  } catch (error) {
+    return { success: false, error: `Printer "${name}": ${(error as Error).message}` }
+  }
+}
+
+function buildEscPos(payload: InvoicePayload, settings: Record<string, unknown>, W = 42): Buffer {
   const currency = String(settings.currency_symbol || 'Rs.')
   const fmt = (n: number) => `${currency}${Number(n || 0).toFixed(2)}`
   const companyName = escSafe(String(settings.company_name || 'Nature Plantation'))
@@ -593,6 +619,8 @@ function buildEscPos(payload: InvoicePayload, settings: Record<string, unknown>)
   if (payload.discount_amount > 0) parts.push(escText(padLine('Discount', '-' + fmt(payload.discount_amount), W) + '\n'))
   if (payload.tax_amount > 0) parts.push(escText(padLine('Tax', fmt(payload.tax_amount), W) + '\n'))
   parts.push(escBold(true), escText(padLine('TOTAL', fmt(payload.total_amount), W) + '\n'), escBold(false))
+  if (Number(payload.paid_amount) > 0) parts.push(escText(padLine(`Paid (${String(payload.payment_method || 'cash').replace(/_/g, ' ')})`, fmt(payload.paid_amount), W) + '\n'))
+  if (Number(payload.change_amount) > 0) parts.push(escText(padLine('Change', fmt(payload.change_amount), W) + '\n'))
   parts.push(escText('-'.repeat(W) + '\n'), escAlign(1))
   parts.push(escText(String(settings.invoice_thermal_footer_message || 'Thank you for shopping with us!') + '\n'))
   parts.push(escFeed(3), escCut())
