@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.11.11 - 2026-12-04 - Smaller cart on the billing screen
+
+- POS: the cart takes about one third of the screen instead of half, and the product grid shows four products per row on wide screens.
+
 ## 2.11.10 - 2026-12-04 - Bills print straight to the thermal printer
 
 - POS bills (pay, reprint) print directly to the receipt printer without the Windows print dialog.

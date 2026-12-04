@@ -619,7 +619,8 @@ html.dark .pos-cashier .kbd {
 :is([class~="focus:border-brand-500"]):focus { border-color: var(--brand-primary) !important; }
 
 /* Cashier workspace: keep actions and totals visible on laptop displays. */
-.pos-cashier .pos-cart-pane { width: 49%; min-width: 390px; }
+/* Cart about one third of the screen so the product grid gets the rest. */
+.pos-cashier .pos-cart-pane { width: clamp(360px, 34%, 520px); min-width: 360px; }
 .pos-cashier .pos-toolbar { overflow: visible; }
 .pos-cashier .pos-utility-row > [role="status"] { border: 0; padding: 0; flex-wrap: wrap; gap: 0.75rem; }
 .pos-cashier .pos-utility-row > button { width: auto; }
@@ -630,11 +631,12 @@ html.dark .pos-cashier .kbd {
 .pos-cashier button:focus-visible,
 .pos-cashier input:focus-visible,
 .pos-cashier select:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
-.pos-cashier .pos-catalog > div > .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pos-cashier .pos-catalog > div > .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1300px) { .pos-cashier .pos-catalog > div > .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .pos-cashier .pos-product-media { aspect-ratio: 1.65; margin-bottom: 0.5rem; }
 .pos-cashier .pos-categorybar { padding-top: 0.35rem; padding-bottom: 0.35rem; }
 @media (max-width: 1100px) {
-  .pos-cashier .pos-cart-pane { width: 53%; min-width: 350px; }
+  .pos-cashier .pos-cart-pane { width: 40%; min-width: 330px; }
   .pos-cashier .pos-catalog > div > .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pos-cashier .pos-toolbar { gap: 0.3rem; }
   .pos-cashier .pos-toolbar button { padding-left: 0.5rem; padding-right: 0.5rem; }
