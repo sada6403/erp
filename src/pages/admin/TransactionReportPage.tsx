@@ -64,6 +64,9 @@ interface TxDetail {
     discount: number
     tax: number
     total: number
+    discount_amount?: number
+    tax_amount?: number
+    line_total?: number
   }>
   payments: Array<{
     id: string
@@ -843,9 +846,9 @@ export default function TransactionReportPage() {
                           <td className="py-1.5 pr-3 text-slate-400 font-mono">{item.sku || '-'}</td>
                           <td className="py-1.5 pr-3 text-slate-300">{item.quantity} {item.unit || ''}</td>
                           <td className="py-1.5 pr-3 text-slate-300">{fmt(item.unit_price)}</td>
-                          <td className="py-1.5 pr-3 text-orange-400">{item.discount > 0 ? `-${fmt(item.discount)}` : '-'}</td>
-                          <td className="py-1.5 pr-3 text-slate-400">{item.tax > 0 ? fmt(item.tax) : '-'}</td>
-                          <td className="py-1.5 pr-3 text-slate-100 font-medium">{fmt(item.total)}</td>
+                          <td className="py-1.5 pr-3 text-orange-400">{Number(item.discount ?? item.discount_amount ?? 0) > 0 ? `-${fmt(item.discount ?? item.discount_amount)}` : '-'}</td>
+                          <td className="py-1.5 pr-3 text-slate-400">{Number(item.tax ?? item.tax_amount ?? 0) > 0 ? fmt(item.tax ?? item.tax_amount) : '-'}</td>
+                          <td className="py-1.5 pr-3 text-slate-100 font-medium">{fmt(item.total ?? item.line_total)}</td>
                           <td className="py-1.5 pr-3">
                             {detail.status === 'completed' && (
                               <InvoiceItemEditCell

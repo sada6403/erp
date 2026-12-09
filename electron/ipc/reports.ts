@@ -771,7 +771,11 @@ export function registerReportHandlers() {
       }
 
       const items = db.prepare(`
-        SELECT ii.*, p.name as product_name, p.sku, p.barcode, p.unit
+        SELECT ii.*,
+               ii.discount_amount as discount,
+               ii.tax_amount as tax,
+               ii.line_total as total,
+               p.name as product_name, p.sku, p.barcode, p.unit
         FROM invoice_items ii
         LEFT JOIN products p ON p.id = ii.product_id
         WHERE ii.invoice_id = ?

@@ -36,6 +36,9 @@ export interface InvoiceDetail {
     discount: number
     tax: number
     total: number
+    discount_amount?: number
+    tax_amount?: number
+    line_total?: number
   }>
   payments: Array<{
     id: string
@@ -56,7 +59,9 @@ export function buildInvoicePrintPayload(d: InvoiceDetail) {
     customer_phone: d.customer_phone || undefined,
     items: d.items.map(i => ({
       product_name: i.product_name, sku: i.sku, quantity: i.quantity,
-      unit_price: i.unit_price, discount_amount: i.discount, line_total: i.total,
+      unit_price: i.unit_price,
+      discount_amount: Number(i.discount ?? i.discount_amount ?? 0),
+      line_total: Number(i.total ?? i.line_total ?? 0),
     })),
     subtotal: d.subtotal,
     discount_amount: d.discount_amount,

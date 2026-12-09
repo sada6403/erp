@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.11.13 - 2026-12-09 - Fix zero line totals on invoice detail and reprint
+
+- Invoices & Reports: `reports:transactionDetail` now returns `discount`, `tax`, and `total` aliases alongside `discount_amount`, `tax_amount`, and `line_total`. `InvoiceDetailModal`, `TransactionReportPage`, `buildInvoicePrintPayload`, PDF export, and Excel export now fall back to `line_total`, `discount_amount`, and `tax_amount`, fixing `0.00` per-item totals when viewing or reprinting saved bills.
+
 ## 2.11.12 - 2026-12-04 - Thermal bills: alignment, line breaks and cutting
 
 - Text bills start a new line on every printer. Some printers ignore the normal line-feed byte, so all bill lines ran together; lines now end with the ESC/POS "print and feed" command.
