@@ -299,3 +299,10 @@ pndroid` project had Expo's grey placeholder as `splashscreen_logo.png` (Androi
 - The backend creates `smartbuy_wallet_reviews` and `smartbuy_wallet_holds` on the first request after deploy (additive; needs Moni's go with the deploy).
 - Not covered: a redemption wallet credit entered twice on two offline PCs.
 - Found while testing, not changed: cloud `updated_at` has whole seconds and the pull checkpoint has milliseconds, so a row written later in the same second as a PC's pull never reaches that PC until it changes again.
+
+### 2026-12-01: Sync download window (v1.1, separate from M4)
+- Fixes the same-second gap noted under M4: a row saved just after a PC's download, stamped in the same second, never reached that PC. Reproduced on all 87 synced tables.
+- Backend only, so PCs on the released version benefit once the backend is deployed. `/api/sync/changes` and `/changes/batch` look back 5 seconds (`PULL_SETTLE_SECONDS`) from the till's cursor; re-sent rows are plain upserts and unsent local edits are still protected.
+- `/api/sync/deletions` instead holds a deletion back until it is 5 seconds old: its cursor is the newest deletion received, so looking back would repeat that one on every pull. Deletions arrive at most one cycle later.
+- Not covered: a database transaction that stays open more than about 4 seconds after writing a row (bulk scripts). The app's catalog delta (`updated_since`) has a similar gap and is unchanged.
+- `SYNC_PULL_OVERLAP_MINUTES` (timezone rollout) works as before, on top.

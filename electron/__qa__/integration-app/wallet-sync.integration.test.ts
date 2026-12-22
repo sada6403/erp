@@ -112,10 +112,6 @@ beforeAll(async () => {
   seed = startTenant()
   db = await cloudDb(seed)
   pos = await createPos(state, seed)
-  // Existing sync limitation, not under test: updated_at has whole seconds and the pull checkpoint has milliseconds, so a
-  // row written later in the same second as a pull is never sent to that till. This back-to-back test waits it out.
-  const syncNow = pos.sync.bind(pos)
-  pos.sync = async () => { const ms = await syncNow(); await new Promise(r => setTimeout(r, 1100)); return ms }
   const [{ registerInvoiceHandlers }, { registerChitHandlers }, { registerWalletAdminHandlers }] = await Promise.all([
     import('../../ipc/invoices'), import('../../ipc/chits'), import('../../ipc/walletAdmin'),
   ])
