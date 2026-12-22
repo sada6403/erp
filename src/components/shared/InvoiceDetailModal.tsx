@@ -60,7 +60,10 @@ export default function InvoiceDetailModal({ invoiceId, onClose }: { invoiceId: 
     try {
       const rows = detail.items.map(i => ({
         Product: i.product_name, SKU: i.sku, Unit: i.unit, Quantity: i.quantity,
-        'Unit Price': i.unit_price, Discount: i.discount, Tax: i.tax, Total: i.total,
+        'Unit Price': i.unit_price,
+        Discount: Number(i.discount ?? i.discount_amount ?? 0),
+        Tax: Number(i.tax ?? i.tax_amount ?? 0),
+        Total: Number(i.total ?? i.line_total ?? 0),
       }))
       const res = await window.api.reports.exportExcel({
         filename: `${docWord}-${detail.invoice_number}`,
@@ -147,9 +150,9 @@ export default function InvoiceDetailModal({ invoiceId, onClose }: { invoiceId: 
                     <td className="py-1.5 pr-3 text-slate-400 font-mono">{item.sku || '-'}</td>
                     <td className="py-1.5 pr-3 text-slate-300">{item.quantity} {item.unit || ''}</td>
                     <td className="py-1.5 pr-3 text-slate-300">{fmt(item.unit_price)}</td>
-                    <td className="py-1.5 pr-3 text-orange-400">{item.discount > 0 ? `-${fmt(item.discount)}` : '-'}</td>
-                    <td className="py-1.5 pr-3 text-slate-400">{item.tax > 0 ? fmt(item.tax) : '-'}</td>
-                    <td className="py-1.5 pr-3 font-medium" style={{ color: 'var(--text-1)' }}>{fmt(item.total)}</td>
+                    <td className="py-1.5 pr-3 text-orange-400">{Number(item.discount ?? item.discount_amount ?? 0) > 0 ? `-${fmt(item.discount ?? item.discount_amount)}` : '-'}</td>
+                    <td className="py-1.5 pr-3 text-slate-400">{Number(item.tax ?? item.tax_amount ?? 0) > 0 ? fmt(item.tax ?? item.tax_amount) : '-'}</td>
+                    <td className="py-1.5 pr-3 font-medium" style={{ color: 'var(--text-1)' }}>{fmt(item.total ?? item.line_total)}</td>
                   </tr>
                 ))}
               </tbody>

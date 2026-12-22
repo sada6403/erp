@@ -115,7 +115,9 @@ async function buildInvoiceHtml(payload: InvoicePayload, settings: Record<string
   const showQr         = invoiceBool(settings, activeDesign, 'show_qr', true)
   const showSignature  = invoiceBool(settings, activeDesign, 'show_signature', false)
   const showSkuColumn  = invoiceBool(settings, activeDesign, 'show_sku_column', true)
+  // On a thermal roll an empty Disc column costs the Amount column its room.
   const showDiscountColumn = invoiceBool(settings, activeDesign, 'show_discount_column', true)
+    && (activeDesign !== 'thermal' || (payload.items || []).some(item => Number(item.discount_amount) > 0))
 
   const invoiceDate = payload.invoice_date || new Date().toLocaleString('en-GB', {
     day: '2-digit', month: 'short', year: 'numeric',
@@ -125,14 +127,22 @@ async function buildInvoiceHtml(payload: InvoicePayload, settings: Record<string
   const fmt = (n: number) =>
     `${esc(currency)}${Number(n).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
+  // Thermal rolls: amounts never break inside a number. A 58mm roll has no
+  // room for a Unit Price column, so the price goes under the product name.
+  const thermalRoll = activeDesign === 'thermal'
+  const narrowRoll = thermalRoll && paperType === '58mm'
+  const colWidths = !thermalRoll ? { name: 44, qty: 10, unit: 22, disc: 12, amount: 24 }
+    : narrowRoll ? { name: showDiscountColumn ? 30 : 42, qty: 14, unit: 0, disc: 22, amount: showDiscountColumn ? 34 : 44 }
+    : { name: showDiscountColumn ? 30 : 37, qty: 9, unit: showDiscountColumn ? 21 : 25, disc: 15, amount: showDiscountColumn ? 25 : 29 }
   const itemRows = payload.items.map(item => `
     <tr>
       <td>
         <div class="pname">${esc(item.product_name)}</div>
+        ${narrowRoll ? `<div class="psku">${item.quantity} x ${fmt(item.unit_price)}</div>` : ''}
         ${showSkuColumn && item.sku ? `<div class="psku">${esc(item.sku)}</div>` : ''}
       </td>
       <td class="tr">${item.quantity}</td>
-      <td class="tr">${fmt(item.unit_price)}</td>
+      ${narrowRoll ? '' : `<td class="tr">${fmt(item.unit_price)}</td>`}
       ${showDiscountColumn ? `<td class="tr">${item.discount_amount ? fmt(item.discount_amount) : '-'}</td>` : ''}
       <td class="tr">${fmt(item.line_total)}</td>
     </tr>`).join('')
@@ -150,7 +160,10 @@ async function buildInvoiceHtml(payload: InvoicePayload, settings: Record<string
   const dotMatrix = paperType === 'dot_matrix'
   const pageWidth = dotMatrix ? '920px' : paperType === '80mm' ? '302px' : paperType === '58mm' ? '220px' : paperType === 'A5' ? '559px' : paperType === 'B5' ? '665px' : '794px'
   const pageMinHeight = paperType === '80mm' || paperType === '58mm' || dotMatrix ? 'auto' : paperType === 'A5' ? '780px' : paperType === 'B5' ? '945px' : '1100px'
-  const pagePadding = dotMatrix ? '24px 36px' : paperType === '80mm' || paperType === '58mm' ? '6px 10px' : '48px'
+  const pagePadding = dotMatrix ? '24px 36px' : paperType === '80mm' || paperType === '58mm' ? '4px 2px' : '48px'
+  // Thermal heads print 72mm of an 80mm roll (48mm of 58mm). Keep the bill inside
+  // that printable band and centred, so text is not cut off or pushed sideways.
+  const contentWidth = paperType === '80mm' ? '272px' : paperType === '58mm' ? '181px' : pageWidth
   const compact = paperType === '80mm' || paperType === '58mm'
   const thermal = activeDesign === 'thermal'
   const printPageSize = dotMatrix ? '241mm 279mm' : paperType === '58mm' ? '58mm 297mm' : paperType === '80mm' ? '80mm 297mm' : paperType === 'A5' ? 'A5' : paperType === 'B5' ? 'B5' : 'A4'
@@ -222,7 +235,7 @@ async function buildInvoiceHtml(payload: InvoicePayload, settings: Record<string
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:${pageWidth};margin:0;background:#fff}
 body{font-family:'Segoe UI',Arial,sans-serif;color:#1a1a1a}
-.page{width:${pageWidth};min-height:${pageMinHeight};padding:${pagePadding};background:#fff}
+.page{width:${contentWidth};margin:0 auto;min-height:${pageMinHeight};padding:${pagePadding};background:#fff}
 
 /* Header */
 .hdr{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:28px}
@@ -306,7 +319,7 @@ ${compact ? `
 .logo{width:42px;height:42px;border-radius:9px}.co-name{font-size:19px}.co-sub{font-size:10px}.inv-word{font-size:19px;letter-spacing:1px;color:#111}.inv-num{font-size:11px}
 .gbar{height:2px;margin:6px 0}.two{display:block;margin-bottom:8px}.meta-box{min-width:0;margin-top:6px;padding:6px;border-radius:6px}
 .info-box h4{font-size:10px}.info-box p{font-size:11px;line-height:1.4}.mrow{padding:3px 0}.mv{font-size:11px}.ml{font-size:9px}
-table{margin-bottom:8px}th,td{padding:5px 4px;font-size:11px}.pname{font-size:12px}.psku{font-size:10px}
+table{margin-bottom:8px;table-layout:fixed}th,td{padding:4px 2px;font-size:11px;overflow-wrap:break-word}th{font-size:9px;letter-spacing:0}td.tr{white-space:nowrap;font-size:10px}.pname{font-size:12px}.psku{font-size:10px}
 .bottom{display:block;margin-bottom:8px}.pay-box{padding:8px;margin-bottom:6px;border-radius:6px}.pay-box h4{font-size:10px}.badge{font-size:10px;padding:3px 8px}.prow{font-size:11px;padding:3px 0}.tot-box{width:100%}
 .trow{font-size:12px;padding:4px 0}.trow.grand{padding:8px 10px;border-radius:6px}.trow.grand .tl,.trow.grand .tv{font-size:15px}.note{padding:6px 8px;margin-bottom:8px}.note p,.foot .contact{font-size:10px}.foot{padding-top:8px}.foot .ty{font-size:14px}
 .barcode{margin:6px auto 2px;max-width:130px}.barcode svg{height:28px}.bc-num{font-size:10px;margin-bottom:4px}.qr{width:72px;height:72px;margin:6px auto}
@@ -424,11 +437,11 @@ tbody tr:nth-child(even){background:#fff!important}
   <table>
     <thead>
       <tr>
-        <th style="text-align:left;width:44%">Product / Description</th>
-        <th style="text-align:right;width:10%">Qty</th>
-        <th style="text-align:right;width:22%">Unit Price</th>
-        ${showDiscountColumn ? `<th style="text-align:right;width:12%">Disc</th>` : ''}
-        <th style="text-align:right;width:24%">Amount</th>
+        <th style="text-align:left;width:${colWidths.name}%">Product / Description</th>
+        <th style="text-align:right;width:${colWidths.qty}%">Qty</th>
+        ${narrowRoll ? '' : `<th style="text-align:right;width:${colWidths.unit}%">Unit Price</th>`}
+        ${showDiscountColumn ? `<th style="text-align:right;width:${colWidths.disc}%">Disc</th>` : ''}
+        <th style="text-align:right;width:${colWidths.amount}%">Amount</th>
       </tr>
     </thead>
     <tbody>${itemRows}</tbody>

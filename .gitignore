@@ -9,6 +9,8 @@ release/
 .env.local
 .local-backups/
 .local-audit/
+# Local remediation checkpoints, synthetic fixtures and generated validation logs.
+.phase2/
 .next/
 
 # Signing keys and credentials (never commit)

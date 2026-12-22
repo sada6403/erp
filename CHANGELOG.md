@@ -1,5 +1,63 @@
 # Changelog
 
+## 2.11.13 - 2026-12-09 - Fix zero line totals on invoice detail and reprint
+
+- Invoices & Reports: `reports:transactionDetail` now returns `discount`, `tax`, and `total` aliases alongside `discount_amount`, `tax_amount`, and `line_total`. `InvoiceDetailModal`, `TransactionReportPage`, `buildInvoicePrintPayload`, PDF export, and Excel export now fall back to `line_total`, `discount_amount`, and `tax_amount`, fixing `0.00` per-item totals when viewing or reprinting saved bills.
+
+## 2.11.12 - 2026-12-04 - Thermal bills: alignment, line breaks and cutting
+
+- Text bills start a new line on every printer. Some printers ignore the normal line-feed byte, so all bill lines ran together; lines now end with the ESC/POS "print and feed" command.
+- 80mm printers use 48 characters per line and 58mm printers use 32 (was 42 for both). Long product names wrap instead of being cut, and amounts stay right aligned.
+- Paper is fed and then cut only after the whole bill has printed. Partial cut, full cut or no cut, and the feed before the cut, can be set per terminal in Settings > Printers.
+- Printers with a proper driver: the page is as long as the bill, so no extra blank paper and no cut in the middle of a long bill. The bill stays inside the printable 72mm (48mm on 58mm rolls), centred, with columns that fit.
+- Tamil product names print as an image instead of being dropped. Print mode can be set to Automatic, Text or Image.
+- The same bill sent twice within 4 seconds (auto print plus a key press) prints once.
+
+## 2.11.11 - 2026-12-04 - Smaller cart on the billing screen
+
+- POS: the cart takes about one third of the screen instead of half, and the product grid shows four products per row on wide screens.
+
+## 2.11.10 - 2026-12-04 - Bills print straight to the thermal printer
+
+- POS bills (pay, reprint) print directly to the receipt printer without the Windows print dialog.
+- Thermal printers installed with the "Generic / Text Only" driver now print: the bill is sent as ESC/POS. Before, nothing came out.
+- When no printer is assigned, the app uses the connected thermal printer and never PDF, XPS or Fax. If none is found, it shows a message to select one in Settings > Printers.
+- The ESC/POS bill also shows the paid amount and change.
+
+## 2.11.9 - 2026-12-03 - Safer sales, returns and faster product loading
+
+- Billing: retrying a payment no longer creates a second bill; the sale and its sync records are saved together. Confirming a cash retail bill prints the thermal bill, and a printer failure is shown while the bill stays saved. Thermal bills use the Receipt printer when no Invoice printer is assigned.
+- Variants: billing keeps the selected variant and counts its branch stock. Missing variant counts do not block a bill. Returns restore variant stock.
+- Returns: each returned line must belong to the bill, cannot exceed what was sold, and refunds the amount paid after discount and tax. Bills with an unpaid balance or from an online order must be settled first.
+- Suppliers: retrying a payment does not pay twice, older payments can be loaded, and all contact fields are saved. Paid amounts change only through Supplier Payments.
+- Products: product pages load in parts, barcode ownership is checked when saving, and editing a product no longer overwrites live variant stock.
+- Reports: profit deducts returns and tax. Reorder advice ignores expired stock. The litre aliases work in POS quantity entry.
+
+## 2.11.8 - 2026-11-29 - Keyboard billing, bill recall and extra items on a paid bill
+
+- Publishes the keyboard billing work tested locally as 2.11.4-2.11.6:
+  - A wider cart with clear Quantity, Discount and Payment controls.
+  - F3 edits the quantity of the selected line; Ctrl+Up/Down selects a cart line.
+  - Ctrl+B opens a bill by its number; Ctrl+P reprints it.
+  - "Add items" on a paid retail bill adds products to the same bill number. Only the extra amount is collected (F12), and the bill is saved and printed again.
+- Extra items on a paid bill now take variant stock from the branch variant stock, like normal billing. Before, adding a variant product failed.
+- Keeps HTTPS device activation from 2.11.7.
+
+## 2.11.6 - 2026-11-27 - Use saved barcodes for placeholder SKUs
+
+- Products: saving an imported product with a barcode now replaces a `NO-SKU-` or `PENDING-` placeholder with that barcode as its SKU. Genuine custom SKUs remain unchanged and duplicate/inactive SKU reservations are still checked.
+
+## 2.11.5 - 2026-11-27 - Remove stray zero on product cards
+
+- POS: products with no variants no longer display a stray `0` beside the SKU. Prices and stock quantities are unchanged.
+
+## 2.11.4 - 2026-11-27 - Keyboard billing and same-bill extra items
+
+- POS: wider cart, visible quantity/discount/payment actions, wrapping toolbar and keyboard hints. Tab reaches quantity, price and discount fields; Enter returns from quantity to product search. Ctrl+Up/Down selects cart rows; F3 edits quantity.
+- POS: Ctrl+B finds a saved bill by its number or last digits. Open it and use Ctrl+P to reprint from the billing screen.
+- POS: Add items opens an extra-items cart for a completed, paid retail bill. F12 collects the extra payment and saves/prints the same bill number while preserving original lines and payments. Cash, card and bank transfer are supported; locked bills, online-order bills and bills with active returns are protected.
+- Extra-item writes validate prices, discounts and stock, update stock batches and agent commissions, and record an audit entry. Concurrent changes and duplicate retries are rejected.
+
 ## 2.11.3 - 2026-11-26 - Barcode search fix
 
 - Product search lists a product while its barcode is being typed. With search keywords enabled, digits used to match only a complete SKU or barcode, so a partly typed barcode showed nothing. From 4 digits, any part of a barcode, SKU or additional barcode now matches; 1-3 digit quick codes stay exact.

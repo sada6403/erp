@@ -4,6 +4,16 @@ import { queueInventoryRecord } from './inventoryOutbox'
 
 const PATTERN = /^[A-Za-z0-9-]{3,64}$/
 
+export function assertBarcodeAvailable(db: Database.Database, value: unknown, productId: string, variantId?: string) {
+  const code = normalizeBarcode(value)
+  if (!code) return
+  const primary = db.prepare('SELECT id FROM products WHERE LOWER(TRIM(barcode))=LOWER(?) AND (? IS NOT NULL OR id<>?) LIMIT 1').get(code, variantId || null, productId)
+  if (primary) throw new Error('Barcode already belongs to another product or option')
+  const exists = (table: string) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))
+  if (exists('product_barcodes') && db.prepare('SELECT id FROM product_barcodes WHERE LOWER(TRIM(barcode))=LOWER(?) AND product_id<>? LIMIT 1').get(code, productId)) throw new Error('Barcode already belongs to another product')
+  if (exists('product_variants') && db.prepare('SELECT id FROM product_variants WHERE LOWER(TRIM(barcode))=LOWER(?) AND id<>? LIMIT 1').get(code, variantId || '')) throw new Error('Barcode already belongs to another product option')
+}
+
 export function normalizeBarcode(value: unknown): string {
   return String(value ?? '').trim()
 }
@@ -33,6 +43,7 @@ export function addProductBarcode(db: Database.Database, input: { productId: str
     if (!product) throw new Error('Product not found')
     const owner = barcodeOwner(db, code)
     if (owner && owner.id !== input.productId) throw new Error(`Barcode already belongs to ${owner.name}`)
+    assertBarcodeAvailable(db, code, input.productId)
     if (owner) return { product_id: input.productId, barcode: code, kind: 'existing' as const }
     if (!normalizeBarcode(product.barcode)) {
       db.prepare("UPDATE products SET barcode=?,updated_at=datetime('now') WHERE id=?").run(code, input.productId)

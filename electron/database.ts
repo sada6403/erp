@@ -9,6 +9,7 @@ import { initPendingBranchStocksTable } from './services/pendingBranchStocks'
 import { migrateRelease210 } from './services/releaseMigration'
 import { initializeBillingOutbox } from './branchHub/billing'
 import { migrateSupermarketPurchases } from './services/supermarketSchema'
+import { initializeSaleSubmissions } from './services/saleSubmission'
 
 let db: Database.Database
 
@@ -28,7 +29,9 @@ export async function initDatabase(): Promise<void> {
   db = new Database(dbPath)
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
-  db.pragma('synchronous = NORMAL')
+  // A printed/acknowledged local sale needs its WAL commit synchronized.
+  // Keep WAL and the existing timeout; delivery to cloud remains continuous.
+  db.pragma('synchronous = FULL')
 
   // Run schema if DB is fresh
   const tableExists = db.prepare(
@@ -70,6 +73,7 @@ export async function initDatabase(): Promise<void> {
     ON sync_pull_quarantine(table_name, record_id);
   `)
   runMigrations()
+  initializeSaleSubmissions(db)
   initPendingBranchStocksTable(db)
   await migrateRelease210(db,path.join(userDataPath,'backups'),fs.readFileSync(path.join(path.dirname(schemaPath),'migrations/release-2.10.up.sql'),'utf8'))
   const enrollment=path.join(userDataPath,'branch-hub-terminal.json')
@@ -2452,6 +2456,11 @@ function runMigrations(): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_printers_scope_module
       ON printers(branch_id, device_id, assigned_module);
   `)
+  // Thermal printer profile per terminal (additive; old rows use safe defaults).
+  for (const [column, type] of [['paper_width', 'TEXT'], ['chars_per_line', 'INTEGER'], ['feed_lines', 'INTEGER'], ['cut_mode', 'TEXT'], ['render_mode', 'TEXT']]) {
+    const exists = (db.prepare("PRAGMA table_info(printers)").all() as { name: string }[]).some(c => c.name === column)
+    if (!exists) db.exec(`ALTER TABLE printers ADD COLUMN ${column} ${type}`)
+  }
 
   // ── One-time repair: merge duplicate stock rows created by a past sync bug ──
   // NULL warehouse_id defeats UNIQUE(product_id,branch_id,warehouse_id), so a

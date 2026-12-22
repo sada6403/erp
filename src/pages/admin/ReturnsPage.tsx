@@ -47,6 +47,7 @@ export default function ReturnsPage() {
   const [refundMethod, setRefundMethod] = useState('cash')
   const [notes, setNotes]         = useState('')
   const [saving, setSaving]       = useState(false)
+  const returnRequestId = useRef(crypto.randomUUID())
   const searchTimer = useRef<ReturnType<typeof setTimeout>>()
 
   // View detail
@@ -84,6 +85,7 @@ export default function ReturnsPage() {
   }
 
   const selectInvoice = async (inv: Invoice) => {
+    returnRequestId.current = crypto.randomUUID()
     setSelectedInvoice(inv)
     setSearchResults([])
     setInvoiceSearch(inv.invoice_number)
@@ -120,13 +122,14 @@ export default function ReturnsPage() {
       }))
       const res = await window.api.returns.create({
         invoice_id: selectedInvoice.id,
+        request_id: returnRequestId.current,
         customer_id: selectedInvoice.customer_name ? undefined : undefined,
         reason, refund_method: refundMethod, notes: notes || undefined,
         created_by: user?.id || '',
         items
       })
       if (res.success) {
-        toast.success(`Return processed — Refund: ${fmt(refundTotal)}`)
+        toast.success(`Return processed — Refund: ${fmt(Number(res.data?.total_refund || 0))}`)
         setShowNew(false)
         resetForm()
         load()
@@ -137,7 +140,7 @@ export default function ReturnsPage() {
   }
 
   const cancelReturn = async (ret: Return) => {
-    if (!confirm('Cancel this return? Stock will NOT be re-adjusted.')) return
+    if (!confirm('Cancel this return? Returned stock will be deducted again.')) return
     try {
       const res = await window.api.returns.cancel(ret.id)
       if (res.success) { toast.success('Return cancelled'); load() }

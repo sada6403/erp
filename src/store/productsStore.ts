@@ -19,7 +19,7 @@ interface ProductsState {
   loaded: boolean
   loading: boolean
   invalidate: () => void
-  load: (force?: boolean) => Promise<void>
+  load: (force?: boolean, mastersOnly?: boolean) => Promise<void>
 }
 
 export const useProductsStore = create<ProductsState>((set, get) => ({
@@ -30,14 +30,14 @@ export const useProductsStore = create<ProductsState>((set, get) => ({
   loading: false,
 
   invalidate: () => set({ loaded: false }),
-  load: async (force = false) => {
+  load: async (force = false, mastersOnly = false) => {
     if (get().loaded && !force) return
     if (get().loading) return
     set({ loading: true })
     try {
       const mayLoadSuppliers = canManageProcurement(useAuthStore.getState().user)
       const [p, c, s] = await Promise.all([
-        window.api.products.list({}),
+        mastersOnly ? Promise.resolve({ success: true, data: get().products }) : window.api.products.list({}),
         window.api.admin.categories.list(),
         mayLoadSuppliers
           ? window.api.admin.suppliers.list()

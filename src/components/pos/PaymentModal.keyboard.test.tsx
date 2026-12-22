@@ -7,13 +7,14 @@ import {useCartStore} from '@/store/cartStore'
 import type {Product} from '@/types'
 vi.mock('@/store/authStore',()=>({useAuthStore:()=>({user:{id:'cashier',name:'Cashier',branch:{id:'main'}}})}))
 vi.mock('react-hot-toast',()=>({default:{error:vi.fn(),success:vi.fn()}}))
-let create:ReturnType<typeof vi.fn>,close:ReturnType<typeof vi.fn>,success:ReturnType<typeof vi.fn>
+let create:ReturnType<typeof vi.fn>,close:ReturnType<typeof vi.fn>,success:ReturnType<typeof vi.fn>,printInvoice:ReturnType<typeof vi.fn>
 beforeEach(()=>{
  useCartStore.getState().clear()
  useCartStore.getState().addItem({id:'product',sku:'P',name:'Product',unit:'pcs',selling_price:2325,tax_rate:0,stock:10,is_active:true} as Product,1)
- create=vi.fn().mockResolvedValue({success:false,error:'Test response'});close=vi.fn();success=vi.fn()
+ create=vi.fn().mockResolvedValue({success:false,error:'Test response'});close=vi.fn();success=vi.fn();printInvoice=vi.fn().mockResolvedValue({success:true})
  Object.defineProperty(window,'api',{configurable:true,value:{
   settings:{get:vi.fn().mockResolvedValue({success:true,data:{branch_id:'main'}})},
+  printer:{printInvoice},
   agents:{list:vi.fn().mockResolvedValue({success:true,data:[{id:'a',code:'AG1',name:'First agent'},{id:'b',code:'AG2',name:'Second agent'}]})},
   coupons:{suggest:vi.fn().mockResolvedValue({success:true,data:[{code:'CPN-MAIN-1234',name:'Gift',balance:100}]}),validate:vi.fn().mockResolvedValue({success:true,data:{valid:true,coupon:{code:'CPN-MAIN-1234',balance:100}}})},
   invoices:{create},admin:{installments:{plans:vi.fn().mockResolvedValue({success:true,data:[]})}},customers:{list:vi.fn().mockResolvedValue({success:true,data:[]})},
@@ -22,6 +23,15 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();useCartStore.getState().clear()})
 function show(keyboardActive=true){return render(<MemoryRouter><PaymentModal invoiceNumber="INV-TEST" billType="RETAIL" onClose={close} onSuccess={success} keyboardActive={keyboardActive}/></MemoryRouter>)}
 describe('payment keyboard checkout',()=>{
+ it('AUD-008 preserves variant identity in the invoice create contract',async()=>{
+  const product=useCartStore.getState().items[0].product
+  useCartStore.getState().clear()
+  useCartStore.getState().addItem({...product,variant_id:'variant-small',variant_name:'Small pack'},1)
+  show()
+  fireEvent.keyDown(screen.getByRole('textbox',{name:'Amount received'}),{key:'Enter'})
+  await waitFor(()=>expect(create).toHaveBeenCalledTimes(1))
+  expect(create.mock.calls[0][0].items[0]).toMatchObject({product_id:'product',variant_id:'variant-small',variant_title:'Small pack'})
+ })
  it('opens at Agent and contains Tab/Shift+Tab within the dialog',async()=>{
   show();const user=userEvent.setup();const amount=screen.getByRole('textbox',{name:'Amount received'})
   expect(screen.getByRole('combobox',{name:'Agent'})).toHaveFocus();expect(amount).toHaveValue('2325')
@@ -86,6 +96,13 @@ describe('payment keyboard checkout',()=>{
  it('focuses New Invoice after payment and activates it once with Enter',async()=>{
   create.mockResolvedValue({success:true,data:{id:'invoice',invoice_number:'INV-SAVED'}});show();const user=userEvent.setup();await user.keyboard('{Enter}{Enter}{Enter}')
   const next=await screen.findByRole('button',{name:/New Invoice/});expect(next).toHaveFocus();await user.keyboard('{Enter}');expect(success).toHaveBeenCalledTimes(1);expect(create).toHaveBeenCalledTimes(1)
+ })
+ it('prints the saved thermal bill immediately after cash payment confirmation',async()=>{
+  create.mockResolvedValue({success:true,data:{id:'invoice',invoice_number:'INV-SAVED'}});show();const user=userEvent.setup()
+  await user.click(screen.getByRole('button',{name:/Confirm Payment/}))
+  await screen.findByRole('button',{name:/New Invoice/})
+  await waitFor(()=>expect(printInvoice).toHaveBeenCalledTimes(1))
+  expect(printInvoice.mock.calls[0][0]).toMatchObject({invoice_number:'INV-SAVED',invoice_design:'thermal'})
  })
 
 })

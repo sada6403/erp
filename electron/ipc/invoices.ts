@@ -1,3 +1,6 @@
+import { queueSaleChanges } from '../services/saleOutbox'
+import { saleSubmissionIdentity, replaySaleSubmission, recordSaleSubmission } from '../services/saleSubmission'
+import { deductVariantStock } from '../services/variantInventory'
 import { usesSupermarketStock } from '../services/supermarketModule'
 import { getTerminalHub } from '../services/branchHubRuntime'
 import { claimBillingInvoice } from '../branchHub/billing'
@@ -27,6 +30,7 @@ import { label } from '../services/orderBook'
 import { downloadPastSalesTemplate, importSalesFromExcel, exportBillsToExcel } from '../services/salesImportExport'
 import { reduceSaleBatchQuantity, quoteBatchPrice, allocateSaleBatches, reverseInvoiceBatchAllocations, type SaleBatchAllocation } from '../services/batchInventory'
 import {validateMrp} from '../lib/purchaseMath'
+import { appendInvoiceItems } from '../services/appendInvoiceItems'
 
 const store = createCompanyStore()
 
@@ -188,6 +192,14 @@ const lineTaxRate = (item: Record<string, unknown>, real: { tax_rate: number }, 
 interface AppOrderSource { id: string; orderNumber: string; keepStatus: boolean }
 
 export function registerInvoiceHandlers(ipcMain: IpcMain) {
+  safeHandle(ipcMain, 'invoices:appendItems', async (_e, id: string, payload) => {
+    if (isDeviceLocked()) return { success: false, error: 'Device is locked' }
+    const db = getDb()
+    const appended = appendInvoiceItems(db, getAuthUser(), (store.get('app_settings') as Record<string, unknown>) || {}, id, payload)
+    for (const entry of appended.sync) await enqueuSync(entry.table, entry.id, entry.op, entry.row)
+    for (const productId of appended.stockProducts) await syncStockRow(db, productId, appended.result.branch_id)
+    return { success: true, data: appended.result }
+  })
   // Get next bill number preview
   safeHandle(ipcMain, 'invoices:nextNumber', (_e, billType: BillType = 'RETAIL') => {
     const user = getAuthUser()
@@ -221,7 +233,12 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
         ? (payload.branch_id || (user?.branch_id as string) || defaultBranchId())
         : ((user?.branch_id as string) || defaultBranchId())
       const billType: BillType = payload.bill_type || 'RETAIL'
-      const id = crypto.randomUUID()
+      const submission = saleSubmissionIdentity(payload, String(branchId), String(user?.id || ''))
+      if (submission) {
+        const replay = replaySaleSubmission(db, submission)
+        if (replay) return { success: true, data: replay }
+      }
+      const id = submission?.id || crypto.randomUUID()
       const invoiceNumber = getNextBillNumber(branchId, billType)
       const movementRecords: Record<string, unknown>[] = []
       const itemRecords: Record<string, unknown>[] = []
@@ -549,15 +566,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
             }
             // Variant stock deduction
             if (item.variant_id) {
-              const vStock = db.prepare('SELECT id, quantity FROM product_variant_stocks WHERE variant_id = ? AND branch_id = ?')
-                .get(item.variant_id, branchId) as { id: string; quantity: number } | undefined
-              if (vStock) {
-                db.prepare('UPDATE product_variant_stocks SET quantity = quantity - ?, updated_at = datetime(\x27now\x27) WHERE variant_id = ? AND branch_id = ?')
-                  .run(item.quantity, item.variant_id, branchId)
-              } else {
-                db.prepare('INSERT INTO product_variant_stocks (id, variant_id, product_id, branch_id, quantity, damaged_qty, updated_at) VALUES (?, ?, ?, ?, ?, 0, datetime(\x27now\x27))')
-                  .run(crypto.randomUUID(), item.variant_id, item.product_id, branchId, -item.quantity)
-              }
+              deductVariantStock(db, String(item.product_id), String(item.variant_id), branchId, Number(item.quantity), { enforce: false })
             }
 
             movementRecords.push(insertStockMovement(db, {
@@ -677,6 +686,41 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
             .run(id, appOrder.keepStatus ? 1 : 0, (user?.id as string) || null, appOrder.id)
         }
 
+        const changes: {table:string;row:Record<string,unknown>;op:'INSERT'|'UPDATE'}[] = [
+          {table:'invoices',row:db.prepare('SELECT * FROM invoices WHERE id=?').get(id) as Record<string,unknown>,op:'INSERT'},
+          ...itemRecords.map(row=>({table:'invoice_items',row,op:'INSERT' as const})),
+          ...paymentRecords.map(row=>({table:'payments',row,op:'INSERT' as const})),
+          ...movementRecords.map(row=>({table:'stock_movements',row,op:'INSERT' as const})),
+          ...commissionEnqueue,
+        ]
+        for(const allocation of batchAllocationRecords){
+          changes.push({table:'sale_batch_allocations',row:{...allocation},op:'INSERT'})
+          changes.push({table:'product_batches',row:db.prepare('SELECT * FROM product_batches WHERE id=?').get(allocation.batch_id) as Record<string,unknown>,op:'UPDATE'})
+        }
+        for(const item of itemRecords)if(item.variant_id){
+          const row=db.prepare('SELECT * FROM product_variant_stocks WHERE variant_id=? AND branch_id=?').get(item.variant_id,branchId) as Record<string,unknown>|undefined
+          if(row)changes.push({table:'product_variant_stocks',row,op:'UPDATE'})
+        }
+        if(creditLedgerRecord)changes.push({table:'credit_ledger',row:creditLedgerRecord,op:'INSERT'})
+        if(payload.customer_id && (billType==='CREDIT'||finalDueAmount>0)) changes.push({table:'customers',row:db.prepare('SELECT * FROM customers WHERE id=?').get(payload.customer_id) as Record<string,unknown>,op:'UPDATE'})
+        if(couponResult){
+          changes.push({table:'coupons',row:couponResult.couponRow,op:'UPDATE'})
+          changes.push({table:'coupon_redemptions',row:couponResult.redemptionRow,op:'INSERT'})
+        }
+        if(walletDebitResult){
+          // Ledger line first: the cloud computes the balance from the lines.
+          changes.push({table:'smartbuy_wallet_transactions',row:walletDebitResult.transactionRow,op:'INSERT'})
+          changes.push({table:'smartbuy_wallet',row:walletDebitResult.walletRow,op:'UPDATE'})
+          changes.push({table:'payments',row:walletDebitResult.paymentRow,op:'INSERT'})
+        }
+        if(appOrder){
+          // A shipped order's status is not sent: the delivery agent may be moving it on in the cloud right now.
+          const orderRow=db.prepare('SELECT * FROM customer_orders WHERE id=?').get(appOrder.id) as Record<string,unknown>
+          changes.push({table:'customer_orders',op:'UPDATE',row:appOrder.keepStatus?{id:appOrder.id,invoice_id:id,released_by:(user?.id as string)||null}:orderRow})
+        }
+        queueSaleChanges(db,changes,billType==='QUOTATION'?[]:itemRecords.map(row=>String(row.product_id)),branchId)
+        if (submission) recordSaleSubmission(db, submission, { id, invoice_number: invoiceNumber, bill_type: billType })
+
         // Audit log
         logAudit(db, {
           userId: user?.id as string, branchId,
@@ -687,76 +731,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
 
       insertInvoice()
 
-      const commissionPctForSync = agentCommissionAmount > 0 && finalSubtotal > 0
-        ? Number(((agentCommissionAmount / finalSubtotal) * 100).toFixed(2))
-        : 0
-      await enqueuSync('invoices', id, 'INSERT', {
-        id, invoice_number: invoiceNumber, branch_id: branchId,
-        customer_id: payload.customer_id || null,
-        cashier_id: (user?.id as string) || 'u9999999-9999-4999-8999-999999999999',
-        bill_type: billType, status: billType === 'QUOTATION' ? 'draft' : 'completed',
-        subtotal: finalSubtotal, discount_amount: finalDiscountAmount,
-        tax_amount: finalTaxAmount, total_amount: finalTotalAmount,
-        paid_amount: payload.paid_amount || 0, due_amount: finalDueAmount,
-        agent_code: agentCode, agent_name: agentName, agent_id: agentId,
-        agent_commission_pct: commissionPctForSync,
-        agent_commission_amount: agentCommissionAmount,
-        notes: payload.notes || null,
-        source_order_id: appOrder?.id || null, delivery_fee: deliveryFee,
-      })
-      if (appOrder) {
-        // A shipped order's status is not sent: the delivery agent may be moving it on in the cloud right now.
-        await enqueuSync('customer_orders', appOrder.id, 'UPDATE', { id: appOrder.id, invoice_id: id, ...(appOrder.keepStatus ? {} : { status: 'ready_for_delivery' }), released_by: (user?.id as string) || null })
-      }
-      for (const movement of movementRecords) {
-        await enqueuSync('stock_movements', String(movement.id), 'INSERT', movement)
-        await syncStockRow(db, String(movement.product_id), String(movement.from_branch_id || movement.to_branch_id))
-      }
-      // Variant stock was decremented locally; push the changed variant stock rows.
-      {
-        const variantsByProduct = new Map<string, string[]>()
-        for (const itemRow of itemRecords) {
-          const vid = (itemRow as Record<string, unknown>).variant_id
-          if (vid) {
-            const pid = String((itemRow as Record<string, unknown>).product_id)
-            variantsByProduct.set(pid, [...(variantsByProduct.get(pid) || []), String(vid)])
-          }
-        }
-        for (const [pid, vids] of variantsByProduct) await enqueueProductVariantRows(pid, vids)
-      }
-      for (const itemRow of itemRecords) {
-        await enqueuSync('invoice_items', String(itemRow.id), 'INSERT', itemRow)
-      }
-      for (const allocation of batchAllocationRecords) {
-        await enqueuSync('sale_batch_allocations', allocation.id, 'INSERT', { ...allocation })
-        const batch = db.prepare('SELECT * FROM product_batches WHERE id=?').get(allocation.batch_id) as Record<string, unknown>
-        await enqueuSync('product_batches', allocation.batch_id, 'UPDATE', batch)
-      }
-      for (const item of commissionEnqueue) {
-        await enqueuSync(item.table, item.id, item.op, item.row)
-      }
-      for (const paymentRow of paymentRecords) {
-        await enqueuSync('payments', String(paymentRow.id), 'INSERT', paymentRow)
-      }
-      if (creditLedgerRecord) {
-        await enqueuSync('credit_ledger', String((creditLedgerRecord as Record<string, unknown>).id), 'INSERT', creditLedgerRecord)
-      }
-      if (payload.customer_id && (billType === 'CREDIT' || finalDueAmount > 0)) {
-        await syncCustomerRow(db, String(payload.customer_id))
-      }
-      // (cast: TS cannot see the assignment inside the transaction closure)
-      const redeemed = couponResult as CouponRedemptionResult | null
-      if (redeemed) {
-        await enqueuSync('coupons', redeemed.couponId, 'UPDATE', redeemed.couponRow)
-        await enqueuSync('coupon_redemptions', redeemed.redemptionId, 'INSERT', redeemed.redemptionRow)
-      }
-      const walletDebit = walletDebitResult as WalletDebitResult | null
-      if (walletDebit) {
-        // Ledger line first: the cloud computes the balance from the lines.
-        await enqueuSync('smartbuy_wallet_transactions', walletDebit.transactionId, 'INSERT', walletDebit.transactionRow)
-        await enqueuSync('smartbuy_wallet', walletDebit.walletId, 'UPDATE', walletDebit.walletRow)
-        await enqueuSync('payments', walletDebit.paymentId, 'INSERT', walletDebit.paymentRow)
-      }
+      void import('../services/syncService').then(({getSyncService})=>getSyncService().runSoon()).catch(()=>undefined)
 
       // Bill/quotation notifications to customer — fire-and-forget, gated
       // per-event by the Notification Triggers settings (Issue 24a).

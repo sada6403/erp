@@ -1026,11 +1026,13 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
     const rawPaid=Number(payload.paid_amount||0)
     if(!Number.isFinite(rawPaid)||rawPaid<0)throw new Error('Paid amount must be a valid non-negative amount')
     const paid = Math.round(rawPaid * 100) / 100
+    if (paid !== Math.round(Number(po.paid_amount || 0) * 100) / 100) throw new Error('Record supplier payments through Supplier Payments; paid totals cannot be changed in invoice details')
     for(const date of [payload.purchase_date,payload.invoice_date])if(date)batchDates({product_id:'invoice',mfg_date:String(date)})
     const total = Number(po.total_amount || po.total || 0)
     if (paid > total) throw new Error('Paid amount cannot exceed the purchase total')
     try {
       db.transaction(() => {
+        if (invoiceNumber && db.prepare('SELECT id FROM purchase_orders WHERE supplier_id=? AND LOWER(TRIM(supplier_invoice_number))=LOWER(?) AND id<>? LIMIT 1').get(po.supplier_id, invoiceNumber, id)) throw new Error('This supplier invoice number is already registered')
         db.prepare(`UPDATE purchase_orders SET supplier_invoice_number=?, purchase_date=?, invoice_date=?,
           paid_amount=?, updated_at=datetime('now') WHERE id=?`)
           .run(invoiceNumber, payload.purchase_date || null, payload.invoice_date || null, paid, id)
