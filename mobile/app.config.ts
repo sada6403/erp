@@ -50,7 +50,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: ANDROID_PACKAGE,
     // Play used versionCodes 1-5 (old Flutter app). First new build = 6; bump by hand for every Play upload (eas.json appVersionSource is local).
-    versionCode: APP_ENV === 'production' ? 8 : 1,
+    versionCode: APP_ENV === 'production' ? 9 : 1,
     adaptiveIcon: {
       backgroundColor: '#FFFFFF',
       foregroundImage: './assets/android-icon-foreground.png',
