@@ -187,6 +187,46 @@ describe('Convert app order to invoice', () => {
     expect(order.status).toBe('ready_for_delivery')
   })
 
+  // What the cloud is sent about the order when it is invoiced (the outbox row for customer_orders).
+  const queuedOrder = (orderId: string) => {
+    const rows = db.prepare(`SELECT payload FROM sync_queue WHERE table_name='customer_orders' AND record_id=?`).all(orderId) as { payload: string }[]
+    expect(rows).toHaveLength(1)
+    return JSON.parse(rows[0].payload) as Record<string, unknown>
+  }
+
+  it('a shipped order is invoiced without moving its status, and only id, invoice_id and released_by are sent to the cloud', async () => {
+    sharedStoreData.app_settings = {}
+    seedStockedProduct('ao-ks-p1', 50, [{ qty: 10, cost: 30, date: '2026-01-01' }])
+    seedAppOrder('ao-ks-o1', 'ao-ks-p1', 2, 45, { status: 'dispatched' })
+    // The delivery agent has moved the order on in the cloud; this PC still has the older local copy.
+    const res = await call('orders:convertToInvoice', 'ao-ks-o1')
+    expect(res.success).toBe(true)
+
+    const order = db.prepare('SELECT status, invoice_id FROM customer_orders WHERE id=?').get('ao-ks-o1') as any
+    expect(order.invoice_id).toBe(res.data.id)
+    expect(order.status).toBe('dispatched') // not pulled back to ready_for_delivery
+    expect(stockOf('ao-ks-p1')).toBe(8) // but the stock is taken
+
+    const sent = queuedOrder('ao-ks-o1')
+    expect(Object.keys(sent).sort()).toEqual(['id', 'invoice_id', 'released_by'])
+    expect(sent.id).toBe('ao-ks-o1')
+    expect(sent.invoice_id).toBe(res.data.id)
+    expect(sent).not.toHaveProperty('status')
+    expect(sent).not.toHaveProperty('payment_status')
+  })
+
+  it('an order that has not shipped is invoiced to ready_for_delivery and that status is sent to the cloud', async () => {
+    sharedStoreData.app_settings = {}
+    seedStockedProduct('ao-ks-p2', 50, [{ qty: 10, cost: 30, date: '2026-01-01' }])
+    seedAppOrder('ao-ks-o2', 'ao-ks-p2', 1, 45, { status: 'confirmed' })
+    const res = await call('orders:convertToInvoice', 'ao-ks-o2')
+    expect(res.success).toBe(true)
+    expect((db.prepare('SELECT status FROM customer_orders WHERE id=?').get('ao-ks-o2') as any).status).toBe('ready_for_delivery')
+    const sent = queuedOrder('ao-ks-o2')
+    expect(sent.status).toBe('ready_for_delivery')
+    expect(sent.invoice_id).toBe(res.data.id)
+  })
+
   it('creates exactly one invoice on a double click', async () => {
     sharedStoreData.app_settings = {}
     seedStockedProduct('ao-p2', 50, [{ qty: 10, cost: 30, date: '2026-01-01' }])
