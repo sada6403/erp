@@ -28,6 +28,7 @@ let db, agent, customer
 const ids = { invoices: [], contributions: [], joins: [], members: [], schemes: [], customers: [], agents: [], walletTx: [], payments: [] }
 let members // by customer name
 let walletBefore
+let billsBefore // Anula may already have bills from the other suites; the checks below are about what this file adds
 
 before(async () => {
   db = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: +process.env.MYSQL_PORT, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: seed.db_schema })
@@ -36,6 +37,7 @@ before(async () => {
   customer = await login(seed.logins.customer_smartbuy.identifier)
   const list = await call('GET', '/agent/members', { token: agent })
   members = Object.fromEntries(list.json.items.map(m => [m.customer_name, m.member_id]))
+  billsBefore = (await call('GET', `/agent/members/${members['Anula Perera']}/profile`, { token: agent })).json.bills
   const q = async (sql, p) => (await db.query(sql, p))[0]
   const [anula] = await q(`SELECT m.id, m.customer_id, m.scheme_id FROM chit_members m JOIN customers c ON c.id = m.customer_id WHERE c.name = 'Anula Perera'`)
   const [branch] = await q('SELECT id FROM branches LIMIT 1')
@@ -136,7 +138,8 @@ test('MP-02 profile: contributions (paid vs pending, next due, overdue)', async 
 
 test('MP-03 profile: bills count only real sales (not cancelled, not quotations)', async () => {
   const b = (await get(members['Anula Perera'], 'profile')).json.bills
-  assert.deepEqual(b, { count: 1, billed: 3000, paid: 2000, due: 1000 })
+  // The cancelled bill (999) and the quotation (777) added by this file must not count; only the 3000 sale does.
+  assert.deepEqual(b, { count: billsBefore.count + 1, billed: billsBefore.billed + 3000, paid: billsBefore.paid + 2000, due: billsBefore.due + 1000 })
 })
 
 test('MP-04 profile: draws and wins', async () => {
@@ -196,11 +199,17 @@ test('MP-08 wallet: lines and the products bought with it', async () => {
 test('MP-09 bills: totals and rows, wallet part shown, paging', async () => {
   const r = await get(members['Anula Perera'], 'bills')
   assert.equal(r.status, 200)
-  assert.deepEqual(r.json.totals, { count: 1, billed: 3000, paid: 2000, due: 1000 })
-  assert.equal(r.json.items.length, 1)
-  assert.equal(r.json.items[0].paid_by_wallet, 500)
-  assert.equal(r.json.items[0].due, 1000)
+  assert.deepEqual(r.json.totals, { count: billsBefore.count + 1, billed: billsBefore.billed + 3000, paid: billsBefore.paid + 2000, due: billsBefore.due + 1000 })
+  assert.equal(r.json.items.length, billsBefore.count + 1)
+  const mine = r.json.items.filter(i => i.invoice_number.startsWith('MP-'))
+  assert.equal(mine.length, 1, 'the cancelled bill and the quotation are not listed')
+  assert.equal(mine[0].total, 3000)
+  assert.equal(mine[0].paid_by_wallet, 500)
+  assert.equal(mine[0].due, 1000)
   assert.equal(r.json.next_cursor, null)
+  const paged = await call('GET', `/agent/members/${members['Anula Perera']}/bills?limit=1`, { token: agent })
+  assert.equal(paged.json.items.length, 1)
+  assert.equal(paged.json.next_cursor, billsBefore.count + 1 > 1 ? '1' : null)
 })
 
 test('MP-10 draws: the member\'s own win named, other winners masked', async () => {
