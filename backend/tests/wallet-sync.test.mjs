@@ -273,3 +273,16 @@ test('WAL-10 wallet routes need the POS key', async () => {
   }
   assert.equal((await api('POST', `/wallet/reviews/${randomUUID()}`, { action: 'written_off', reason: 'not there' })).status, 404)
 })
+
+test('WAL-11 many uploads for one wallet at once: none is lost to a deadlock and the balance is exact', async () => {
+  const { customerId, walletId } = await funded(1000, 'Stress Test')
+  // 10 new spends of 10 and 10 new credits of 5, all at the same moment, each a ledger line the cloud has never seen.
+  const sends = [
+    ...Array.from({ length: 10 }, () => line(customerId, walletId, 'debit', 10)),
+    ...Array.from({ length: 10 }, () => line(customerId, walletId, 'credit', 5)),
+  ]
+  const results = await Promise.all(sends.map(l => push('smartbuy_wallet_transactions', l)))
+  assert.deepEqual(results.map(r => r.status), sends.map(() => 200), JSON.stringify(results.filter(r => r.status !== 200).map(r => r.json)))
+  assert.equal(await balance(customerId), 1000 - 100 + 50)
+  assert.equal((await lines(customerId)).length, 21)
+})

@@ -4,6 +4,7 @@
 // collects the money from the customer or writes it off. "Holds" reserve money for tills that must be online to spend.
 import { randomUUID } from 'crypto'
 import type { QueryClient } from './db'
+import { inTransactionRetrying } from './deadlockRetry'
 
 export const WALLET_TABLES = new Set(['smartbuy_wallet', 'smartbuy_wallet_transactions'])
 export const HOLD_HOURS = 24
@@ -207,17 +208,8 @@ export async function closeReviewsForCancelledInvoice(client: QueryClient, invoi
     [invoiceId])
 }
 
-async function inTransaction<T>(client: QueryClient, work: () => Promise<T>): Promise<T> {
-  await client.query('START TRANSACTION')
-  try {
-    const result = await work()
-    await client.query('COMMIT')
-    return result
-  } catch (error) {
-    await client.query('ROLLBACK')
-    throw error
-  }
-}
+// A deadlock with another wallet change runs the work again (see deadlockRetry.ts); nothing of the first try is kept.
+const inTransaction = <T>(client: QueryClient, work: () => Promise<T>): Promise<T> => inTransactionRetrying(client, work)
 
 // ── Holds ──────────────────────────────────────────────────────────────────────
 
