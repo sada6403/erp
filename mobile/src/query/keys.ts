@@ -51,6 +51,12 @@ export const qk = {
     dashboard: ['agent', 'dashboard'] as const,
     deliveries: ['agent', 'deliveries'] as const,
     members: ['agent', 'members'] as const,
+    // one member's read-only profile (cached for offline reading, wiped on logout)
+    memberProfile: (id: string) => ['agent', 'member', id, 'profile'] as const,
+    memberCycles: (id: string) => ['agent', 'member', id, 'cycles'] as const,
+    memberWallet: (id: string) => ['agent', 'member', id, 'wallet'] as const,
+    memberBills: (id: string) => ['agent', 'member', id, 'bills'] as const,
+    memberDraws: (id: string) => ['agent', 'member', id, 'draws'] as const,
     commission: (month: string) => ['agent', 'commission', month] as const,
     bill: (id: string) => ['agent', 'bill', id] as const,
     // sales force (kept under the agent root: cached for offline reading, wiped on logout)

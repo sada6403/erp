@@ -140,6 +140,7 @@ export default function MembersScreen() {
                 </View>
                 <Text size={11} color="textMuted" style={{ marginVertical: 2 }}>{`${m.scheme_name} • ${t('schemes.paid')} ${formatRs(m.contributions_paid)}`}</Text>
                 {phone ? <Text size={11} weight={600} color="primary">{`📞 ${phone}`}</Text> : null}
+                <Button label={t('memberProfile.viewProfile')} icon={'👤'} variant="secondarySm" fullWidth onPress={() => router.push(`/members/${m.member_id}`)} style={{ marginTop: 6 }} />
                 {m.won_cycle_no ? <Text size={11} weight={700} color="goldText">{`🎉 ${t('schemes.won', { cycle: m.won_cycle_no })}`}</Text> : null}
                 {c ? (
                   <View style={{ marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: theme.colors.surfaceBorder }}>

@@ -306,3 +306,11 @@ pndroid` project had Expo's grey placeholder as `splashscreen_logo.png` (Androi
 - `/api/sync/deletions` instead holds a deletion back until it is 5 seconds old: its cursor is the newest deletion received, so looking back would repeat that one on every pull. Deletions arrive at most one cycle later.
 - Not covered: a database transaction that stays open more than about 4 seconds after writing a row (bulk scripts). The app's catalog delta (`updated_since`) has a similar gap and is unchanged.
 - `SYNC_PULL_OVERLAP_MINUTES` (timezone rollout) works as before, on top.
+
+## 2026-12-23 - v1.1 M5: agent member profile (read-only)
+- Agent -> Members -> **View profile** opens one member: personal details, contributions (weekly/monthly cycles paid vs waiting vs overdue, next due, arrears, late fee), bills (billed / paid / due), draws and wins (won? prize value, credited to wallet?), wallet (balance, credited, used, products bought, history).
+- Five read-only routes under `/agent/members/:id/{profile,cycles,wallet,bills,draws}`. Every one starts from a `chit_members` row with `agent_id` = the token's agent, so another agent's member is a 404; Smart Buy must be on (403 `MODULE_DISABLED`). Customers get 403. Nothing is written.
+- **NIC:** the cloud `customers` table has no NIC column and still does not (a test checks this). The profile shows the NIC **masked to the last 4 characters**, read from the member's join request, and only while that request is inside its 30-day retention. After the wipe the screen says it is not kept. The full NIC is never sent to the app. Decision for Moni if agents should still see a masked NIC after 30 days: it would need a separate small table kept on purpose; not built.
+- "Used" wallet money = purchases (`pos_purchase`, `app_order`, `manual_usage`) less refunds (`invoice_reversal`, `wallet_write_off`, `app_order_refund`); a clawback (`redemption_reversed`) is not a purchase. Bills exclude cancelled, draft and quotation rows.
+- Prize value and product come from `chit_members.redeemed_value` / `redeemed_product_name`, filled when the branch hands over the prize in the POS; they are empty until then. Draws list other winners masked (first initial + member number), as the customer app does.
+- Strings are in en/ta/si; the Tamil and Sinhala wording needs the same native review as the other strings.

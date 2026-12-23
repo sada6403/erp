@@ -173,6 +173,7 @@ Errors `{ error: { code, message } }`. Cursor pagination. Every request/response
 | Wallet | GET `/wallet`, `/wallet/transactions` | smartbuy | |
 | Branches | GET `/branches/nearby?lat=&lng=`, `/branches/:id/agents` | customer | |
 | Agent | GET `/agent/dashboard`, `/agent/schemes`, `/agent/members`, `/agent/members/:id` | agent | `agent_id` scoped |
+| Agent member profile (read-only, v1.1 M5) | GET `/agent/members/:id/profile`, `/cycles`, `/wallet`, `/bills`, `/draws` | agent | `agent_id` scoped (another agent's member = 404); Smart Buy module must be on |
 | Agent | GET `/agent/commission?month=`, `/agent/commission/statement.pdf` | agent | |
 | Agent | GET `/agent/deliveries`; POST `/agent/deliveries/:id/status`, `/agent/deliveries/:id/complete` | agent | complete = OTP + optional photo; both POSTs answer 409 `ORDER_NOT_INVOICED` for an app order without a standing invoice |
 | Agent | GET `/agent/deliveries/:id/bill` | agent | server bill no. + printable lines |

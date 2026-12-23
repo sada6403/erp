@@ -35,6 +35,28 @@ export function codToCollect(items: AgentDeliveryDto[]): number {
   return items.filter((d) => !isDelivered(d) && d.collect_cash).reduce((s, d) => s + d.amount_due, 0);
 }
 
+/** One member's read-only profile pieces. Each is its own query so a slow or failed section does not block the page. */
+export function useMemberProfile(id: string | undefined) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+  return useQuery({ queryKey: qk.agent.memberProfile(id ?? ''), queryFn: () => agentApi.memberProfile(id as string), enabled });
+}
+export function useMemberCycles(id: string | undefined) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+  return useQuery({ queryKey: qk.agent.memberCycles(id ?? ''), queryFn: () => agentApi.memberCycles(id as string), enabled });
+}
+export function useMemberWallet(id: string | undefined) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+  return useQuery({ queryKey: qk.agent.memberWallet(id ?? ''), queryFn: () => agentApi.memberWallet(id as string), enabled });
+}
+export function useMemberBills(id: string | undefined) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+  return useQuery({ queryKey: qk.agent.memberBills(id ?? ''), queryFn: () => agentApi.memberBills(id as string), enabled });
+}
+export function useMemberDraws(id: string | undefined) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+  return useQuery({ queryKey: qk.agent.memberDraws(id ?? ''), queryFn: () => agentApi.memberDraws(id as string), enabled });
+}
+
 export function useAgentMembers() {
   const enabled = useSessionStore(selectHasRole('agent'));
   return useQuery({ queryKey: qk.agent.members, queryFn: async () => (await agentApi.members()) as Omit<Awaited<ReturnType<typeof agentApi.members>>, 'items'> & { items: MemberView[] }, enabled });
