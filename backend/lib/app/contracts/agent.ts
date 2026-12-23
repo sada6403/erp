@@ -139,3 +139,115 @@ export interface AgentBillDto {
   otp: string | null
   paid_in_full: boolean
 }
+
+// ── Member profile (M5): read-only, one member of the calling agent ──────────────────────────────────────────────────────
+export interface MemberCycleDto {
+  cycle_no: number
+  due_date: string
+  /** The instalment for the cycle */
+  amount: number
+  /** Approved cash + credit */
+  paid: number
+  /** Collected by an agent, waiting for the branch to verify */
+  pending: number
+  /** Still owed after paid and pending */
+  balance: number
+  status: 'paid' | 'pending_verification' | 'partial' | 'overdue' | 'due' | 'upcoming'
+}
+export interface MemberProfileDto {
+  member_id: string
+  personal: {
+    name: string
+    phone: string | null
+    address: string | null
+    /** Only while the join request that carried it is inside its retention window (30 days after the decision). The full NIC is never returned. */
+    nic_masked: string | null
+    branch_name: string | null
+    scheme_id: string
+    scheme_name: string
+    scheme_number: string | null
+    member_status: string
+    member_no: number
+    member_since: string
+  }
+  contributions: {
+    frequency: 'weekly' | 'monthly'
+    installment_amount: number
+    paid_total: number
+    /** Cycles settled in full / cycles the scheme runs */
+    cycles_paid: number
+    cycles_total: number
+    /** The cycle being collected now (absent when the member owes nothing: redeemed, withdrawn, scheme closed) */
+    current?: { cycle_no: number; due_date: string; settled: number; pending: number; balance_due: number; late_fee: number; is_late: boolean }
+    next_due: { cycle_no: number; due_date: string; amount: number } | null
+    overdue: { is_overdue: boolean; arrears: number; late_fee: number }
+    last_payment: { at: string; amount: number } | null
+  }
+  bills: { count: number; billed: number; paid: number; due: number }
+  draws: {
+    draws_held: number
+    won: boolean
+    won_cycle_no: number | null
+    /** 'draw' | 'final_batch' | 'early' once the member has received their product */
+    win_type: string | null
+    prize_value: number | null
+    prize_product: string | null
+    /** Value credited to the Smart Buy wallet because of the win */
+    credited_to_wallet: number
+    claim_status: string | null
+  }
+  wallet: { balance: number; credited_total: number; used_total: number; products_bought: number }
+}
+export interface MemberCyclesResponse { member_id: string; items: MemberCycleDto[] }
+
+export interface MemberWalletTxnDto { id: string; type: string; amount: number; balance_after: number; source: string | null; created_at: string }
+export interface MemberWalletPurchaseDto {
+  invoice_id: string
+  invoice_number: string
+  date: string
+  /** The part of the bill paid from the wallet */
+  wallet_amount: number
+  items: Array<{ name: string; quantity: number }>
+}
+export interface MemberWalletResponse {
+  member_id: string
+  balance: number
+  credited_total: number
+  used_total: number
+  transactions: MemberWalletTxnDto[]
+  purchases: MemberWalletPurchaseDto[]
+}
+
+export interface MemberBillDto {
+  id: string
+  invoice_number: string
+  date: string
+  status: string
+  total: number
+  paid: number
+  due: number
+  paid_by_wallet: number
+}
+export interface MemberBillsResponse {
+  member_id: string
+  totals: { count: number; billed: number; paid: number; due: number }
+  items: MemberBillDto[]
+  next_cursor: string | null
+}
+
+export interface MemberDrawDto {
+  cycle_no: number
+  draw_date: string
+  method: string
+  /** This member won this draw */
+  is_member: boolean
+  /** Other winners are masked (first initial, member number) */
+  winner_label: string | null
+}
+export interface MemberDrawsResponse {
+  member_id: string
+  scheme_id: string
+  scheme_name: string
+  items: MemberDrawDto[]
+  win: MemberProfileDto['draws']
+}

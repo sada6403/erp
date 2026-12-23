@@ -17,7 +17,7 @@ const RECEIPT = /^[A-Za-z0-9][A-Za-z0-9-]{2,63}$/
 const fmt = (d: Date) => d.toISOString().slice(0, 19).replace('T', ' ')
 const MAX_AGE_MS = 30 * 24 * 3600 * 1000
 
-const termsOf = (s: Row): SchemeTerms => ({
+export const termsOf = (s: Row): SchemeTerms => ({
   contribution_amount: Number(s.contribution_amount) || 0,
   start_date: String(s.start_date instanceof Date ? s.start_date.toISOString() : s.start_date).slice(0, 10),
   late_payment_days: Number(s.late_payment_days) || 0,
@@ -25,11 +25,11 @@ const termsOf = (s: Row): SchemeTerms => ({
   frequency: String(s.frequency || 'monthly'),
 })
 
-type CycleAgg = { approvedPaid: number; creditUsed: number; feeCharged: number; pendingPrincipal: number }
-const empty = (): CycleAgg => ({ approvedPaid: 0, creditUsed: 0, feeCharged: 0, pendingPrincipal: 0 })
+export type CycleAgg = { approvedPaid: number; creditUsed: number; feeCharged: number; pendingPrincipal: number }
+export const empty = (): CycleAgg => ({ approvedPaid: 0, creditUsed: 0, feeCharged: 0, pendingPrincipal: 0 })
 
 /** Cycle figures per member, exactly as the POS reads them (approved rows count; pending rows only for the fee dedupe and for display). */
-async function loadCycles(company: AppCompany, memberIds: string[]) {
+export async function loadCycles(company: AppCompany, memberIds: string[]) {
   const byMember = new Map<string, Map<number, CycleAgg>>()
   const last = new Map<string, { at: string | null; amount: number }>()
   if (!memberIds.length) return { byMember, last }
@@ -56,7 +56,7 @@ async function loadCycles(company: AppCompany, memberIds: string[]) {
 }
 
 /** Current cycle = next number after the highest drawn one (same rule as the POS). */
-async function currentCycles(company: AppCompany, schemeIds: string[]): Promise<Map<string, number>> {
+export async function currentCycles(company: AppCompany, schemeIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>()
   if (!schemeIds.length) return out
   const { rows } = await company.tp.query<Row>(`SELECT scheme_id, MAX(cycle_no) AS m FROM chit_draws WHERE scheme_id IN (?) GROUP BY scheme_id`, [schemeIds])

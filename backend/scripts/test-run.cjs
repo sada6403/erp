@@ -28,6 +28,9 @@ try {
   // Puts a stub row in every synced table, so it runs apart.
   const w = run(['--env-file=.env', '--test', 'tests/sync-window.test.mjs'])
   code = code || (w.status ?? 1)
+  // Adds bills, a wallet debit and a pending collection to the seeded agent's members (removed afterwards), so it runs apart.
+  const mp = run(['--env-file=.env', '--test', 'tests/member-profile.test.mjs'])
+  code = code || (mp.status ?? 1)
   // Wipes the test tenant's business data, so it runs alone and last.
   const c = run(['--env-file=.env', '--test', 'tests/clear-data.test.mjs'])
   code = code || (c.status ?? 1)
