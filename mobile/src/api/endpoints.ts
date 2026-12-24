@@ -188,6 +188,9 @@ export const notificationApi = {
   settings: () => get<NotificationSettingsDto>('/me/notification-settings'),
   saveSettings: async (body: NotificationSettingsDto) =>
     (await c().put<NotificationSettingsDto>('/me/notification-settings', body)).data,
+  /** SMS opt-out: no SMS reminders, winner news or announcements. Delivery codes, bills, order updates and receipts still come. */
+  smsOptOut: () => get<{ opted_out: boolean }>('/me/sms-optout'),
+  saveSmsOptOut: async (opted_out: boolean) => (await c().put<{ opted_out: boolean }>('/me/sms-optout', { opted_out })).data,
 };
 
 /** Smart Buy v1.0: read-only for members; agents (and later customers) submit join requests the branch approves. */

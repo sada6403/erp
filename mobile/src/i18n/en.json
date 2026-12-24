@@ -530,6 +530,8 @@
     "notifications": "Notifications",
     "notificationSettings": "Notification settings",
     "notificationSettingsSub": "Choose what you want to be notified about",
+    "smsReminders": "SMS reminders and news",
+    "smsRemindersSub": "Payment reminders, draw winners and shop announcements. Delivery codes, bills and order updates are always sent.",
     "pushOn": "Push notifications are on",
     "pushOff": "Push notifications are off",
     "enablePush": "Turn on notifications",

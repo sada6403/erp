@@ -188,6 +188,7 @@ Errors `{ error: { code, message } }`. Cursor pagination. Every request/response
 | Media | GET `/media/draw-videos/:id?token=` | signed token | Range streaming, no-store |
 | Admin (POS only) | POST `/admin/app-access/invite`, `/admin/draw-videos` | company sync key + POS user | called from the Electron main process |
 | Admin (POS only) | `/admin/sms/settings` (GET/PUT), `/test`, `/balance`, `/templates` (GET) + `/templates/{key}` (PUT), `/estimate`, `/log`, `/suppressions` (+ DELETE `/{id}`), `/broadcast`, `/delivery-code` (+ `/verify`) | company sync key | SMS gateway (see DECISIONS 2026-12-24 N); the token is never returned |
+| Cron | GET/POST `/cron/sms-reminders` | `x-cron-secret` | SMS reminders run (not scheduled until a deploy step; DECISIONS 2026-12-24 P5) |
 | Customer | GET/PUT `/me/sms-optout` | user | no reminders / winner news / announcements; bills, codes and order updates still come |
 
 ## 6. Key flows

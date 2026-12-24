@@ -235,6 +235,9 @@ on('POST', '/me/notifications/read', ({ body }) => {
 });
 on('GET', '/me/notification-settings', () => db.settings);
 on('PUT', '/me/notification-settings', ({ body }) => Object.assign(db.settings, body));
+let smsOptedOut = false;
+on('GET', '/me/sms-optout', () => ({ opted_out: smsOptedOut }));
+on('PUT', '/me/sms-optout', ({ body }) => { smsOptedOut = body.opted_out === true; return { opted_out: smsOptedOut }; });
 
 on('GET', '/smartbuy/schemes/open', () => ({
   items: [DEMO_SCHEME_2, { id: DEMO_SCHEME.scheme_id, name: DEMO_SCHEME.name, frequency: DEMO_SCHEME.frequency, contribution_amount: DEMO_SCHEME.contribution_amount }].map((x) => ({

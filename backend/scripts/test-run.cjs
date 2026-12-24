@@ -41,6 +41,11 @@ try {
   code = code || (se.status ?? 1)
   const sa = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/sms-admin.test.mjs'])
   code = code || (sa.status ?? 1)
+  // Reminders (P5): the cadence rules (pure), then the reminder engine and the Smart Buy / refund triggers against the tenant (fixtures removed afterwards).
+  const sr = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/sms-reminder-rules.test.mjs'])
+  code = code || (sr.status ?? 1)
+  const sm = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/sms-reminders.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (sm.status ?? 1)
   // Wipes the test tenant's business data, so it runs alone and last.
   const c = run(['--env-file=.env', '--test', 'tests/clear-data.test.mjs'])
   code = code || (c.status ?? 1)

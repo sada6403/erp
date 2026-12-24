@@ -1,0 +1,207 @@
+// P5: automatic reminders (Smart Buy contribution due/overdue, credit-bill due/overdue, agent weekly/monthly summaries) and the remaining
+// Smart Buy SMS triggers (winner, cycle update, prize ready, refund). Seeded LOCAL test tenant only; nothing is sent (queue rows are checked).
+import test, { after, before, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise'
+import { addSuppression, saveSettings, saveTemplate, type Q } from '../lib/sms/smsService'
+import { smsAfterSync } from '../lib/sms/hooks'
+import { runReminders } from '../lib/sms/reminders'
+
+process.env.SMS_DISABLE_DRAIN = '1'
+const seed = JSON.parse(readFileSync(process.env.SEED_FILE as string, 'utf8'))
+const schema: string = seed.db_schema
+const TOKEN = 'tk_live_0123456789SECRETabcd'
+const ALL_EVENTS = ['sb_contribution_due', 'sb_contribution_overdue', 'payment_due', 'payment_overdue', 'agent_collections_weekly', 'agent_collections_monthly', 'sb_winner', 'sb_cycle_update', 'sb_prize_ready', 'refund_processed']
+
+let conn: Connection
+let q: Q
+const rows = async (sql: string, v: unknown[] = []) => (await conn.query<RowDataPacket[]>(sql, v))[0]
+const events = async () => (await rows(`SELECT event_key FROM sms_log ORDER BY event_key`)).map(r => String(r.event_key))
+const colombo = (iso: string) => new Date(new Date(iso + '+05:30').getTime()) // e.g. '2026-10-02T10:00:00'
+
+const ids = { customers: [] as string[], schemes: [] as string[], members: [] as string[], agents: [] as string[], invoices: [] as string[], draws: [] as string[], withdrawals: [] as string[] }
+let branch = '', user = ''
+
+async function scheme(over: { freq?: string; start?: string; cycles?: number } = {}) {
+  const id = randomUUID(); ids.schemes.push(id)
+  await conn.query(`INSERT INTO chit_schemes (id, scheme_number, name, branch_id, member_count, cycle_count, frequency, contribution_amount, chit_value, start_date, late_payment_days, status) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'active')`,
+    [id, `RM-${id.slice(0, 6)}`, 'Rem Scheme', branch, 5, over.cycles ?? 5, over.freq ?? 'monthly', 1000, 5000, over.start ?? '2026-10-01', 5])
+  return id
+}
+let phoneSeq = 100
+async function member(schemeId: string, o: { agent?: string | null; order?: number; name?: string } = {}) {
+  const customer = randomUUID(), mid = randomUUID(), phone = `07712${String(++phoneSeq).padStart(5, '0')}`
+  ids.customers.push(customer); ids.members.push(mid)
+  await conn.query(`INSERT INTO customers (id, name, phone, is_active) VALUES (?,?,?,1)`, [customer, o.name ?? 'Rem Member', phone])
+  await conn.query(`INSERT INTO chit_members (id, scheme_id, customer_id, agent_id, join_order, contributions_paid, status) VALUES (?,?,?,?,?,0,'active')`, [mid, schemeId, customer, o.agent ?? null, o.order ?? ++phoneSeq])
+  return { customer, mid, phone }
+}
+async function pay(schemeId: string, mid: string, cycle: number, amount: number, status = 'approved') {
+  await conn.query(`INSERT INTO chit_contributions (id, scheme_id, member_id, cycle_no, contribution_type, amount, status, paid_at) VALUES (?,?,?,?,'cycle',?,?, NOW())`, [randomUUID(), schemeId, mid, cycle, amount, status])
+}
+async function agent(phone: string | null) {
+  const id = randomUUID(); ids.agents.push(id)
+  await conn.query(`INSERT INTO agents (id, code, name, phone, status) VALUES (?,?,?,?, 'active')`, [id, `RA${id.slice(0, 4)}`, 'Rem Agent', phone])
+  return id
+}
+
+before(async () => {
+  assert.match(schema, /test/i, 'only a test tenant')
+  conn = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: schema, timezone: '+00:00' })
+  await conn.query(`SET time_zone = '+00:00'`)
+  q = { query: async (sql, v) => ({ rows: (await conn.query(sql, v))[0] as unknown[] }) }
+  branch = (await rows(`SELECT id FROM branches LIMIT 1`))[0].id; user = (await rows(`SELECT id FROM users LIMIT 1`))[0].id
+})
+async function cleanFixtures() {
+  const one = (a: string[]) => (a.length ? a : ['-'])
+  await conn.query(`DELETE FROM withdrawal_requests WHERE id IN (?)`, [one(ids.withdrawals)])
+  await conn.query(`DELETE FROM chit_draws WHERE id IN (?)`, [one(ids.draws)])
+  await conn.query(`DELETE FROM chit_contributions WHERE member_id IN (?)`, [one(ids.members)])
+  await conn.query(`DELETE FROM chit_members WHERE id IN (?)`, [one(ids.members)])
+  await conn.query(`DELETE FROM chit_schemes WHERE id IN (?)`, [one(ids.schemes)])
+  await conn.query(`DELETE FROM invoices WHERE id IN (?)`, [one(ids.invoices)])
+  await conn.query(`DELETE FROM customers WHERE id IN (?)`, [one(ids.customers)])
+  await conn.query(`DELETE FROM agents WHERE id IN (?)`, [one(ids.agents)])
+  for (const k of Object.keys(ids) as Array<keyof typeof ids>) ids[k] = []
+}
+beforeEach(async () => {
+  await cleanFixtures()
+  for (const t of ['sms_log', 'sms_suppressions', 'sms_templates', 'sms_settings']) await conn.query(`DELETE FROM ${t}`)
+  await saveSettings(q, { provider: 'dryrun', enabled: true, sender_id: 'TKShop', token: TOKEN }, 'test')
+  for (const e of ALL_EVENTS) await saveTemplate(q, e, { enabled: true }, 'test')
+})
+after(async () => {
+  setTimeout(() => process.exit(process.exitCode ?? 0), 1500).unref()
+  await cleanFixtures()
+  for (const t of ['sms_log', 'sms_suppressions', 'sms_templates', 'sms_settings']) await conn.query(`DELETE FROM ${t}`)
+  await conn.end()
+})
+
+// Cycle 1 of a monthly scheme starting 2026-10-01 with late_payment_days 5 is due on 2026-10-05.
+test('SR-01 a member who has not paid gets one reminder 3 days before the due day, and re-running (same hour, later, twice) never sends again', async () => {
+  const s = await scheme(); const m = await member(s)
+  const before3 = colombo('2026-10-02T10:00:00')
+  const r1 = await runReminders(q, before3)
+  assert.equal(r1.contribution.queued, 1)
+  assert.deepEqual(await events(), ['sb_contribution_due'])
+  await runReminders(q, before3); await runReminders(q, colombo('2026-10-02T15:00:00'))
+  assert.equal((await events()).length, 1, 'idempotent')
+  const log = (await rows(`SELECT to_masked, dedupe_key FROM sms_log`))[0]
+  assert.ok(!log.to_masked.includes(m.phone) && log.dedupe_key.includes(m.mid))
+  // the due-day step is a new reminder, a day with no step is not
+  await runReminders(q, colombo('2026-10-03T10:00:00')); assert.equal((await events()).length, 1) // grace day of the same step: already sent
+  await runReminders(q, colombo('2026-10-04T10:00:00')); assert.equal((await events()).length, 1)
+  await runReminders(q, colombo('2026-10-05T10:00:00')); assert.equal((await events()).length, 2)
+})
+
+test('SR-02 overdue steps (1, 7, 14 days) use the overdue message and name the amount still owed; paying stops them', async () => {
+  const s = await scheme(); const m = await member(s)
+  await pay(s, m.mid, 1, 400) // partial: 600 left
+  await runReminders(q, colombo('2026-10-06T10:00:00'))
+  const [r] = await rows(`SELECT event_key, units FROM sms_log`)
+  assert.equal(r.event_key, 'sb_contribution_overdue')
+  await runReminders(q, colombo('2026-10-12T10:00:00')); await runReminders(q, colombo('2026-10-19T10:00:00'))
+  assert.equal((await rows(`SELECT 1 FROM sms_log WHERE event_key = 'sb_contribution_overdue'`)).length, 3)
+  await runReminders(q, colombo('2026-10-30T10:00:00')); assert.equal((await rows(`SELECT 1 FROM sms_log`)).length, 3, 'stops after the third overdue reminder')
+  await pay(s, m.mid, 1, 600)
+  await conn.query(`DELETE FROM sms_log`)
+  await runReminders(q, colombo('2026-10-06T11:00:00')); assert.equal((await events()).length, 0, 'paid in full: nothing')
+})
+
+test('SR-03 a payment waiting for the office to verify is not chased; hours: nothing at night; gateway or event off: nothing', async () => {
+  const s = await scheme(); const m = await member(s)
+  await pay(s, m.mid, 1, 1000, 'pending_verification')
+  assert.equal((await runReminders(q, colombo('2026-10-06T10:00:00'))).contribution.queued, 0)
+  await conn.query(`DELETE FROM chit_contributions WHERE member_id = ?`, [m.mid])
+  const night = await runReminders(q, colombo('2026-10-06T03:00:00')); assert.equal(night.ran, false)
+  assert.equal((await events()).length, 0)
+  for (const e of ['sb_contribution_overdue', 'sb_contribution_due', 'payment_due', 'payment_overdue']) await saveTemplate(q, e, { enabled: false }, 'a')
+  assert.equal((await runReminders(q, colombo('2026-10-07T10:00:00'))).ran, false) // a Wednesday: no agent summary day either
+  await saveTemplate(q, 'sb_contribution_overdue', { enabled: true }, 'a')
+  await saveSettings(q, { enabled: false }, 'a')
+  const off = await runReminders(q, colombo('2026-10-06T10:00:00')); assert.equal(off.ran, false); assert.match(String(off.reason), /switched off/)
+  assert.equal((await events()).length, 0)
+})
+
+test('SR-04 an opted-out member and a blacklisted member get no reminder; others still do', async () => {
+  const s = await scheme(); const a = await member(s), b = await member(s), c = await member(s)
+  await addSuppression(q, a.phone, 'optout', 'x', 'a'); await addSuppression(q, b.phone, 'blacklist', 'x', 'a')
+  await runReminders(q, colombo('2026-10-02T10:00:00'))
+  const sent = await rows(`SELECT dedupe_key, status FROM sms_log WHERE status = 'queued'`)
+  assert.equal(sent.length, 1); assert.ok(sent[0].dedupe_key.includes(c.mid))
+  assert.ok(!(await rows(`SELECT dedupe_key FROM sms_log WHERE status = 'queued'`)).some(r => r.dedupe_key.includes(a.mid) || r.dedupe_key.includes(b.mid)))
+})
+
+test('SR-05 a credit bill is reminded 2 days before, on the day, then 3 / 10 / 30 days overdue; a cleared bill is not', async () => {
+  const customer = randomUUID(); ids.customers.push(customer)
+  await conn.query(`INSERT INTO customers (id, name, phone, is_active) VALUES (?, 'Credit Cust', '0771299001', 1)`, [customer])
+  const inv = async (due: string, dueAmount: number) => {
+    const id = randomUUID(); ids.invoices.push(id)
+    await conn.query(`INSERT INTO invoices (id, invoice_number, branch_id, customer_id, cashier_id, status, subtotal, total_amount, paid_amount, due_amount, due_date) VALUES (?,?,?,?,?, 'credit', 900, 900, ?, ?, ?)`, [id, `CR-${id.slice(0, 5)}`, branch, customer, user, 900 - dueAmount, dueAmount, due])
+    return id
+  }
+  const open = await inv('2026-11-10 00:00:00', 900); await inv('2026-11-10 00:00:00', 0)
+  const at = (d: string) => runReminders(q, colombo(`${d}T10:00:00`))
+  await at('2026-11-08'); await at('2026-11-10'); await at('2026-11-13'); await at('2026-11-20'); await at('2026-12-10')
+  const got = await rows(`SELECT event_key, dedupe_key FROM sms_log ORDER BY created_at, dedupe_key`)
+  assert.equal(got.length, 5)
+  assert.equal(got.filter(r => r.event_key === 'payment_due').length, 2)
+  assert.equal(got.filter(r => r.event_key === 'payment_overdue').length, 3)
+  assert.ok(got.every(r => r.dedupe_key.includes(open)), 'the cleared bill sends nothing')
+  await at('2026-12-10'); assert.equal((await rows(`SELECT 1 FROM sms_log`)).length, 5)
+})
+
+test('SR-06 agents: a weekly summary on Monday (weekly schemes) and a monthly summary on the 1st (monthly schemes), once each; no members, no SMS', async () => {
+  const ag = await agent('0771299777'), idle = await agent('0771299778')
+  const wk = await scheme({ freq: 'weekly', start: '2026-12-14' }), mo = await scheme({ start: '2026-12-01' })
+  await member(wk, { agent: ag }); await member(wk, { agent: ag }); await member(mo, { agent: ag })
+  const mine = async () => rows(`SELECT event_key, dedupe_key, units FROM sms_log WHERE dedupe_key LIKE ?`, [`%:${ag}:%`]) // the seeded tenant has its own agent too
+  const run1 = await runReminders(q, colombo('2026-12-21T08:00:00'))
+  assert.deepEqual((await mine()).map(x => x.event_key), ['agent_collections_weekly'], JSON.stringify(run1))
+  await runReminders(q, colombo('2026-12-22T08:00:00')); assert.equal((await mine()).length, 1, 'Tuesday catch-up is the same week: no second SMS')
+  await runReminders(q, colombo('2027-01-01T08:00:00'))
+  assert.deepEqual((await mine()).map(x => x.event_key).sort(), ['agent_collections_monthly', 'agent_collections_weekly'])
+  await runReminders(q, colombo('2027-01-02T08:00:00')); assert.equal((await mine()).length, 2, 'the 2nd of the month is the same month: no second SMS')
+  assert.equal((await rows(`SELECT 1 FROM sms_log WHERE dedupe_key LIKE ?`, [`%:${idle}:%`])).length, 0, 'an agent with nobody to collect from is not texted')
+  assert.ok((await mine()).every(x => x.units >= 1))
+  await runReminders(q, colombo('2026-12-23T08:00:00')); // Wednesday: not a summary day
+})
+
+test('SR-07 a single-winner draw: winner told, the others hear the next cycle started; old draws and final settlements are handled', async () => {
+  const s = await scheme({ cycles: 4 }); const w = await member(s, { name: 'Nimal Perera' }), o1 = await member(s), o2 = await member(s)
+  const draw = async (cycle: number, settled: number, agoMin: number) => {
+    const id = randomUUID(); ids.draws.push(id)
+    await conn.query(`INSERT INTO chit_draws (id, scheme_id, cycle_no, winner_member_id, settled_count, created_at) VALUES (?,?,?,?,?, DATE_SUB(NOW(), INTERVAL ? MINUTE))`, [id, s, cycle, w.mid, settled, agoMin])
+    return id
+  }
+  await conn.query(`UPDATE chit_members SET status = 'redeemed' WHERE id = ?`, [w.mid]) // the winner is out of the pool
+  const d1 = await draw(1, 1, 1)
+  await smsAfterSync(q, 'chit_draws', d1); await smsAfterSync(q, 'chit_draws', d1)
+  assert.deepEqual(await events(), ['sb_cycle_update', 'sb_cycle_update', 'sb_winner'])
+  assert.equal((await rows(`SELECT 1 FROM sms_log`)).length, 3, 'a re-sync of the same draw sends nothing more')
+  await conn.query(`DELETE FROM sms_log`)
+  await smsAfterSync(q, 'chit_draws', await draw(2, 1, 24 * 60)); assert.equal((await events()).length, 0, 'an old draw (re-sync / restored data) sends nothing')
+  await smsAfterSync(q, 'chit_draws', await draw(3, 3, 1)); assert.equal((await events()).length, 0, 'a final settlement has no single winner and no next cycle')
+  void o1; void o2
+})
+
+test('SR-08 the last cycle has no "next cycle" message; prize-ready goes when the claim opens (once); refund goes when a withdrawal is approved', async () => {
+  const s = await scheme({ cycles: 1 }); const w = await member(s), o = await member(s)
+  const id = randomUUID(); ids.draws.push(id)
+  await conn.query(`INSERT INTO chit_draws (id, scheme_id, cycle_no, winner_member_id, settled_count) VALUES (?,?,1,?,1)`, [id, s, w.mid])
+  await smsAfterSync(q, 'chit_draws', id)
+  assert.deepEqual(await events(), ['sb_winner'])
+  await conn.query(`UPDATE chit_members SET won_cycle_no = 1, claim_status = 'pending_claim', claim_due_date = DATE_ADD(NOW(), INTERVAL 90 DAY) WHERE id = ?`, [w.mid])
+  await smsAfterSync(q, 'chit_members', w.mid); await smsAfterSync(q, 'chit_members', w.mid)
+  await smsAfterSync(q, 'chit_members', o.mid) // no voucher: nothing
+  assert.deepEqual((await events()).filter(e => e === 'sb_prize_ready'), ['sb_prize_ready'])
+  const wd = randomUUID(); ids.withdrawals.push(wd)
+  await conn.query(`INSERT INTO withdrawal_requests (id, member_id, scheme_id, reason, status) VALUES (?,?,?, 'moving', 'pending')`, [wd, o.mid, s])
+  await smsAfterSync(q, 'withdrawal_requests', wd); assert.ok(!(await events()).includes('refund_processed'), 'pending is not a refund yet')
+  await conn.query(`UPDATE withdrawal_requests SET status = 'approved', refund_amount = 2500, reviewed_at = NOW() WHERE id = ?`, [wd])
+  await smsAfterSync(q, 'withdrawal_requests', wd); await smsAfterSync(q, 'withdrawal_requests', wd)
+  assert.equal((await events()).filter(e => e === 'refund_processed').length, 1)
+  const [r] = await rows(`SELECT units FROM sms_log WHERE event_key = 'refund_processed'`); assert.ok(r.units >= 1)
+})

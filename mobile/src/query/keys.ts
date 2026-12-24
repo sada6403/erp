@@ -28,6 +28,7 @@ export const qk = {
     wishlist: ['me', 'wishlist'] as const,
     notifications: ['me', 'notifications'] as const,
     notificationSettings: ['me', 'notification-settings'] as const,
+    smsOptOut: ['me', 'sms-optout'] as const,
   },
 
   /** Checkout quote: never persisted. */

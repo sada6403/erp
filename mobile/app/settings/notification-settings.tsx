@@ -5,7 +5,7 @@ import { useTheme } from '@/theme';
 import { Text } from '@/components/Text';
 import { Card, ErrorState, Loading, ScreenHeading } from '@/components/ui';
 import { Frame, Screen } from '@/components/Shell';
-import { useNotificationSettings, useSaveNotificationSettings } from '@/features/notifications/hooks';
+import { useNotificationSettings, useSaveNotificationSettings, useSaveSmsOptOut, useSmsOptOut } from '@/features/notifications/hooks';
 import { useServerActionGuard } from '@/features/common/hooks';
 import type { NotificationChannel } from '@contracts/notifications';
 
@@ -18,6 +18,8 @@ export default function NotificationSettingsScreen() {
   const guard = useServerActionGuard();
   const { data, isLoading, isError, refetch } = useNotificationSettings();
   const save = useSaveNotificationSettings();
+  const sms = useSmsOptOut();
+  const saveSms = useSaveSmsOptOut();
   return (
     <Frame>
       <Screen>
@@ -41,6 +43,23 @@ export default function NotificationSettingsScreen() {
             ))}
           </Card>
         )}
+        {sms.data ? (
+          <Card>
+            <View style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text size={13} weight={700}>{t('settings.smsReminders')}</Text>
+                <Text size={11} color="textMuted">{t('settings.smsRemindersSub')}</Text>
+              </View>
+              <Switch
+                accessibilityLabel={t('settings.smsReminders')}
+                value={!sms.data.opted_out}
+                trackColor={{ true: theme.colors.primary, false: theme.colors.slate300 }}
+                thumbColor={theme.colors.white}
+                onValueChange={(on) => { guard(() => { saveSms.mutate(!on); }); }}
+              />
+            </View>
+          </Card>
+        ) : null}
       </Screen>
     </Frame>
   );

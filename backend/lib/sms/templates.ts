@@ -10,7 +10,7 @@ export type Texts = Record<Lang, string>
 
 export interface SmsEventDef {
   key: string
-  group: 'Account' | 'Orders' | 'Delivery' | 'Bills & payments' | 'Smart Buy' | 'Wallet'
+  group: 'Account' | 'Orders' | 'Delivery' | 'Bills & payments' | 'Smart Buy' | 'Wallet' | 'Agents'
   label: string
   /** transactional: always sent unless the number is blacklisted. optout_honoured: also skipped when the customer opted out. */
   category: SmsCategory
@@ -70,6 +70,11 @@ export const SMS_EVENTS: SmsEventDef[] = [
     defaults: T('Rs {amount} added to your wallet. Balance Rs {balance}.', 'ரூ {amount} வாலட்டில் சேர்க்கப்பட்டது. இருப்பு ரூ {balance}.', 'පසුම්බියට රු {amount} එක් විය. ශේෂය රු {balance}.') },
   { key: 'wallet_debited', group: 'Wallet', label: 'Wallet used on a purchase', category: 'transactional', vars: ['amount', 'balance'],
     defaults: T('Rs {amount} used from your wallet. Balance Rs {balance}.', 'வாலட்டிலிருந்து ரூ {amount} பயன்படுத்தப்பட்டது. இருப்பு ரூ {balance}.', 'පසුම්බියෙන් රු {amount} භාවිතා විය. ශේෂය රු {balance}.') },
+  // Sent to the agent (staff), not a customer: operational, so always sent unless the number is blacklisted.
+  { key: 'agent_collections_weekly', group: 'Agents', label: 'Agent: collections this week', category: 'transactional', vars: ['count', 'amount', 'overdue'],
+    defaults: T('Collections this week: {count} members, Rs {amount} ({overdue} overdue).', 'இந்த வார வசூல்: {count} உறுப்பினர்கள், ரூ {amount} ({overdue} தாமதம்).', 'මෙම සතියේ එකතු කිරීම්: සාමාජිකයින් {count}, රු {amount} (පසුවූ {overdue}).') },
+  { key: 'agent_collections_monthly', group: 'Agents', label: 'Agent: collections this month', category: 'transactional', vars: ['count', 'amount', 'overdue'],
+    defaults: T('Collections this month: {count} members, Rs {amount} ({overdue} overdue).', 'இந்த மாத வசூல்: {count} உறுப்பினர்கள், ரூ {amount} ({overdue} தாமதம்).', 'මෙම මාසයේ එකතු කිරීම්: සාමාජිකයින් {count}, රු {amount} (පසුවූ {overdue}).') },
 ]
 
 /** The admin broadcast has no stored template (the three texts are typed per send) and always honours opt-out. */
@@ -122,5 +127,5 @@ export function assemble(texts: Partial<Texts>, vars: Record<string, unknown>): 
 /** Sample values for the live estimate while an admin edits a template (long-ish, so the estimate errs on the high side). */
 export const SAMPLE_VARS: Record<string, string> = {
   name: 'Kamal Perera', order: 'ONL-1023', amount: '12,500.00', code: '4821', bill: 'INV-10045', receipt: 'RC-20781',
-  scheme: 'Gold Saver', due: '2026-12-31', balance: '8,250.00', cycle: '6',
+  scheme: 'Gold Saver', due: '2026-12-31', balance: '8,250.00', cycle: '6', count: '12', overdue: '3',
 }

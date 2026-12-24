@@ -82,9 +82,9 @@ test('SA-03 test send in test mode: spends nothing, reports units, is logged wit
   assert.equal((await admin('POST', '/test', { phone: '12' })).status, 400)
 })
 
-test('SA-04 templates: 22 events, default off; edit validates variables; estimate counts Tamil/Sinhala as 70/67', async () => {
+test('SA-04 templates: 24 events, default off; edit validates variables; estimate counts Tamil/Sinhala as 70/67', async () => {
   const t = (await admin('GET', '/templates')).json.items
-  assert.equal(t.length, 22)
+  assert.equal(t.length, 24)
   assert.equal(t.every(x => x.enabled === false), true)
   const wel = t.find(x => x.key === 'account_welcome')
   assert.ok(wel.texts.en && wel.texts.ta && wel.texts.si && wel.category)

@@ -58,11 +58,14 @@ export async function smsAccountEvent(db: Q, event: 'account_welcome' | 'account
 
 const RECENT = `BETWEEN DATE_SUB(NOW(), INTERVAL 30 MINUTE) AND DATE_ADD(NOW(), INTERVAL 10 MINUTE)`
 const BILLABLE = ['paid', 'partial', 'completed', 'credit']
+const SYNC_TABLES = ['invoices', 'payments', 'chit_contributions', 'smartbuy_wallet_transactions', 'chit_draws', 'withdrawal_requests', 'chit_members']
+const CYCLE_UPDATE_CAP = 500
+const first = (n: unknown) => String(n ?? '').trim().split(/\s+/)[0]
 
 /** Called by the sync push after a row is applied. Only brand-new rows send anything; everything is deduped by the row id. */
 export async function smsAfterSync(db: Q, table: string, id: string): Promise<void> {
   try {
-    if (!['invoices', 'payments', 'chit_contributions', 'smartbuy_wallet_transactions'].includes(table)) return
+    if (!SYNC_TABLES.includes(table)) return
     if (!(await getSettings(db)).enabled) return
     if (table === 'invoices') {
       const r = (await db.query(`SELECT invoice_number, customer_id, total_amount, status FROM invoices WHERE id = ? AND created_at ${RECENT}`, [id])).rows[0] as Row | undefined
@@ -81,6 +84,19 @@ export async function smsAfterSync(db: Q, table: string, id: string): Promise<vo
           WHERE cc.id = ? AND cc.paid_at ${RECENT}`, [id])).rows[0] as Row | undefined
       if (r?.customer_id && ['approved', 'paid', 'confirmed', 'verified', 'completed'].includes(String(r.status)) && Number(r.amount) > 0)
         await smsToCustomer(db, String(r.customer_id), { event: 'sb_contribution_received', vars: { scheme: r.scheme, amount: money(r.amount), receipt: r.receipt_number }, key: id })
+    } else if (table === 'chit_draws') {
+      await smsAfterDraw(db, id)
+    } else if (table === 'withdrawal_requests') {
+      // A withdrawal that was just approved with money to give back.
+      const r = (await db.query(`SELECT w.refund_amount, w.status, m.customer_id FROM withdrawal_requests w JOIN chit_members m ON m.id = w.member_id WHERE w.id = ? AND w.reviewed_at ${RECENT}`, [id])).rows[0] as Row | undefined
+      if (r?.customer_id && String(r.status) === 'approved' && Number(r.refund_amount) > 0)
+        await smsToCustomer(db, String(r.customer_id), { event: 'refund_processed', vars: { amount: money(r.refund_amount) }, key: id })
+    } else if (table === 'chit_members') {
+      // The prize claim was just opened (draw won, claim due date set): the winner can collect it. (A final-batch settlement gives every member one of these.)
+      const r = (await db.query(
+        `SELECT m.customer_id, m.won_cycle_no, s.name AS scheme FROM chit_members m JOIN chit_schemes s ON s.id = m.scheme_id
+          WHERE m.id = ? AND m.won_cycle_no IS NOT NULL AND m.claim_status = 'pending_claim' AND m.claim_due_date IS NOT NULL AND m.updated_at ${RECENT}`, [id])).rows[0] as Row | undefined
+      if (r?.customer_id) await smsToCustomer(db, String(r.customer_id), { event: 'sb_prize_ready', vars: { scheme: r.scheme }, key: `${id}:${r.won_cycle_no}` })
     } else if (table === 'smartbuy_wallet_transactions') {
       const r = (await db.query(`SELECT customer_id, transaction_type, amount, balance_after, source FROM smartbuy_wallet_transactions WHERE id = ? AND created_at ${RECENT}`, [id])).rows[0] as Row | undefined
       if (r?.customer_id && Number(r.amount) > 0) {
@@ -89,4 +105,25 @@ export async function smsAfterSync(db: Q, table: string, id: string): Promise<vo
       }
     }
   } catch (e) { warn(`sync ${table}`, e) }
+}
+
+/**
+ * A draw was just recorded. A single-winner draw: the winner is congratulated and every member still in the scheme hears the next cycle
+ * has started. A final settlement (everyone settles together) has no single winner and no "next cycle": members get the prize-ready SMS instead.
+ */
+export async function smsAfterDraw(db: Q, drawId: string): Promise<void> {
+  const d = (await db.query(
+    `SELECT d.scheme_id, d.cycle_no, d.winner_member_id, d.settled_count, s.name AS scheme, s.cycle_count, s.status AS scheme_status, m.customer_id AS winner_customer, c.name AS winner_name
+       FROM chit_draws d JOIN chit_schemes s ON s.id = d.scheme_id LEFT JOIN chit_members m ON m.id = d.winner_member_id LEFT JOIN customers c ON c.id = m.customer_id
+      WHERE d.id = ? AND d.created_at ${RECENT}`, [drawId])).rows[0] as Row | undefined
+  if (!d || Number(d.settled_count) > 1) return
+  if (d.winner_customer)
+    await smsToCustomer(db, String(d.winner_customer), { event: 'sb_winner', vars: { name: first(d.winner_name), scheme: d.scheme }, key: drawId })
+  const next = Number(d.cycle_no) + 1
+  if (String(d.scheme_status) === 'active' && next <= Number(d.cycle_count)) {
+    const { rows } = await db.query(
+      `SELECT DISTINCT m.customer_id FROM chit_members m WHERE m.scheme_id = ? AND m.status = 'active' AND m.customer_id IS NOT NULL LIMIT ${CYCLE_UPDATE_CAP}`, [d.scheme_id])
+    for (const r of rows as Row[])
+      await smsToCustomer(db, String(r.customer_id), { event: 'sb_cycle_update', vars: { scheme: d.scheme, cycle: next }, key: `${d.scheme_id}:${next}:${r.customer_id}` })
+  }
 }
