@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { MessageCircle, RefreshCw, Search } from 'lucide-react'
+import { AlertTriangle, MessageCircle, RefreshCw, Search } from 'lucide-react'
 import PageHeader from '@/components/shared/PageHeader'
 import Modal from '@/components/shared/Modal'
 import toast from 'react-hot-toast'
+import AssignModal, { LEVEL_NAME, type Assignment, type Agent, type Level } from './salesTeam/AssignModal'
 
 type Kind = 'customer' | 'smartbuy' | 'agent'
 interface AppInfo {
@@ -27,10 +28,17 @@ interface Row {
   branch_name: string | null
   valid_phone: boolean
   app: AppInfo | null
+  roles: string[]
+  position: { staff_id: string; level: string; reports_to: string | null; reports_to_name: string | null } | null
+  position_known: boolean
+  warning: string | null
+  orphan: boolean
 }
+interface Hierarchy { items: Assignment[]; agents: Agent[]; levels: Level[] }
 interface ResetReq { id: string; user_id: string; name: string | null; phone: string | null; status: string; requested_at: string; resolved_at: string | null; resolved_by: string | null }
 interface QueueItem { target: { customer_id?: string; agent_id?: string }; ok: boolean; name?: string; phone?: string; skipped_reason?: string; dispatch_id?: string }
 
+const ROLE_LABEL: Record<string, string> = { customer: 'Customer', smartbuy: 'Smart Buy', agent: 'Agent', manager: 'Manager' }
 const KIND_LABEL: Record<Kind, string> = { customer: 'Customer', smartbuy: 'Smart Buy', agent: 'Agent' }
 const fmt = (v: string | null) => (v ? new Date(v).toLocaleString() : '—')
 
@@ -58,17 +66,20 @@ export default function AppAccessPage() {
   const [confirmRows, setConfirmRows] = useState<Row[] | null>(null)
   const [queue, setQueue] = useState<QueueItem[] | null>(null)
   const [nicRow, setNicRow] = useState<Row | null>(null)
+  const [needsAttention, setNeedsAttention] = useState(false)
+  const [hierarchy, setHierarchy] = useState<Hierarchy | null>(null)
+  const [levelFor, setLevelFor] = useState<Row | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await window.api.appAccess.list({ role, branch_id: branchId, notInvited, search })
-      if (res.success) { setRows(res.data.rows); setTotal(res.data.total); setBranches(res.data.branches) }
+      const res = await window.api.appAccess.list({ role, branch_id: branchId, notInvited, needsAttention, search })
+      if (res.success) { setRows(res.data.rows); setTotal(res.data.total); setBranches(res.data.branches); setHierarchy(res.data.hierarchy) }
       else toast.error(res.error || 'Failed to load app access')
     } catch (err) {
       toast.error('Failed to load app access: ' + String(err))
     } finally { setLoading(false) }
-  }, [role, branchId, notInvited, search])
+  }, [role, branchId, notInvited, needsAttention, search])
 
   const loadResets = useCallback(async () => {
     try {
@@ -127,25 +138,30 @@ export default function AppAccessPage() {
           <option value="">All branches</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
         <label className="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={notInvited} onChange={e => setNotInvited(e.target.checked)} /> Not yet invited</label>
+        <label className="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={needsAttention} onChange={e => setNeedsAttention(e.target.checked)} /> Needs attention</label>
         <span className="text-xs text-slate-500 ml-auto">{loading ? 'Loading…' : `${total} people${total > rows.length ? ` (showing ${rows.length})` : ''}`}</span>
       </div>
       <div className="flex-1 overflow-auto"><table className="w-full"><thead className="sticky top-0 bg-surface-900">
         <tr>
           <th className="table-header px-4 py-3 w-8"><input type="checkbox" checked={allSelected}
             onChange={e => setSelected(e.target.checked ? new Set(selectable.map(r => r.key)) : new Set())} /></th>
-          {['Name', 'Type', 'Phone', 'Branch', 'App access', 'Last invite', 'Last login', ''].map(h => <th className="table-header px-4 py-3 text-left" key={h}>{h}</th>)}
+          {['Name', 'Type', 'App roles', 'Level', 'Reports to', 'Phone', 'Branch', 'App access', 'Last login', ''].map(h => <th className="table-header px-4 py-3 text-left" key={h}>{h}</th>)}
         </tr></thead><tbody>
           {rows.map(r => <tr className="table-row" key={r.key}>
             <td className="table-cell"><input type="checkbox" disabled={!r.valid_phone} checked={selected.has(r.key)} onChange={() => toggle(r.key)} /></td>
-            <td className="table-cell"><p className="font-medium">{r.name}</p>{r.code && <p className="text-xs text-slate-500 font-mono">{r.code}</p>}</td>
+            <td className="table-cell"><p className="font-medium">{r.name}</p>{r.code && <p className="text-xs text-slate-500 font-mono">{r.code}</p>}
+              {r.warning && <p className="text-xs text-amber-400 flex items-start gap-1 mt-1 max-w-xs" title={r.warning}><AlertTriangle size={12} className="mt-0.5 shrink-0" /> No longer an active agent</p>}</td>
             <td className="table-cell"><span className="badge-blue">{KIND_LABEL[r.kind]}</span></td>
+            <td className="table-cell">{r.roles.length ? <div className="flex flex-wrap gap-1">{r.roles.map(x => <span key={x} className="badge-blue">{ROLE_LABEL[x] ?? x}</span>)}</div> : <span className="text-slate-500">—</span>}</td>
+            <td className="table-cell text-slate-400">{r.kind !== 'agent' ? '—' : !r.position_known ? 'Unknown' : r.position ? (LEVEL_NAME[r.position.level] ?? r.position.level) : 'Not on the team'}</td>
+            <td className="table-cell text-slate-400">{r.position?.reports_to_name ?? '—'}</td>
             <td className="table-cell text-slate-400">{r.phone || '—'}{!r.valid_phone && <p className="text-xs text-red-400">No valid mobile number</p>}</td>
             <td className="table-cell text-slate-400">{r.branch_name || '—'}</td>
             <td className="table-cell">{accessBadge(r.app)}{r.app?.pending_reset_request_id && <span className="badge-yellow ml-1">Reset requested</span>}</td>
-            <td className="table-cell text-xs text-slate-400">{r.app?.last_dispatch_status ? <><span className="capitalize">{r.app.last_dispatch_status}</span><br />{fmt(r.app.last_dispatch_at)}</> : '—'}</td>
             <td className="table-cell text-xs text-slate-400">{fmt(r.app?.last_login_at ?? null)}</td>
             <td className="table-cell"><div className="flex gap-2 justify-end">
-              <button className="btn-secondary btn-sm" disabled={!r.valid_phone || r.app?.status === 'disabled'} onClick={() => setConfirmRows([r])}>{r.app ? 'Re-send' : 'Invite'}</button>
+              {!r.orphan && <button className="btn-secondary btn-sm" disabled={!r.valid_phone || r.app?.status === 'disabled'} onClick={() => setConfirmRows([r])}>{r.app ? 'Reset password' : 'Invite'}</button>}
+              {r.kind === 'agent' && r.agent_id && !r.orphan && hierarchy && <button className="btn-secondary btn-sm" title="Sales-team level and who they report to" onClick={() => setLevelFor(r)}>{r.position ? 'Level' : 'Add to team'}</button>}
               {r.app && (r.app.status === 'disabled'
                 ? <button className="btn-secondary btn-sm" onClick={() => setStatus(r, 'active')}>Enable</button>
                 : <button className="btn-ghost btn-sm text-red-400" onClick={() => setStatus(r, 'disabled')}>Disable</button>)}
@@ -153,7 +169,7 @@ export default function AppAccessPage() {
               {r.app && pendingResetFor(r.app.user_id) && <span className="text-xs text-yellow-400 self-center">see Resets tab</span>}
             </div></td>
           </tr>)}
-          {!loading && rows.length === 0 && <tr><td colSpan={9} className="table-cell text-center text-slate-500 py-10">No people match these filters</td></tr>}
+          {!loading && rows.length === 0 && <tr><td colSpan={10} className="table-cell text-center text-slate-500 py-10">No people match these filters</td></tr>}
         </tbody></table></div>
     </>}
 
@@ -173,6 +189,8 @@ export default function AppAccessPage() {
         </tbody></table></div>}
 
     {confirmRows && <ConfirmInvite rows={confirmRows} onClose={() => setConfirmRows(null)} onPrepared={items => { setConfirmRows(null); setQueue(items) }} />}
+    {levelFor && hierarchy && <AssignModal initial={levelFor.position ? levelFor.agent_id : undefined} presetStaff={levelFor.agent_id} data={hierarchy}
+      rank={Object.fromEntries(hierarchy.levels.map(l => [l.key, l.rank]))} onClose={() => setLevelFor(null)} onDone={() => { setLevelFor(null); load() }} />}
     {nicRow && <NicDialog row={nicRow} onClose={() => setNicRow(null)} />}
     {queue && <ChatQueue items={queue} onClose={() => { setQueue(null); setSelected(new Set()); load(); loadResets() }} />}
   </div>

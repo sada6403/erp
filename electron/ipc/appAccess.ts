@@ -8,6 +8,7 @@ import { safeHandle } from './ipcHandler'
 import { decryptSecret } from './settings'
 import {
   isSafeWhatsAppUrl, matchAppUser, normalizePhone, PendingChatStore,
+  buildUnifiedRows, type StaffPosition, type LocalAgentLite,
   type AppAccessKind, type AppUserRow,
 } from '../services/appAccessUtil'
 
@@ -117,13 +118,21 @@ export function registerAppAccessHandlers(ipcMain: IpcMain) {
   safeHandle(ipcMain, 'appAccess:list', async (_e, filters: Json = {}) => {
     requireAdmin()
     const users = await fetchAppUsers()
-    const used = new Set<string>()
-    let rows = localCandidates().map(c => {
-      const u = matchAppUser(users, { kind: c.kind, code: c.code, phone: c.phone })
-      if (u) used.add(u.user_id)
+    // Sales-team positions come from the same cloud as the accounts. If they cannot be read, the page says "unknown" instead of failing.
+    const hierarchy = await getCloud().staffAssignments().catch(() => null)
+    const positions = hierarchy
+      ? new Map<string, StaffPosition>((hierarchy.items || []).map(i => [String(i.staff_id), {
+          staff_id: String(i.staff_id), level: String(i.level), reports_to: (i.reports_to as string) || null, reports_to_name: (i.reports_to_name as string) || null,
+        }]))
+      : null
+    const allAgents = getDb().prepare(`
+      SELECT a.id, a.code, a.name, a.phone, a.status, a.branch_id, b.name AS branch_name
+        FROM agents a LEFT JOIN branches b ON b.id = a.branch_id`).all() as LocalAgentLite[]
+    let rows = buildUnifiedRows(localCandidates(), users, allAgents, positions).map(r => {
+      const u = r.user
+      const { user: _drop, ...rest } = r
       return {
-        ...c,
-        valid_phone: Boolean(normalizePhone(c.phone)),
+        ...rest,
         app: u ? {
           user_id: u.user_id, status: u.status, must_change_password: Boolean(u.must_change_password),
           last_login_at: u.last_login_at ?? null, last_dispatch_status: u.last_dispatch_status ?? null,
@@ -136,10 +145,16 @@ export function registerAppAccessHandlers(ipcMain: IpcMain) {
     if (role) rows = rows.filter(r => r.kind === role)
     if (filters.branch_id) rows = rows.filter(r => r.branch_id === filters.branch_id)
     if (filters.notInvited) rows = rows.filter(r => !r.app)
+    if (filters.needsAttention) rows = rows.filter(r => r.warning)
     const q = String(filters.search || '').trim().toLowerCase()
     if (q) rows = rows.filter(r => r.name.toLowerCase().includes(q) || String(r.phone || '').includes(q) || String(r.code || '').toLowerCase().includes(q))
     const branches = getDb().prepare(`SELECT id, name FROM branches ORDER BY name`).all()
-    return { success: true, data: { rows: rows.slice(0, 1000), total: rows.length, branches } }
+    const hier = hierarchy ? {
+      items: hierarchy.items, levels: hierarchy.levels,
+      // only people who can actually be put on the team: active agents on this POS
+      agents: (hierarchy.agents || []),
+    } : null
+    return { success: true, data: { rows: rows.slice(0, 1000), total: rows.length, branches, hierarchy: hier } }
   })
 
   safeHandle(ipcMain, 'appAccess:invite', async (_e, targets: Array<{ customer_id?: string; agent_id?: string }>) => {
