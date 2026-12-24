@@ -361,6 +361,8 @@ const api = {
     openChat:    (dispatchId: string) => ipcRenderer.invoke('appAccess:openChat', dispatchId),
     discardChat: (dispatchId: string) => ipcRenderer.invoke('appAccess:discardChat', dispatchId),
     setStatus:   (userId: string, status: 'active' | 'disabled') => ipcRenderer.invoke('appAccess:setStatus', userId, status),
+    memberNicStatus: (customerId: string) => ipcRenderer.invoke('appAccess:memberNicStatus', customerId),
+    setMemberNic: (customerId: string, nic: string) => ipcRenderer.invoke('appAccess:setMemberNic', customerId, nic),
     resetRequests: (filters?: unknown) => ipcRenderer.invoke('appAccess:resetRequests', filters),
     resendTempPassword: (requestId: string) => ipcRenderer.invoke('appAccess:resendTempPassword', requestId),
   },

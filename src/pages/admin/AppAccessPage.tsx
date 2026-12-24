@@ -57,6 +57,7 @@ export default function AppAccessPage() {
   const [showAllResets, setShowAllResets] = useState(false)
   const [confirmRows, setConfirmRows] = useState<Row[] | null>(null)
   const [queue, setQueue] = useState<QueueItem[] | null>(null)
+  const [nicRow, setNicRow] = useState<Row | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -148,6 +149,7 @@ export default function AppAccessPage() {
               {r.app && (r.app.status === 'disabled'
                 ? <button className="btn-secondary btn-sm" onClick={() => setStatus(r, 'active')}>Enable</button>
                 : <button className="btn-ghost btn-sm text-red-400" onClick={() => setStatus(r, 'disabled')}>Disable</button>)}
+              {r.kind === 'smartbuy' && r.customer_id && <button className="btn-ghost btn-sm" title="NIC used to check the member when an agent buys for them" onClick={() => setNicRow(r)}>NIC</button>}
               {r.app && pendingResetFor(r.app.user_id) && <span className="text-xs text-yellow-400 self-center">see Resets tab</span>}
             </div></td>
           </tr>)}
@@ -171,7 +173,46 @@ export default function AppAccessPage() {
         </tbody></table></div>}
 
     {confirmRows && <ConfirmInvite rows={confirmRows} onClose={() => setConfirmRows(null)} onPrepared={items => { setConfirmRows(null); setQueue(items) }} />}
+    {nicRow && <NicDialog row={nicRow} onClose={() => setNicRow(null)} />}
     {queue && <ChatQueue items={queue} onClose={() => { setQueue(null); setSelected(new Set()); load(); loadResets() }} />}
+  </div>
+}
+
+// Types a member's NIC once so an agent can buy for them. Only the cloud's keyed hash is kept; the number is not shown again.
+function NicDialog({ row, onClose }: { row: Row; onClose: () => void }) {
+  const [state, setState] = useState<{ on_file: boolean; entered_by_admin: boolean } | null>(null)
+  const [nic, setNic] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    window.api.appAccess.memberNicStatus(row.customer_id).then((res: any) => {
+      if (res.success) setState(res.data); else toast.error(res.error || 'Could not check the NIC')
+    }).catch((err: unknown) => toast.error('Could not check the NIC: ' + String(err)))
+  }, [row.customer_id])
+  const locked = Boolean(state?.on_file && !state.entered_by_admin)
+  const save = async () => {
+    setBusy(true)
+    try {
+      const res = await window.api.appAccess.setMemberNic(row.customer_id, nic)
+      if (res.success) { toast.success('NIC saved'); onClose() } else toast.error(res.error)
+    } catch (err) {
+      toast.error('Could not save the NIC: ' + String(err))
+    } finally { setBusy(false) }
+  }
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+    <div className="bg-surface-900 border border-slate-700 rounded-xl p-6 w-[26rem] space-y-3">
+      <h3 className="text-lg font-semibold">NIC for {row.name}</h3>
+      <p className="text-xs text-slate-400">An agent must type this member's NIC and mobile number to buy for them in the app. Only a one-way hash is kept; the number itself is not stored.</p>
+      {!state && <p className="text-sm text-slate-500">Checking…</p>}
+      {locked && <p className="text-sm text-green-400">A NIC is already on file from the member's join request.</p>}
+      {state && !locked && <>
+        {state.entered_by_admin && <p className="text-sm text-yellow-400">A NIC was entered here before. Saving replaces it.</p>}
+        <input className="input w-full" placeholder="912345678V or 199123405678" value={nic} onChange={e => setNic(e.target.value)} autoFocus />
+      </>}
+      <div className="flex justify-end gap-2 pt-2">
+        <button className="btn-secondary btn-sm" onClick={onClose}>{locked ? 'Close' : 'Cancel'}</button>
+        {state && !locked && <button className="btn-primary btn-sm" disabled={busy || nic.trim().length < 9} onClick={save}>{busy ? 'Saving…' : 'Save NIC'}</button>}
+      </div>
+    </div>
   </div>
 }
 

@@ -327,4 +327,5 @@ pndroid` project had Expo's grey placeholder as `splashscreen_logo.png` (Androi
 - The wallet box in the POS payment window is no longer hidden for supermarkets: it shows for TK once the customer has wallet money.
 - Push + inbox to the agent when the shop confirms, cancels or delivers their order (`AGENT_TOLD`). Strings in en/ta/si; Tamil and Sinhala need native review.
 - Deploy: backend creates three cloud-only tables and four `customer_orders` columns on the first request (additive; needs Moni's go with the deploy). POS first, then backend, as for M4.
-
+- Decided by Moni (2026-12-24): the wallet is reserved at order time, charged when the shop converts the order to an invoice, and refunded if the invoice/order is cancelled. Kept as built.
+- NIC for counter-added members: Super Admin opens App Access > a Smart Buy member > NIC and types it once. The cloud keeps only the keyed hash in `smartbuy_nic_verifiers` under `customer:<customer id>`; the number is never stored or logged (the audit row says who and when). It only fills a gap or corrects an earlier admin entry: a NIC from the member's own join request is never overwritten (409). Route `PUT/GET /admin/members/{customerId}/nic` (sync key).

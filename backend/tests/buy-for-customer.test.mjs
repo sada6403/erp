@@ -100,6 +100,8 @@ after(async () => {
   await del('smartbuy_wallet_transactions', 'wallet_id', ids.wallets)
   await del('smartbuy_wallet', 'id', ids.wallets)
   await del('smartbuy_nic_verifiers', 'request_id', ids.joins)
+  await del('smartbuy_nic_verifiers', 'request_id', ids.customers.map(c => `customer:${c}`))
+  await del('audit_logs', 'record_id', ids.customers)
   await del('smartbuy_join_requests', 'id', ids.joins)
   await del('agent_proxy_sessions', 'member_id', ids.members)
   await del('agent_proxy_attempts', 'member_id', ids.members)
@@ -334,4 +336,44 @@ test('BF-12 two orders at once that each fit the wallet but not together: exactl
   assert.ok(lost.every(r => r.json.error.code === 'WALLET_INSUFFICIENT'))
   const total = (await holds(fx.main.customer)).reduce((s, h) => s + Number(h.amount), 0)
   assert.ok(total <= 1000, `reserved ${total} of 1000`)
+})
+
+const adminNic = (customer, method, body) => fetch(`${BASE}/api/app/v1/admin/members/${customer}/nic`, {
+  method, headers: { 'x-api-key': seed.pos_api_key, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+}).then(async r => ({ status: r.status, json: await r.json().catch(() => null) }))
+
+test('BF-13 an admin can enter the NIC of a counter-added member (no join request); only a keyed hash is kept', async () => {
+  const m = await member('Counter Member', '0772220013') // added at the counter: no join request at all
+  assert.equal((await verify(m, NIC_NEW, m.phone)).json.error.code, 'NIC_NOT_ON_FILE')
+  assert.deepEqual((await adminNic(m.customer, 'GET')).json, { on_file: false, entered_by_admin: false })
+
+  // Needs the POS key, a real NIC, and a Smart Buy member.
+  assert.equal((await fetch(`${BASE}/api/app/v1/admin/members/${m.customer}/nic`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"nic":"199012304567"}' })).status, 401)
+  assert.equal((await adminNic(m.customer, 'PUT', { nic: '12345' })).status, 400)
+  assert.equal((await adminNic(randomUUID(), 'PUT', { nic: NIC_NEW })).status, 404)
+  const plain = randomUUID(); ids.customers.push(plain)
+  await q(`INSERT INTO customers (id, name, phone, is_active) VALUES (?,?,?,1)`, [plain, 'Not A Member', '0772220099'])
+  assert.equal((await adminNic(plain, 'PUT', { nic: NIC_NEW })).status, 404)
+
+  const put = await adminNic(m.customer, 'PUT', { nic: '901234567v', entered_by: 'Test Admin' }) // old form, lower-case
+  assert.equal(put.status, 200, JSON.stringify(put.json))
+  assert.deepEqual(put.json, { on_file: true, entered_by_admin: true })
+  const [v] = await q('SELECT nic_hmac FROM smartbuy_nic_verifiers WHERE request_id = ?', [`customer:${m.customer}`])
+  assert.match(v.nic_hmac, /^[0-9a-f]{64}$/)
+  assert.ok(!JSON.stringify(await q('SELECT * FROM audit_logs WHERE record_id = ?', [m.customer])).includes('901234567'), 'the NIC is not in the audit log')
+
+  // The agent can now verify: old and new form of the same NIC both work, a wrong one is refused, the phone is still required.
+  assert.equal((await verify(m, NIC_NEW, m.phone)).status, 201)
+  assert.equal((await verify(m, NIC_OLD, m.phone)).status, 201)
+  assert.equal((await verify(m, '199099999999', m.phone)).json.error.code, 'VERIFICATION_FAILED')
+  assert.equal((await verify(m, NIC_NEW, '0770000000')).json.error.code, 'VERIFICATION_FAILED')
+
+  // An admin entry can be corrected; the old NIC then stops working.
+  assert.equal((await adminNic(m.customer, 'PUT', { nic: '198811112222' })).status, 200)
+  assert.equal((await verify(m, NIC_NEW, m.phone)).json.error.code, 'VERIFICATION_FAILED')
+  assert.equal((await verify(m, '198811112222', m.phone)).status, 201)
+
+  // A NIC that came from the member's own join request is never overwritten from the POS.
+  assert.equal((await adminNic(fx.main.customer, 'PUT', { nic: '198811112222' })).status, 409)
+  assert.equal((await verify(fx.main, NIC_NEW, fx.main.phone)).status, 201)
 })

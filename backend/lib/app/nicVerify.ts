@@ -43,6 +43,30 @@ export async function storeNicVerifier(db: DbLike, requestId: string, nic: strin
   }
 }
 
+/** Verifier key for a NIC an admin typed in (a member added at the counter has no join request to hang it on). */
+const counterKey = (customerId: string) => `customer:${customerId}`
+
+/** Does anything already stand for this customer's NIC: a hash from a join request, or one an admin entered? */
+export async function nicOnFile(db: DbLike, memberIds: string[], customerId: string): Promise<{ onFile: boolean; byAdmin: boolean }> {
+  const { rows } = await db.query<{ k: string }>(
+    `SELECT v.request_id AS k FROM smartbuy_nic_verifiers v WHERE v.request_id = ?
+     UNION SELECT v.request_id FROM smartbuy_join_requests j JOIN smartbuy_nic_verifiers v ON v.request_id = j.id
+      WHERE j.customer_id = ? OR j.member_id IN (${memberIds.length ? memberIds.map(() => '?').join(',') : "''"})`,
+    [counterKey(customerId), customerId, ...memberIds])
+  const byAdmin = rows.some(r => String(r.k) === counterKey(customerId))
+  return { onFile: rows.length > 0, byAdmin }
+}
+
+/** Admin enters the NIC for a member who has none on file. Only the keyed hash is kept. Returns false when the NIC is malformed. */
+export async function storeCounterNic(db: DbLike, customerId: string, nic: string): Promise<boolean> {
+  const canonical = canonicalNic(nic)
+  if (!canonical) return false
+  await db.query(
+    `INSERT INTO smartbuy_nic_verifiers (request_id, nic_hmac) VALUES (?, ?) ON DUPLICATE KEY UPDATE nic_hmac = VALUES(nic_hmac)`,
+    [counterKey(customerId), nicHmac(canonical)])
+  return true
+}
+
 export type NicCheck = 'match' | 'mismatch' | 'not_on_file'
 
 /**
@@ -64,6 +88,8 @@ export async function checkNic(db: DbLike, memberId: string, customerId: string,
       hashes.push(nicHmac(kept))
     }
   }
+  const counter = await db.query<{ nic_hmac: string }>(`SELECT nic_hmac FROM smartbuy_nic_verifiers WHERE request_id = ?`, [counterKey(customerId)])
+  for (const r of counter.rows) hashes.push(String(r.nic_hmac))
   if (!hashes.length) return 'not_on_file'
   // Always compute the typed hash, so a malformed NIC takes the same path as a wrong one.
   const typedHash = nicHmac(canonical ?? 'invalid')

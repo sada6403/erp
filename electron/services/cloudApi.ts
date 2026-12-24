@@ -284,6 +284,15 @@ export class CloudApi {
     return this.request('/api/app/v1/admin/app-access/status', { method: 'POST', body: JSON.stringify({ user_id: userId, status }) })
   }
 
+  // Smart Buy member NIC for agent ordering ("Buy for customer"): the cloud keeps only a keyed hash.
+  async memberNicStatus(customerId: string): Promise<{ on_file: boolean; entered_by_admin: boolean }> {
+    return this.request(`/api/app/v1/admin/members/${encodeURIComponent(customerId)}/nic`)
+  }
+
+  async memberNicSet(customerId: string, nic: string, enteredBy?: string): Promise<{ on_file: boolean; entered_by_admin: boolean }> {
+    return this.request(`/api/app/v1/admin/members/${encodeURIComponent(customerId)}/nic`, { method: 'PUT', body: JSON.stringify({ nic, entered_by: enteredBy }) })
+  }
+
   // Banner impressions / taps (admin endpoint, x-api-key)
   async bannerStats(from?: string, to?: string): Promise<{ items: Array<{ banner_id: string; impressions: number; taps: number }>; days: Array<Record<string, unknown>> }> {
     const q = new URLSearchParams()

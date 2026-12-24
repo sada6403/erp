@@ -188,6 +188,26 @@ export function registerAppAccessHandlers(ipcMain: IpcMain) {
     return { success: true }
   })
 
+  // NIC for a Smart Buy member who has none on file (added at the counter), so an agent can buy for them. The NIC goes to the
+  // cloud once and only its keyed hash is kept there; it is never stored here and never written to the audit log.
+  safeHandle(ipcMain, 'appAccess:memberNicStatus', async (_e, customerId: string) => {
+    requireAdmin()
+    if (!customerId) throw new Error('Customer is required')
+    return { success: true, data: await getCloud().memberNicStatus(String(customerId)) }
+  })
+
+  safeHandle(ipcMain, 'appAccess:setMemberNic', async (_e, customerId: string, nic: string) => {
+    const caller = requireAdmin()
+    if (!customerId) throw new Error('Customer is required')
+    if (!/^(\d{12}|\d{9}[vVxX])$/.test(String(nic || '').replace(/[\s-]+/g, ''))) throw new Error('Enter a valid NIC: 9 digits and V or X, or 12 digits')
+    const data = await getCloud().memberNicSet(String(customerId), String(nic), String(caller.name || caller.email || '') || undefined)
+    logAudit(getDb(), {
+      userId: (caller.id as string) || null, branchId: (caller.branch_id as string) || null,
+      action: 'SMARTBUY_NIC_ENTERED', tableName: 'customers', recordId: String(customerId),
+    })
+    return { success: true, data }
+  })
+
   safeHandle(ipcMain, 'appAccess:resetRequests', (_e, filters: Json = {}) => {
     requireAdmin()
     const where = filters.all ? '' : `WHERE status='pending'`
