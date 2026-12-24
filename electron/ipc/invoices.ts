@@ -745,13 +745,15 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
   }
   // A till that requires internet for wallet payments reserves the money in the cloud before the sale is built (the
   // network wait must not sit between taking the bill number and saving the bill).
-  const createInvoice = async (payload: any, opts: { appOrder?: AppOrderSource } = {}) => {
+  const createInvoice = async (payload: any, opts: { appOrder?: AppOrderSource; walletTransactionId?: string } = {}) => {
     const walletAmount = Number(payload?.smartbuy_wallet?.amount || 0)
-    const reservation = walletAmount > 0 && payload.customer_id && (payload.bill_type || 'RETAIL') === 'RETAIL' && !isDeviceLocked()
+    // An app order paid partly from the wallet already reserved that money in the cloud under its own id when the customer or
+    // agent placed it: the ledger line uses that id (which frees the reservation) instead of reserving a second time.
+    const reservation = !opts.walletTransactionId && walletAmount > 0 && payload.customer_id && (payload.bill_type || 'RETAIL') === 'RETAIL' && !isDeviceLocked()
       ? await reserveWalletSpend(getDb(), { customerId: String(payload.customer_id), amount: walletAmount })
       : null
     try {
-      return await buildInvoice(payload, { ...opts, walletTransactionId: reservation?.transactionId })
+      return await buildInvoice(payload, { ...opts, walletTransactionId: opts.walletTransactionId ?? reservation?.transactionId })
     } finally {
       await reservation?.releaseUnlessSpent()
     }
@@ -843,10 +845,15 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
     }, 0) + fee)
     const paidNow = order.payment_status === 'paid'
     const method = order.payment_method === 'bank_transfer' ? 'bank_transfer' : 'cash'
+    // Smart Buy wallet money the customer chose at checkout (products only, reserved in the cloud). The wallet debit is made by
+    // the invoice core itself (never a plain payment line), so the cash line below carries only what the wallet does not.
+    const walletPart = money(Math.min(Math.max(0, Number(order.wallet_amount) || 0), itemsTotal))
+    const cashPart = money(itemsTotal - walletPart)
     const payload = {
       bill_type: 'RETAIL', branch_id: order.branch_id, customer_id: order.customer_id || null, items: lines, delivery_fee: fee,
-      paid_amount: paidNow ? itemsTotal : 0,
-      payments: paidNow && itemsTotal > 0 ? [{ method, amount: itemsTotal, reference: order.payment_reference || order.order_number }] : [],
+      paid_amount: paidNow ? itemsTotal : walletPart,
+      payments: paidNow && cashPart > 0 ? [{ method, amount: cashPart, reference: order.payment_reference || order.order_number }] : [],
+      smartbuy_wallet: walletPart > 0 ? { amount: walletPart } : undefined,
       notes: `App order ${order.order_number}`,
     }
 
@@ -862,10 +869,14 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
 
     let result: any
     try {
-      result = await createInvoice(payload, { appOrder: { id: String(order.id), orderNumber: String(order.order_number), keepStatus: shipped } })
+      result = await createInvoice(payload, {
+        appOrder: { id: String(order.id), orderNumber: String(order.order_number), keepStatus: shipped },
+        walletTransactionId: walletPart > 0 && order.wallet_transaction_id ? String(order.wallet_transaction_id) : undefined,
+      })
     } catch (err) {
       const again = existingFor() || (db.prepare('SELECT id, invoice_number FROM invoices WHERE source_order_id=?').get(order.id) as { id: string; invoice_number: string } | undefined)
       if (again && /UNIQUE/i.test(String((err as Error).message))) return { success: true, data: { id: again.id, invoice_number: again.invoice_number, already_existed: true } }
+      if (/SmartBuy Wallet/i.test(String((err as Error).message))) return { success: false, error: `The customer's wallet cannot pay Rs.${walletPart.toFixed(2)} for this order right now (${(err as Error).message}). Nothing was invoiced.` }
       if (/Insufficient/i.test(String((err as Error).message))) return { success: false, error: `Not enough stock to convert this order (${(err as Error).message}). Nothing was invoiced.` }
       throw err
     }

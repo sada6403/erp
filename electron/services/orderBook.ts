@@ -115,7 +115,7 @@ function history(db: Database.Database, order: Row): OrderEvent[] {
 export function orderDetail(db: Database.Database, id: string, branchLimit: string | null) {
   const order = db.prepare(`SELECT o.*, b.name branch_name, c.name account_name, c.phone account_phone, c.email account_email,
       staff.name sales_staff_name, ok.name approved_by_name, rel.name released_by_name, done.name delivery_confirmed_by_name,
-      ag.name assigned_agent_name, ag.code assigned_agent_code, ag.phone assigned_agent_phone
+      ag.name assigned_agent_name, ag.code assigned_agent_code, ag.phone assigned_agent_phone, pag.name placed_by_agent_name
     FROM customer_orders o
     LEFT JOIN branches b ON b.id = o.branch_id
     LEFT JOIN customers c ON c.id = o.customer_id
@@ -124,6 +124,7 @@ export function orderDetail(db: Database.Database, id: string, branchLimit: stri
     LEFT JOIN users rel ON rel.id = o.released_by
     LEFT JOIN users done ON done.id = o.delivery_confirmed_by
     LEFT JOIN agents ag ON ag.id = o.assigned_agent_id
+    LEFT JOIN agents pag ON pag.id = o.placed_by_agent_id
     WHERE o.id = ?`).get(id) as Row | undefined
   if (!order || (branchLimit && order.branch_id !== branchLimit)) return null
   delete order.delivery_otp_hash
@@ -148,11 +149,13 @@ export function orderDetail(db: Database.Database, id: string, branchLimit: stri
     items,
     invoice: invoice ?? null,
     history: events,
-    // Only customers can order in the app and agent-assisted ordering is not built, so no agent can have placed one.
-    placed_by: viaApp
+    // An app order is placed by the customer, or by their field agent after checking the customer's NIC and mobile (v1.1 M6).
+    placed_by: order.placed_by_agent_id
+      ? { type: 'agent' as const, name: (order.placed_by_agent_name as string) || null }
+      : viaApp
       ? { type: 'customer_app' as const, name: (order.account_name as string) || (order.customer_name as string) || null }
       : { type: 'pos_staff' as const, name: (order.sales_staff_name as string) || creator },
-    on_behalf_of: viaApp ? null : (order.customer_name as string),
+    on_behalf_of: order.placed_by_agent_id ? ((order.account_name as string) || (order.customer_name as string)) : viaApp ? null : (order.customer_name as string),
   }
 }
 

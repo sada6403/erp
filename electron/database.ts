@@ -206,6 +206,10 @@ function runMigrations(): void {
     ['customer_orders', 'estimated_delivery_date',  "TEXT"],
     ['customer_orders', 'status_history',           "TEXT"],
     ['customer_orders', 'payment_reference',        "TEXT"],
+    // Agent-assisted ordering (v1.1 M6): who placed the order for whom, and the id of the wallet line that will pay for it.
+    ['customer_orders', 'placed_by_agent_id',       "TEXT"],
+    ['customer_orders', 'on_behalf_of_customer_id', "TEXT"],
+    ['customer_orders', 'wallet_transaction_id',    "TEXT"],
     ['customer_orders', 'invoice_id',               "TEXT"],
     ['invoices', 'source_order_id',                 "TEXT"],
     ['invoices', 'delivery_fee',                    "REAL NOT NULL DEFAULT 0"],

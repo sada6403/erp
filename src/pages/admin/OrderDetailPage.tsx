@@ -61,7 +61,9 @@ export default function OrderDetailPage() {
   const items: Order[] = order.items || []
   const subtotal = items.reduce((sum, i) => sum + Number(i.line_total || 0), 0)
   const invoice: Order | null = order.invoice
-  const placedBy = order.placed_by?.type === 'customer_app'
+  const placedBy = order.placed_by?.type === 'agent'
+    ? `${order.placed_by.name || 'Field agent'} (agent, mobile app, after checking the customer's NIC and mobile)`
+    : order.placed_by?.type === 'customer_app'
     ? `${order.placed_by.name || 'Customer'} (customer, mobile app)`
     : order.placed_by?.name ? `${order.placed_by.name} (POS staff)` : 'POS staff (name not recorded)'
 

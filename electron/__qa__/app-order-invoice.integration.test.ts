@@ -227,6 +227,46 @@ describe('Convert app order to invoice', () => {
     expect(sent.invoice_id).toBe(res.data.id)
   })
 
+  const walletOf = () => db.prepare(`SELECT id, balance FROM smartbuy_wallet WHERE customer_id='ao-cust'`).get() as { id: string; balance: number } | undefined
+  const queueOrder = (table: string) => (db.prepare(`SELECT table_name, record_id FROM sync_queue WHERE table_name IN ('smartbuy_wallet_transactions','smartbuy_wallet','payments') ORDER BY rowid`).all() as { table_name: string; record_id: string }[])
+    .filter(r => r.table_name === table)
+
+  it('an app order paid partly from the Smart Buy wallet takes that money with the reserved ledger id and leaves the rest due', async () => {
+    sharedStoreData.app_settings = { business_type: 'supermarket' }
+    db.prepare(`INSERT OR REPLACE INTO smartbuy_wallet (id, customer_id, balance) VALUES ('ao-w','ao-cust',500)`).run()
+    seedStockedProduct('ao-w-p1', 100, [{ qty: 10, cost: 60, date: '2026-01-01' }])
+    seedAppOrder('ao-w-o1', 'ao-w-p1', 4, 100, { delivery_fee: 50 }) // 400 of products + 50 delivery
+    db.prepare(`UPDATE customer_orders SET wallet_amount=200, wallet_transaction_id='wtx-ao-w1' WHERE id='ao-w-o1'`).run()
+
+    const res = await call('orders:convertToInvoice', 'ao-w-o1')
+    expect(res.success, JSON.stringify(res)).toBe(true)
+    const inv = db.prepare('SELECT total_amount, paid_amount, due_amount FROM invoices WHERE id=?').get(res.data.id) as any
+    expect(inv).toMatchObject({ total_amount: 450, paid_amount: 200, due_amount: 250 }) // delivery and the rest: cash on delivery
+    const debit = db.prepare(`SELECT * FROM smartbuy_wallet_transactions WHERE id='wtx-ao-w1'`).get() as any
+    expect(debit).toMatchObject({ transaction_type: 'debit', amount: 200, invoice_id: res.data.id, customer_id: 'ao-cust' })
+    const pays = db.prepare('SELECT method, amount, wallet_transaction_id FROM payments WHERE invoice_id=?').all(res.data.id) as any[]
+    expect(pays).toEqual([{ method: 'smartbuy_wallet', amount: 200, wallet_transaction_id: 'wtx-ao-w1' }])
+    expect(walletOf()!.balance).toBe(300)
+    // the ledger line goes to the cloud before the wallet row (the cloud recomputes the balance from the ledger)
+    const rows = db.prepare(`SELECT table_name FROM sync_queue WHERE table_name IN ('smartbuy_wallet_transactions','smartbuy_wallet') ORDER BY rowid`).all() as any[]
+    expect(rows.map(r => r.table_name).slice(-2)).toEqual(['smartbuy_wallet_transactions', 'smartbuy_wallet'])
+    expect(queueOrder('smartbuy_wallet_transactions').some(r => r.record_id === 'wtx-ao-w1')).toBe(true)
+  })
+
+  it('when the wallet cannot cover its part on this PC, nothing is invoiced and the order stays as it was', async () => {
+    sharedStoreData.app_settings = {}
+    db.prepare(`UPDATE smartbuy_wallet SET balance=10 WHERE customer_id='ao-cust'`).run()
+    seedStockedProduct('ao-w-p2', 100, [{ qty: 10, cost: 60, date: '2026-01-01' }])
+    seedAppOrder('ao-w-o2', 'ao-w-p2', 2, 100)
+    db.prepare(`UPDATE customer_orders SET wallet_amount=150, wallet_transaction_id='wtx-ao-w2' WHERE id='ao-w-o2'`).run()
+    const res = await call('orders:convertToInvoice', 'ao-w-o2')
+    expect(res.success).toBe(false)
+    expect(res.error).toMatch(/wallet.*Nothing was invoiced/i)
+    expect(db.prepare(`SELECT COUNT(*) c FROM invoices WHERE source_order_id='ao-w-o2'`).get()).toEqual({ c: 0 })
+    expect(stockOf('ao-w-p2')).toBe(10)
+    expect(walletOf()!.balance).toBe(10)
+  })
+
   it('creates exactly one invoice on a double click', async () => {
     sharedStoreData.app_settings = {}
     seedStockedProduct('ao-p2', 50, [{ qty: 10, cost: 30, date: '2026-01-01' }])

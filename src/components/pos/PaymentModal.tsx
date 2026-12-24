@@ -992,7 +992,8 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
           )}
 
           {/* SmartBuy Wallet payment */}
-          {!isSupermarket && isRetail && method !== 'installment' && (
+          {/* A supermarket with Smart Buy (TK) can take wallet payments too: the box shows once the customer has wallet money. */}
+          {(!isSupermarket || walletBalance > 0) && isRetail && method !== 'installment' && (
             <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border)', background: 'color-mix(in srgb, #14b8a6 6%, transparent)' }}>
               <div className="flex items-center gap-2 mb-2">
                 <Wallet size={15} className="text-teal-400" />

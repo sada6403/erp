@@ -164,6 +164,13 @@ describe('orders:get', () => {
     expect(data).not.toHaveProperty('delivery_otp_hash')
   })
 
+  it('names the field agent who placed an order for a customer, and the customer it was placed for', async () => {
+    order('app-by-agent', { channel: 'app', customer_id: 'cust-1', customer_name: 'Recipient Rani', placed_by_agent_id: 'agent-1', on_behalf_of_customer_id: 'cust-1' })
+    const { data } = await call('orders:get', 'app-by-agent')
+    expect(data.placed_by).toEqual({ type: 'agent', name: 'Delivery Dan' })
+    expect(data.on_behalf_of).toBe('Nimal Perera')
+  })
+
   it('names the staff member for a counter order and hides another branch', async () => {
     cashierA()
     const created = await call('orders:create', { customer_name: 'Walk In', items: [{ product_id: 'p-soap', quantity: 2, unit_price: 5 }] })
