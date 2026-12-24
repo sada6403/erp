@@ -57,6 +57,7 @@ export const qk = {
     memberWallet: (id: string) => ['agent', 'member', id, 'wallet'] as const,
     memberBills: (id: string) => ['agent', 'member', id, 'bills'] as const,
     memberDraws: (id: string) => ['agent', 'member', id, 'draws'] as const,
+    memberProxyOrders: (id: string) => ['agent', 'member', id, 'proxy-orders'] as const,
     commission: (month: string) => ['agent', 'commission', month] as const,
     bill: (id: string) => ['agent', 'bill', id] as const,
     // sales force (kept under the agent root: cached for offline reading, wiped on logout)

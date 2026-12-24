@@ -98,6 +98,7 @@ import type {
   VisitsTodayResponse,
 } from '@contracts/staff';
 import type { AgentBillDto } from './localTypes';
+import type { ProxyOrderRequest, ProxyOrdersResponse, ProxySessionDto, ProxyVerifyRequest } from '@contracts/agent';
 import { getClient } from './instance';
 
 /**
@@ -230,6 +231,13 @@ export const agentApi = {
   memberWallet: (id: string) => get<MemberWalletResponse>(`/agent/members/${encodeURIComponent(id)}/wallet`),
   memberBills: (id: string, cursor?: string) => get<MemberBillsResponse>(`/agent/members/${encodeURIComponent(id)}/bills`, { cursor }),
   memberDraws: (id: string) => get<MemberDrawsResponse>(`/agent/members/${encodeURIComponent(id)}/draws`),
+  // Buy for customer (v1.1 M6): verify NIC + mobile, then quote / order inside the returned session.
+  proxyStart: (memberId: string, body: ProxyVerifyRequest) => post<ProxySessionDto>(`/agent/members/${encodeURIComponent(memberId)}/proxy-session`, body),
+  proxyQuote: (sessionId: string, body: QuoteRequest) => post<QuoteResponse>(`/agent/proxy/${encodeURIComponent(sessionId)}/quote`, body),
+  proxyOrder: (sessionId: string, body: ProxyOrderRequest, idempotencyKey: string) =>
+    post<CreateOrderResponse>(`/agent/proxy/${encodeURIComponent(sessionId)}/orders`, body, { 'Idempotency-Key': idempotencyKey }),
+  proxyEnd: async (sessionId: string) => { await c().delete(`/agent/proxy/${encodeURIComponent(sessionId)}`); },
+  memberProxyOrders: (memberId: string) => get<ProxyOrdersResponse>(`/agent/members/${encodeURIComponent(memberId)}/proxy-orders`),
   commission: (month?: string) => get<CommissionResponse>('/agent/commission', { month }),
   deliveries: () => get<AgentDeliveriesResponse>('/agent/deliveries'),
   deliveryStatus: (id: string, body: DeliveryStatusRequest) =>

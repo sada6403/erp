@@ -1,3 +1,4 @@
+import { liveSession, useOnBehalfStore } from '@/store/onBehalfStore';
 import React, { useState } from 'react';
 import { Image } from 'expo-image';
 import { TextInput, View } from 'react-native';
@@ -30,9 +31,11 @@ export default function CartScreen() {
   const [code, setCode] = useState('');
   const [msg, setMsg] = useState<'ok' | 'bad' | null>(couponCode ? 'ok' : null);
 
+  const onBehalf = liveSession(useOnBehalfStore((s) => s.session));
   const proceed = () =>
     guard(() => {
-      if (!loggedIn) {
+      if (onBehalf) router.push('/buy-checkout' as never);
+      else if (!loggedIn) {
         setPending('/checkout');
         router.push('/login');
       } else router.push('/checkout');

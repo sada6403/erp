@@ -22,7 +22,7 @@ import { errorMessage } from '@/lib/errors';
 import { toAppError } from '@/api/client';
 import { addressSchema, type AddressForm } from '@/features/auth/schemas';
 import { useAddresses, useBranches, useCreateAddress, useCreateOrder, useQuote } from '@/features/shop/hooks';
-import { useModules, useServerActionGuard, useServerStatus } from '@/features/common/hooks';
+import { useServerActionGuard, useServerStatus } from '@/features/common/hooks';
 import { DEV_COUPON, couponAvailable } from '@/features/shop/coupon';
 
 /** Checkout steps 2 (address + branch) and 3 (payment + server quote + place order). */
@@ -37,7 +37,6 @@ export default function CheckoutScreen() {
   const setBranchName = useSessionStore((s) => s.setBranchName);
   const showToast = useUiStore((s) => s.showToast);
   const guard = useServerActionGuard();
-  const modules = useModules();
   const { data: status } = useServerStatus();
 
   const [step, setStep] = useState<2 | 3>(2);
@@ -45,6 +44,8 @@ export default function CheckoutScreen() {
   const [pickedBranch, setBranchId] = useState<string | undefined>();
   const [method, setMethod] = useState<PaymentMethod>('cod');
   const [reference, setReference] = useState('');
+  const [useWallet, setUseWallet] = useState(false);
+  const [walletText, setWalletText] = useState('');
   const [adding, setAdding] = useState(false);
   const idemKey = useRef(uuid());
 
@@ -70,6 +71,11 @@ export default function CheckoutScreen() {
   if (!loggedIn) return <Redirect href="/login" />;
   if (lines.length === 0) return <Redirect href="/cart" />;
 
+  // Smart Buy wallet (products only, never the delivery fee). The server says how much may be used; it is reserved when the
+  // order is placed and taken when the shop invoices it.
+  const offer = quote.data?.wallet.eligible ? quote.data.wallet : null;
+  const typedWallet = Number(walletText.replace(/,/g, ''));
+  const walletAmount = useWallet && offer ? Math.min(Math.max(0, Number.isFinite(typedWallet) ? typedWallet : 0), offer.max_usable) : 0;
   const bankEnabled = status?.bank_transfer.enabled ?? false;
   const selectedBranch = branches.data?.items.find((b) => b.id === branchId);
 
@@ -90,7 +96,7 @@ export default function CheckoutScreen() {
       try {
         const order = await createOrder.mutateAsync({
           key: idemKey.current,
-          body: { items: toQuoteItems(lines), branch_id: branchId, address_id: addressId, payment_method: method, payment_reference: method === 'bank_transfer' ? reference || undefined : undefined, expected_total: quote.data.total },
+          body: { items: toQuoteItems(lines), branch_id: branchId, address_id: addressId, payment_method: method, payment_reference: method === 'bank_transfer' ? reference || undefined : undefined, expected_total: quote.data.total, wallet_amount: walletAmount > 0 ? walletAmount : undefined },
         });
         clearCart();
         idemKey.current = uuid();
@@ -98,7 +104,7 @@ export default function CheckoutScreen() {
         router.replace({ pathname: '/order-confirmed', params: { id: order.id } });
       } catch (e) {
         const err = toAppError(e);
-        if (err.code === 'PRICE_CHANGED' || err.code === 'OUT_OF_STOCK') quote.refetch();
+        if (err.code === 'PRICE_CHANGED' || err.code === 'OUT_OF_STOCK' || err.code === 'WALLET_INSUFFICIENT') quote.refetch();
         showToast(errorMessage(e, t));
       }
     });
@@ -242,22 +248,29 @@ export default function CheckoutScreen() {
                 </Text>
               </View>
             </Pressable>
-            {/* Wallet payment has no backend yet: drawn like the demo, disabled. */}
-            {modules.smartbuy ? (
-              <View style={[optionStyle(false), { opacity: 0.55 }]} accessibilityState={{ disabled: true }}>
-                {radio(false)}
+            {/* Smart Buy wallet: offered only when the server says this customer has usable wallet money. */}
+            {offer ? (
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: useWallet }}
+                onPress={() => {
+                  const next = !useWallet;
+                  setUseWallet(next);
+                  setWalletText(next ? String(offer.max_usable) : '');
+                  idemKey.current = uuid();
+                }}
+                style={optionStyle(useWallet)}
+              >
                 <View style={{ flex: 1 }}>
                   <Text size={13} weight={700}>
                     {t('checkout.wallet')}
                   </Text>
                   <Text size={11} color="textMuted" style={{ marginTop: 2 }}>
-                    {t('checkout.walletBody')}
-                  </Text>
-                  <Text size={10} weight={700} color="primary" style={{ marginTop: 4 }}>
-                    {t('soon.badge')}
+                    {t('checkout.walletUsable', { amount: formatRs(offer.max_usable, { decimals: 2 }) })}
                   </Text>
                 </View>
-              </View>
+                <Text size={16}>{useWallet ? '☑' : '☐'}</Text>
+              </Pressable>
             ) : null}
             {/* Bank slip: selectable only when the company enabled bank transfer, otherwise drawn but disabled. */}
             <Pressable
@@ -284,6 +297,9 @@ export default function CheckoutScreen() {
             </Pressable>
           </View>
           {method === 'bank_transfer' ? <Field label={t('checkout.bankRef')} value={reference} onChangeText={setReference} /> : null}
+          {useWallet && offer ? (
+            <Field label={t('checkout.walletAmount')} value={walletText} keyboardType="decimal-pad" onChangeText={(v) => { setWalletText(v); idemKey.current = uuid(); }} />
+          ) : null}
 
           <Card padding={14} radius={radii.lg} style={{ marginBottom: 16 }}>
             {quote.isLoading ? (
@@ -312,6 +328,12 @@ export default function CheckoutScreen() {
                     {formatRs(Math.max(0, quote.data.total - devDiscount))}
                   </Text>
                 </View>
+                {walletAmount > 0 ? (
+                  <>
+                    {row(t('checkout.fromWallet'), `−${formatRs(walletAmount, { decimals: 2 })}`, { success: true })}
+                    {row(t('checkout.payOnDelivery'), formatRs(Math.max(0, quote.data.total - devDiscount - walletAmount), { decimals: 2 }))}
+                  </>
+                ) : null}
               </>
             )}
           </Card>

@@ -7,13 +7,14 @@ import { useModules } from '@/features/common/hooks';
 import { isManagerLevel, useStaffDashboard } from '@/features/staff/hooks';
 import { AppHeader, RoleTabBar } from './Shell';
 import { OfflineBanner } from './Overlays';
+import { OnBehalfBanner } from './OnBehalfBanner';
 
 /** Expo Router only renders routes declared in the navigator, so each role lists its screens. */
 const SCREENS: Record<NavRole, string[]> = {
-  customer: ['index', 'cart', 'catalog', 'checkout', 'categories', 'flash-deals', 'orders/index', 'smartbuy-promo', 'order-confirmed', 'orders/[id]', 'product/[id]'],
+  customer: ['index', 'cart', 'catalog', 'checkout', 'categories', 'flash-deals', 'orders/index', 'smartbuy-promo', 'order-confirmed', 'orders/[id]', 'product/[id]', 'buy-checkout'],
   smartbuy: ['schemes', 'draws', 'draw-video/[id]', 'wallet', 'spend', 'statement'],
   manager: ['mgr-dashboard', 'mgr-team', 'mgr-person/[id]', 'mgr-me'],
-  agent: ['deliveries/index', 'deliveries/[id]', 'members/index', 'members/[id]', 'add-member', 'commission', 'bill/index', 'bill/[id]', 'visits', 'team'],
+  agent: ['deliveries/index', 'deliveries/[id]', 'members/index', 'members/[id]', 'add-member', 'commission', 'bill/index', 'bill/[id]', 'visits', 'team', 'buy-for'],
 };
 
 /**
@@ -50,6 +51,7 @@ export function RoleLayout({ role }: { role: NavRole }) {
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.surface }}>
       <AppHeader />
+      <OnBehalfBanner />
       <OfflineBanner />
       <Tabs
         backBehavior="history"

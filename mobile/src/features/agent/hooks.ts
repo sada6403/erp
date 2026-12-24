@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AgentDeliveriesResponse, AgentDeliveryDto } from '@contracts/agent';
+import type { AgentDeliveriesResponse, AgentDeliveryDto, ProxyOrderRequest, ProxyVerifyRequest } from '@contracts/agent';
+import type { QuoteRequest } from '@contracts/orders';
 import { agentApi } from '@/api/endpoints';
 import type { DeliveryOfflineOtp } from '@/api/localTypes';
 import type { AgentExtras, CommissionView, MemberView } from './types';
@@ -103,4 +104,35 @@ export function useCompleteDelivery() {
       return 'ok';
     },
   });
+}
+
+// -- Buy for customer (v1.1 M6) ---------------------------------------------------
+export function useProxyStart() {
+  return useMutation({ mutationFn: ({ memberId, body }: { memberId: string; body: ProxyVerifyRequest }) => agentApi.proxyStart(memberId, body) });
+}
+
+/** Server quote for the customer being bought for (their wallet, the shop's prices). Never persisted. */
+export function useProxyQuote(sessionId: string | undefined, req: QuoteRequest | null, hash: string) {
+  const offline = useUiStore(selectIsOffline);
+  return useQuery({
+    queryKey: ['proxy-quote', sessionId ?? '', hash],
+    queryFn: () => agentApi.proxyQuote(sessionId as string, req as QuoteRequest),
+    enabled: !!sessionId && !!req && req.items.length > 0 && !offline,
+    networkMode: 'online',
+    gcTime: 0,
+    staleTime: 15_000,
+  });
+}
+
+export function useProxyOrder(memberId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sessionId, body, key }: { sessionId: string; body: ProxyOrderRequest; key: string }) => agentApi.proxyOrder(sessionId, body, key),
+    onSuccess: () => { if (memberId) void qc.invalidateQueries({ queryKey: qk.agent.memberProxyOrders(memberId) }); },
+  });
+}
+
+export function useMemberProxyOrders(id: string | undefined) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+  return useQuery({ queryKey: qk.agent.memberProxyOrders(id ?? ''), queryFn: () => agentApi.memberProxyOrders(id as string), enabled });
 }

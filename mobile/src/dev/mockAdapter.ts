@@ -78,7 +78,7 @@ function seed() {
         id: d.id, order_number: d.id, status: 'dispatched', stage: 'out_for_delivery', payment_method: 'cod', payment_status: 'pending',
         total_amount: d.amount, item_count: items.length, created_at: DEMO_TRACKING.steps[0].at ?? NOW(), estimated_delivery_date: NOW(), branch_id: 'b1',
         branch_name: DEMO_AGENT.branchName, items, subtotal, delivery_fee: DEMO_DELIVERY_FEE, address: d.address, notes: null, needs_call_confirmation: false,
-        can_cancel: false, delivery_otp: d.otp, agent: { name: DEMO_AGENT.name, phone: DEMO_AGENT.phone, code: DEMO_AGENT.code },
+        can_cancel: false, delivery_otp: d.otp, agent: { name: DEMO_AGENT.name, phone: DEMO_AGENT.phone, code: DEMO_AGENT.code }, wallet_amount: 0, placed_by_agent: null,
       });
     }
   }
@@ -89,7 +89,7 @@ function seed() {
     created_at: '2026-10-05T10:00:00.000Z', estimated_delivery_date: '2026-10-05T10:00:00.000Z', branch_id: 'b1', branch_name: DEMO_AGENT.branchName,
     items: [{ ...chair, product_id: productId(4), name: 'Plantation Solid Teak Wood Dining Chair', quantity: 1, unit_price: 12000, line_total: 12000 }],
     subtotal: 12000, delivery_fee: 0, address: DEMO_ADDRESSES[0].line1, notes: null, needs_call_confirmation: false, can_cancel: false, delivery_otp: null,
-    agent: { name: DEMO_AGENT.name, phone: DEMO_AGENT.phone, code: DEMO_AGENT.code },
+    agent: { name: DEMO_AGENT.name, phone: DEMO_AGENT.phone, code: DEMO_AGENT.code }, wallet_amount: 0, placed_by_agent: null,
   });
 }
 
@@ -198,7 +198,7 @@ on('POST', '/orders', ({ body }) => {
     id: `o-${n}-${Date.now()}`, order_number: `ONL-${1030 + n}`, status: 'pending', stage: 'placed', payment_method: b.payment_method, payment_status: 'pending',
     total_amount: q.total, item_count: items.length, created_at: NOW(), estimated_delivery_date: NOW(), branch_id: q.branch_id, branch_name: DEMO_AGENT.branchName,
     items, subtotal: q.subtotal, delivery_fee: q.delivery_fee, address: db.addresses.find((a) => a.id === b.address_id)?.line1 ?? null, notes: null,
-    needs_call_confirmation: false, can_cancel: true, delivery_otp: String(1000 + Math.floor(Math.random() * 9000)), agent: null,
+    needs_call_confirmation: false, can_cancel: true, delivery_otp: String(1000 + Math.floor(Math.random() * 9000)), agent: null, wallet_amount: 0, placed_by_agent: null,
   };
   db.orders.unshift(o);
   return o;

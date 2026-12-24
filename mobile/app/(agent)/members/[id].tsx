@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Linking, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import type { MemberCycleDto } from '@contracts/agent';
 import { useTheme } from '@/theme';
@@ -10,7 +10,7 @@ import { Badge, Card, ErrorState, SectionHeader, SkeletonList } from '@/componen
 import { Screen } from '@/components/Shell';
 import { formatQty, formatRs } from '@/lib/money';
 import { formatDate } from '@/lib/format';
-import { useMemberBills, useMemberCycles, useMemberDraws, useMemberProfile, useMemberWallet } from '@/features/agent/hooks';
+import { useMemberBills, useMemberCycles, useMemberDraws, useMemberProfile, useMemberProxyOrders, useMemberWallet } from '@/features/agent/hooks';
 
 const SHORT = 6;
 
@@ -24,6 +24,8 @@ export default function MemberProfileScreen() {
   const bills = useMemberBills(id);
   const draws = useMemberDraws(id);
   const wallet = useMemberWallet(id);
+  const router = useRouter();
+  const proxyOrders = useMemberProxyOrders(id);
   const [allCycles, setAllCycles] = useState(false);
   const [allBills, setAllBills] = useState(false);
   const [allTxns, setAllTxns] = useState(false);
@@ -59,6 +61,22 @@ export default function MemberProfileScreen() {
         <Text size={12} color="textMuted" style={{ marginTop: 2 }}>{`${p.personal.scheme_name}${p.personal.scheme_number ? ` • ${p.personal.scheme_number}` : ''}`}</Text>
         <Text size={11} color="textMuted" style={{ marginTop: 2 }}>{t('memberProfile.readOnly')}</Text>
       </View>
+
+      <Button label={t('buyFor.button')} icon={'🛒'} fullWidth onPress={() => router.push({ pathname: '/buy-for', params: { id } })} />
+      {(proxyOrders.data?.items.length ?? 0) > 0 ? (
+        <Card>
+          <SectionHeader icon={'📦'} title={t('buyFor.ordersTitle')} />
+          {proxyOrders.data?.items.slice(0, 5).map((o) => (
+            <View key={o.id} style={{ paddingVertical: 4 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text size={12} weight={700} mono>{o.order_number}</Text>
+                <Text size={12} weight={700}>{formatRs(o.total_amount, { decimals: 2 })}</Text>
+              </View>
+              <Text size={11} color="textMuted">{`${formatDate(o.created_at)} • ${t(`buyFor.status.${o.status}`, { defaultValue: o.status })}${o.wallet_amount > 0 ? ` • ${t('buyFor.walletPart', { amount: formatRs(o.wallet_amount, { decimals: 2 }) })}` : ''}`}</Text>
+            </View>
+          ))}
+        </Card>
+      ) : null}
 
       <Card>
         <SectionHeader icon={'👤'} title={t('memberProfile.personal')} />
