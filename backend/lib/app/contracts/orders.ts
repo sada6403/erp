@@ -38,8 +38,11 @@ export interface QuoteResponse {
   can_order: boolean
   ordering_enabled: boolean
   payment_methods: PaymentMethod[]
-  /** Wallet payment arrives in a later update */
-  wallet: { eligible: false }
+  /**
+   * Smart Buy wallet, for products only (never the delivery fee). `max_usable` = what this cart may pay from the wallet
+   * now: the smaller of the product subtotal and the money no other order or till has reserved.
+   */
+  wallet: { eligible: false } | { eligible: true; balance: number; reserved: number; max_usable: number }
   estimated_delivery_date: string | null
 }
 
@@ -56,6 +59,8 @@ export interface CreateOrderRequest {
   payment_reference?: string
   /** Total the customer saw; if it differs from the server total the order is rejected with PRICE_CHANGED */
   expected_total?: number
+  /** Smart Buy wallet money to spend on the products (the rest is paid by `payment_method`). Reserved now, taken when the shop invoices the order. */
+  wallet_amount?: number
 }
 
 export type OrderStatus =
@@ -103,6 +108,10 @@ export interface OrderDto extends OrderSummaryDto {
   /** 4-digit code the customer tells the delivery agent. Only the owner sees it. */
   delivery_otp: string | null
   agent: { name: string; phone: string | null; code: string } | null
+  /** Smart Buy wallet money reserved for (and, once invoiced, paid to) this order. */
+  wallet_amount: number
+  /** Set when an agent placed this order for the customer (v1.1 M6). */
+  placed_by_agent: { name: string } | null
 }
 export type CreateOrderResponse = OrderDto
 export interface OrdersListResponse {

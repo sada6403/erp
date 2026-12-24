@@ -7,8 +7,8 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export const POST = appRoute({ auth: 'user', roles: ['customer'], limiter: 'order' }, async (c): Promise<QuoteResponse> => {
-  const { company, body } = need(c)
+  const { company, user, body } = need(c)
   const b = await body()
   only(b, ['items', 'branch_id', 'address_id', 'payment_method'])
-  return buildQuote(company, parseCart(b.items), optStr(b.branch_id, 'branch_id', 191))
+  return buildQuote(company, parseCart(b.items), optStr(b.branch_id, 'branch_id', 191), user.customerId)
 })

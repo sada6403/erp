@@ -31,6 +31,9 @@ try {
   // Adds bills, a wallet debit and a pending collection to the seeded agent's members (removed afterwards), so it runs apart.
   const mp = run(['--env-file=.env', '--test', 'tests/member-profile.test.mjs'])
   code = code || (mp.status ?? 1)
+  // Buy for customer (M6): adds members, a wallet, orders and holds for the seeded agent (removed afterwards), so it runs apart.
+  const bf = run(['--env-file=.env', '--test', 'tests/buy-for-customer.test.mjs'])
+  code = code || (bf.status ?? 1)
   // Wipes the test tenant's business data, so it runs alone and last.
   const c = run(['--env-file=.env', '--test', 'tests/clear-data.test.mjs'])
   code = code || (c.status ?? 1)

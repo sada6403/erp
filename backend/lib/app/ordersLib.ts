@@ -11,7 +11,9 @@ import {
   VISIBLE_SQL, imageVariantUrl, lineMoney, loadStock, loadVariants, managesStock, netPriceOf, priceOf, taxRateOf, variantBase, variantPrice, withTax,
   type DbLike, type ProductRow,
 } from './catalogLib'
-import { getSettings, flag } from './settings'
+import { getSettings, getModules, flag } from './settings'
+import { availableWalletCents, holdWalletAmountInTxn, releaseWalletHold, WalletRequestError } from '../walletSync'
+import type { QueryClient } from '../db'
 import { deliveryOtp, deliveryOtpHash, sha256 } from './security'
 import { unitInfo } from './units'
 import { enqueueNotification } from './notify'
@@ -130,7 +132,17 @@ export async function priceCart(
   return { priced, subtotal: round2(subtotal), canOrder }
 }
 
-export async function buildQuote(company: AppCompany, items: CartLineInput[], branchIdIn?: string | null): Promise<QuoteResponse> {
+const RESERVE_HOURS = 24 * 14
+
+/** What the Smart Buy wallet can pay for a cart of this subtotal: products only, from money nothing else has reserved. */
+export async function walletOffer(company: AppCompany, customerId: string | null, subtotal: number): Promise<QuoteResponse['wallet']> {
+  if (!customerId || !(await getModules(company)).smartbuy) return { eligible: false }
+  const w = await availableWalletCents(company.tp as unknown as QueryClient, customerId, false)
+  if (w.ledger <= 0) return { eligible: false }
+  return { eligible: true, balance: w.ledger / 100, reserved: w.held / 100, max_usable: Math.min(w.available / 100, Math.floor(subtotal * 100) / 100) }
+}
+
+export async function buildQuote(company: AppCompany, items: CartLineInput[], branchIdIn?: string | null, walletCustomerId: string | null = null): Promise<QuoteResponse> {
   const settings = await getSettings(company)
   const branchId = await resolveBranch(company.tp, branchIdIn, settings)
   const { priced, subtotal, canOrder } = await priceCart(company.tp, items, branchId)
@@ -145,7 +157,7 @@ export async function buildQuote(company: AppCompany, items: CartLineInput[], br
     can_order: canOrder && ordering,
     ordering_enabled: ordering,
     payment_methods: flag(settings.bank_transfer_enabled) ? ['cod', 'bank_transfer'] : ['cod'],
-    wallet: { eligible: false },
+    wallet: await walletOffer(company, walletCustomerId, subtotal),
     estimated_delivery_date: days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null,
   }
 }
@@ -194,27 +206,46 @@ export function parseAddressInput(o: Record<string, unknown>): AddrInput & {
   }
 }
 
+/** The customer's own details, unless the agent typed a delivery address. */
+function proxyAddress(proxy: ProxyCtx, body: Record<string, unknown>): AddrInput {
+  if (body.address_id) fail(400, 'VALIDATION', 'address_id is not used when buying for a customer')
+  if (body.address && typeof body.address === 'object') return parseAddressInput(body.address as Record<string, unknown>)
+  if (!proxy.customerPhone || !proxy.customerAddress || proxy.customerAddress.trim().length < 3) {
+    fail(400, 'VALIDATION', 'The customer has no address on record. Enter the delivery address.')
+  }
+  return { recipient_name: proxy.customerName, phone: proxy.customerPhone, line1: proxy.customerAddress.trim().slice(0, 200), line2: null, city: '', district: null, postal_code: null }
+}
+
 function isDup(e: unknown): boolean {
   return /ER_DUP_ENTRY|Duplicate entry/i.test(String((e as Error)?.message ?? e))
 }
 
+/** An agent placing the order for one of their own verified members (v1.1 M6). The caller has already checked ownership and the session. */
+export interface ProxyCtx {
+  agentId: string; agentName: string; memberId: string; customerId: string
+  customerName: string; customerPhone: string | null; customerAddress: string | null
+}
+
 export async function createOrder(
-  company: AppCompany, user: AppUserCtx, body: Record<string, unknown>, idemKey: string, origin: string
+  company: AppCompany, user: AppUserCtx, body: Record<string, unknown>, idemKey: string, origin: string, proxy: ProxyCtx | null = null
 ): Promise<{ status: number; body: OrderDto }> {
-  only(body, ['items', 'branch_id', 'address_id', 'address', 'payment_method', 'notes', 'payment_reference', 'expected_total'])
+  only(body, ['items', 'branch_id', 'address_id', 'address', 'payment_method', 'notes', 'payment_reference', 'expected_total', 'wallet_amount'])
   const settings = await getSettings(company)
   if (!flag(settings.ordering_enabled)) fail(403, 'ORDERING_DISABLED', settings.maintenance_message || 'Ordering is paused right now.')
   const pm = body.payment_method
-  const methods: PaymentMethod[] = flag(settings.bank_transfer_enabled) ? ['cod', 'bank_transfer'] : ['cod']
+  const methods: PaymentMethod[] = proxy ? ['cod'] : flag(settings.bank_transfer_enabled) ? ['cod', 'bank_transfer'] : ['cod']
   if (typeof pm !== 'string' || !methods.includes(pm as PaymentMethod)) fail(400, 'VALIDATION', `payment_method must be one of: ${methods.join(', ')}`)
   const items = parseCart(body.items)
   const notes = optStr(body.notes, 'notes', 500)
   const paymentRef = optStr(body.payment_reference, 'payment_reference', 200)
   const expectedTotal = optNum(body.expected_total, 'expected_total', 0, 1e9)
-  const addr = await resolveAddress(company, user, body)
+  const walletRaw = optNum(body.wallet_amount, 'wallet_amount', 0, 1e9) ?? 0
+  const walletAmount = round2(walletRaw)
+  if (Math.abs(walletRaw - walletAmount) > 1e-9) fail(400, 'VALIDATION', 'wallet_amount can have at most 2 decimals')
+  const addr = proxy ? proxyAddress(proxy, body) : await resolveAddress(company, user, body)
   const branchId = await resolveBranch(company.tp, optStr(body.branch_id, 'branch_id', 191), settings)
 
-  const hash = sha256(JSON.stringify({ items, branchId, addr, pm, notes, paymentRef }))
+  const hash = sha256(JSON.stringify({ items, branchId, addr, pm, notes, paymentRef, walletAmount, onBehalf: proxy?.memberId ?? null }))
   const receiptWhere = [user.userId, 'order', idemKey]
   const existing = await company.tp.query<Record<string, unknown>>(
     `SELECT request_hash, response_status, response_body FROM app_request_receipts WHERE user_id = ? AND scope = ? AND idempotency_key = ?`, receiptWhere)
@@ -244,8 +275,30 @@ export async function createOrder(
       fail(409, 'PRICE_CHANGED', 'Prices changed. Please review your cart.', { total, subtotal, delivery_fee: fee })
     }
 
+    // Smart Buy wallet: products only, and only money nothing else has reserved. The reservation is taken inside this
+    // transaction (wallet row locked), so two orders cannot both spend the same rupees. The POS takes the money when it
+    // invoices the order (the ledger line then carries this id and frees the reservation).
+    const walletOwner = proxy ? proxy.customerId : user.customerId
+    let walletTxnId: string | null = null
+    if (walletAmount > 0) {
+      if (!(await getModules(company)).smartbuy) { await conn.query('ROLLBACK'); fail(403, 'MODULE_DISABLED', 'Smart Buy is not available.') }
+      if (!walletOwner) { await conn.query('ROLLBACK'); fail(409, 'WALLET_INSUFFICIENT', 'There is no Smart Buy wallet to pay from.') }
+      if (walletAmount > subtotal + 0.009) {
+        await conn.query('ROLLBACK')
+        fail(400, 'VALIDATION', 'The wallet can pay for products only, not the delivery fee', { max_wallet_amount: subtotal })
+      }
+      walletTxnId = randomUUID()
+      try {
+        await holdWalletAmountInTxn(conn as unknown as QueryClient, { transactionId: walletTxnId, customerId: walletOwner, amount: walletAmount, hours: RESERVE_HOURS })
+      } catch (e) {
+        await conn.query('ROLLBACK')
+        if (e instanceof WalletRequestError) fail(e.status === 409 ? 409 : 400, e.status === 409 ? 'WALLET_INSUFFICIENT' : 'VALIDATION', e.message)
+        throw e
+      }
+    }
+
     // Link / create the customer record (never auto-linked by phone: only trusted paths set customer_id).
-    let customerId = user.customerId
+    let customerId = proxy ? proxy.customerId : user.customerId
     if (!customerId) {
       customerId = randomUUID()
       await conn.query(`INSERT INTO customers (id, name, email, phone, address) VALUES (?, ?, ?, ?, ?)`,
@@ -254,13 +307,18 @@ export async function createOrder(
     }
 
     const reviewer = await conn.query<{ r: number }>(`SELECT is_review_account AS r FROM app_users WHERE id = ?`, [user.userId])
-    const orderNotes = Number(reviewer.rows[0]?.r) === 1 ? `[TEST ORDER - Play review] ${notes ?? ''}`.trim().slice(0, 500) : notes
+    const tagged = proxy ? `[Placed by agent ${proxy.agentName} for the customer] ${notes ?? ''}`.trim().slice(0, 500) : notes
+    const orderNotes = Number(reviewer.rows[0]?.r) === 1 ? `[TEST ORDER - Play review] ${tagged ?? ''}`.trim().slice(0, 500) : tagged
+    // The customer's own app account (if they have one) sees the order, gets its updates and can cancel it while it is pending.
+    const ownerUserId = proxy
+      ? (await conn.query<{ id: string }>(`SELECT id FROM app_users WHERE customer_id = ? AND deleted_at IS NULL ORDER BY created_at LIMIT 1`, [proxy.customerId])).rows[0]?.id ?? null
+      : user.userId
 
     orderId = randomUUID()
     const now = new Date().toISOString()
     const days = Number(settings.estimated_delivery_days) || 0
     const eta = days > 0 ? new Date(Date.now() + days * 86400000) : null
-    const needsCall = !user.phoneVerified && pm === 'cod' ? 1 : 0
+    const needsCall = proxy || (!user.phoneVerified && pm === 'cod') ? 1 : 0
     let orderNumber = ''
     for (let attempt = 0; attempt < 6; attempt++) {
       const mx = await conn.query<{ m: string | null }>(
@@ -271,10 +329,12 @@ export async function createOrder(
           `INSERT INTO customer_orders
             (id, order_number, branch_id, customer_id, customer_name, customer_phone, customer_address, status, payment_status,
              total_amount, paid_amount, notes, channel, app_user_id, delivery_fee, payment_method, delivery_otp_hash,
-             needs_call_confirmation, estimated_delivery_date, status_history, payment_reference)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'unpaid', ?, 0, ?, 'app', ?, ?, ?, ?, ?, ?, ?, ?)`,
+             needs_call_confirmation, estimated_delivery_date, status_history, payment_reference,
+             wallet_amount, wallet_transaction_id, placed_by_agent_id, on_behalf_of_customer_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'unpaid', ?, 0, ?, 'app', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [orderId, orderNumber, branchId, customerId, addr.recipient_name, addr.phone, addressText(addr), total, orderNotes,
-            user.userId, fee, pm, deliveryOtpHash(orderId), needsCall, eta, JSON.stringify([{ status: 'pending', at: now }]), paymentRef])
+            ownerUserId, fee, pm, deliveryOtpHash(orderId), needsCall, eta, JSON.stringify([{ status: 'pending', at: now }]), paymentRef,
+            walletAmount, walletTxnId, proxy?.agentId ?? null, proxy?.customerId ?? null])
         break
       } catch (e) {
         if (!isDup(e) || attempt === 5) throw e
@@ -295,13 +355,30 @@ export async function createOrder(
           [randomUUID(), orderId, user.userId, l.product_id, l.variant_id, branchId, l.quantity])
       }
     }
-    await enqueueNotification(conn, {
-      userId: user.userId, type: 'order_status', channel: 'orders', title: 'Order placed',
-      body: `Your order ${orderNumber} has been received. We will confirm it shortly.`,
-      url: `lankahome://orders/${orderId}`, dedupeKey: `order:${orderId}:pending`,
-      email: { type: 'order_placed', entityId: orderId },
-    })
-    const dto = await getOrderDto(conn, company, orderId, origin, true)
+    if (proxy) {
+      // The agent gets a confirmation; the customer (if they use the app) hears that an order was placed for them.
+      await enqueueNotification(conn, {
+        userId: user.userId, type: 'order_status', channel: 'orders', title: 'Order placed for your customer',
+        body: `Order ${orderNumber} for ${proxy.customerName} is waiting for the shop to confirm it.`,
+        url: `lankahome://members/${proxy.memberId}`, dedupeKey: `order:${orderId}:agent-placed`,
+      })
+      if (ownerUserId) {
+        await enqueueNotification(conn, {
+          userId: ownerUserId, type: 'order_status', channel: 'orders', title: 'An order was placed for you',
+          body: `Your agent ${proxy.agentName} placed order ${orderNumber}. We will confirm it shortly.`,
+          url: `lankahome://orders/${orderId}`, dedupeKey: `order:${orderId}:pending`,
+        })
+      }
+    } else {
+      await enqueueNotification(conn, {
+        userId: user.userId, type: 'order_status', channel: 'orders', title: 'Order placed',
+        body: `Your order ${orderNumber} has been received. We will confirm it shortly.`,
+        url: `lankahome://orders/${orderId}`, dedupeKey: `order:${orderId}:pending`,
+        email: { type: 'order_placed', entityId: orderId },
+      })
+    }
+    // The agent is not the owner: the delivery code stays with the customer.
+    const dto = await getOrderDto(conn, company, orderId, origin, !proxy)
     await conn.query(
       `INSERT INTO app_request_receipts (id, user_id, scope, idempotency_key, request_hash, response_status, response_body)
        VALUES (?, ?, 'order', ?, ?, 201, ?)`,
@@ -383,7 +460,14 @@ export async function mapOrder(db: DbLike, o: Record<string, unknown>, origin: s
     can_cancel: owner && CANCELLABLE.includes(status) && !o.invoice_id,
     delivery_otp: owner && open && String(o.channel) === 'app' ? deliveryOtp(String(o.id)) : null,
     agent: await loadAgent(db, o.assigned_agent_id),
+    wallet_amount: Number(o.wallet_amount) || 0,
+    placed_by_agent: o.placed_by_agent_id ? await placedByName(db, o.placed_by_agent_id) : null,
   }
+}
+
+async function placedByName(db: DbLike, agentId: unknown): Promise<{ name: string } | null> {
+  const a = await loadAgent(db, agentId)
+  return a ? { name: a.name } : null
 }
 
 export async function buildTracking(db: DbLike, o: Record<string, unknown>, owner = true): Promise<TrackingResponse> {
@@ -440,6 +524,13 @@ export async function requireInvoiced(db: DbLike, order: Record<string, unknown>
   if (!rows[0]) fail(409, 'ORDER_NOT_INVOICED', 'The branch has not invoiced this order yet. Ask the branch to create the invoice, then try again.')
 }
 
+const AGENT_TOLD: OrderStatus[] = ['confirmed', 'cancelled', 'delivered']
+const agentId = (o: Record<string, unknown>): string => String(o.placed_by_agent_id)
+async function memberIdOf(db: DbLike, agent: string, customerId: string): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(`SELECT id FROM chit_members WHERE agent_id = ? AND customer_id = ? ORDER BY created_at DESC LIMIT 1`, [agent, customerId])
+  return rows[0]?.id ?? ''
+}
+
 /** Append history + notify + release reservations when an order's status moved (idempotent). */
 export async function onOrderStatusChanged(db: DbLike, orderId: string): Promise<void> {
   const { rows } = await db.query<Record<string, unknown>>(`SELECT * FROM customer_orders WHERE id = ?`, [orderId])
@@ -453,11 +544,29 @@ export async function onOrderStatusChanged(db: DbLike, orderId: string): Promise
   if (converted || RELEASE_RESERVATION_ON.includes(status)) {
     await db.query(`UPDATE stock_reservations SET status = 'released' WHERE order_id = ? AND status IN ('active','committed')`, [orderId])
   }
+  // A cancelled order gives its wallet reservation back. (Once the shop has invoiced the order, the wallet line the POS
+  // sent already freed it, and cancelling the invoice returns the money through the normal refund.)
+  if (['cancelled', 'returned'].includes(status) && o.wallet_transaction_id) await releaseWalletHold(db as unknown as QueryClient, String(o.wallet_transaction_id))
   const history = parseJson<Array<{ status: string; at: string }>>(o.status_history, [])
   if (history.length && history[history.length - 1].status === status) return
   history.push({ status, at: new Date().toISOString() })
   await db.query(`UPDATE customer_orders SET status_history = ? WHERE id = ?`, [JSON.stringify(history), orderId])
   const text = STATUS_TEXT[status]
+  // The agent who placed the order for a customer hears about the shop's decision too (push + inbox).
+  if (o.placed_by_agent_id && AGENT_TOLD.includes(status)) {
+    const agentUser = await db.query<{ id: string }>(`SELECT id FROM app_users WHERE agent_id = ? AND deleted_at IS NULL LIMIT 1`, [o.placed_by_agent_id])
+    if (agentUser.rows[0]) {
+      const who = await db.query<{ name: string }>(`SELECT name FROM customers WHERE id = ?`, [o.on_behalf_of_customer_id ?? o.customer_id])
+      const customerName = who.rows[0]?.name ?? 'your customer'
+      await enqueueNotification(db, {
+        userId: agentUser.rows[0].id, type: 'order_status', channel: 'orders',
+        title: status === 'confirmed' ? 'Order confirmed' : status === 'cancelled' ? 'Order cancelled' : 'Order delivered',
+        body: `Order ${String(o.order_number)} for ${customerName} is ${status.replace(/_/g, ' ')}.`,
+        url: `lankahome://members/${o.on_behalf_of_customer_id ? await memberIdOf(db, agentId(o), String(o.on_behalf_of_customer_id)) : ''}`,
+        dedupeKey: `order:${orderId}:${status}:agent`,
+      })
+    }
+  }
   if (text && o.app_user_id) {
     await enqueueNotification(db, {
       userId: String(o.app_user_id), type: 'order_status', channel: 'orders', title: text.title,

@@ -426,6 +426,37 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
   `ALTER TABLE customer_orders ADD COLUMN status_history TEXT NULL`,
   `ALTER TABLE customer_orders ADD COLUMN payment_reference VARCHAR(255) NULL`,
   `ALTER TABLE customer_orders ADD INDEX idx_customer_orders_app_user (app_user_id)`,
+  // Agent-assisted ordering (v1.1 M6): who placed the order for whom, and the wallet reservation that pays part of it.
+  `ALTER TABLE customer_orders ADD COLUMN placed_by_agent_id VARCHAR(191) NULL`,
+  `ALTER TABLE customer_orders ADD COLUMN on_behalf_of_customer_id VARCHAR(191) NULL`,
+  `ALTER TABLE customer_orders ADD COLUMN wallet_transaction_id VARCHAR(191) NULL`,
+  `ALTER TABLE customer_orders ADD INDEX idx_customer_orders_placed_by (placed_by_agent_id)`,
+  // Cloud-only (NOT synced, never reaches a POS PC): a keyed hash of the member's NIC, made when the join request is
+  // submitted, so an agent's "buy for customer" can be checked after the 30-day NIC wipe. The NIC itself is not kept.
+  `CREATE TABLE IF NOT EXISTS smartbuy_nic_verifiers (
+       request_id VARCHAR(191) NOT NULL PRIMARY KEY,
+       nic_hmac CHAR(64) NOT NULL,
+       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+     )`,
+  // Cloud-only: one row per verified "buying for customer" session, and every verification attempt (for the lockout).
+  `CREATE TABLE IF NOT EXISTS agent_proxy_sessions (
+       id VARCHAR(64) NOT NULL PRIMARY KEY,
+       agent_id VARCHAR(191) NOT NULL,
+       member_id VARCHAR(191) NOT NULL,
+       customer_id VARCHAR(191) NOT NULL,
+       expires_at DATETIME NOT NULL,
+       ended_at DATETIME NULL,
+       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       INDEX idx_proxy_sessions_agent (agent_id, created_at)
+     )`,
+  `CREATE TABLE IF NOT EXISTS agent_proxy_attempts (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       agent_id VARCHAR(191) NOT NULL,
+       member_id VARCHAR(191) NOT NULL,
+       ok TINYINT(1) NOT NULL,
+       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       INDEX idx_proxy_attempts (agent_id, member_id, created_at)
+     )`,
   `ALTER TABLE customer_orders ADD INDEX idx_customer_orders_agent (assigned_agent_id)`,
   `ALTER TABLE customer_orders ADD COLUMN invoice_id VARCHAR(191) NULL`,
   `ALTER TABLE invoices ADD COLUMN source_order_id VARCHAR(191) NULL`,

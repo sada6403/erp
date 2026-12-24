@@ -4,6 +4,7 @@ import type { AppCompany, AppUserCtx } from './context'
 import { fail, only, optStr, reqStr, toIso } from './http'
 import { getModules } from './settings'
 import { maskPhone, normalizePhone } from './security'
+import { storeNicVerifier } from './nicVerify'
 import { enqueueNotification } from './notify'
 import { queueEmail } from './emailService'
 import { deletePrivateImage } from './privateFiles'
@@ -146,6 +147,7 @@ export async function submitJoinRequest(
     if (again.rows[0]) return { created: false, dto: joinDto(again.rows[0]) }
     throw e
   }
+  await storeNicVerifier(company.tp, id, nic) // keyed hash for the agent's "buy for customer" check; survives the 30-day NIC wipe
   const row = await company.tp.query<Record<string, unknown>>(`${SELECT_JOIN} WHERE j.id = ?`, [id])
   if (source === 'self') await queueEmail(company.tp, { userId: user.userId, type: 'join_received', entityId: id, data: { scheme: String(row.rows[0]?.scheme_name ?? '') } })
   return { created: true, dto: joinDto(row.rows[0]) }

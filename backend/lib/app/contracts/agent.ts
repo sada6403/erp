@@ -251,3 +251,38 @@ export interface MemberDrawsResponse {
   items: MemberDrawDto[]
   win: MemberProfileDto['draws']
 }
+
+// -- Agent buys for a customer (v1.1 M6) -----------------------------------------
+/** NIC and the registered mobile must both match. A wrong pair never says which one was wrong. */
+export interface ProxyVerifyRequest { nic: string; phone: string }
+export interface ProxySessionDto {
+  session_id: string
+  member_id: string
+  customer_name: string
+  /** ISO time; after this the agent verifies again. */
+  expires_at: string
+  wallet: { balance: number; reserved: number; available: number }
+  address: { recipient_name: string; phone: string | null; line1: string | null }
+}
+/** Same items as /checkout/quote, plus the wallet amount the agent wants to apply. Cash on delivery pays the rest. */
+export interface ProxyOrderRequest {
+  items: Array<{ product_id: string; variant_id?: string | null; quantity: number }>
+  branch_id?: string
+  wallet_amount?: number
+  notes?: string
+  expected_total?: number
+  /** Delivery address when it differs from the one on the customer's record. */
+  address?: { recipient_name: string; phone: string; line1: string; line2?: string | null; city: string; district?: string | null; postal_code?: string | null }
+}
+export interface ProxyOrderDto {
+  id: string
+  order_number: string
+  status: string
+  total_amount: number
+  wallet_amount: number
+  cod_amount: number
+  created_at: string
+  customer_name: string
+}
+export interface ProxyOrdersResponse { items: ProxyOrderDto[] }
+

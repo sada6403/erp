@@ -221,30 +221,53 @@ async function heldCents(client: QueryClient, customerId: string, exceptTransact
   return rows.reduce((sum, row) => sum + cents(row.amount), 0)
 }
 
-/** Reserves wallet money before a till that must be online completes the sale. The ledger line later uses the same id. */
-export async function holdWalletAmount(
-  client: QueryClient, input: { transactionId: string; customerId: string; amount: number; deviceId?: string | null }
+/** Money in the wallet that no hold has reserved, in cents. `lock` takes the wallet and hold rows (use inside a transaction). */
+export async function availableWalletCents(client: QueryClient, customerId: string, lock: boolean): Promise<{ ledger: number; held: number; available: number }> {
+  const wallet = (await client.query<{ id: string }>(
+    `SELECT id FROM smartbuy_wallet WHERE customer_id = ?${lock ? ' FOR UPDATE' : ''}`, [customerId])).rows[0]
+  if (!wallet) return { ledger: 0, held: 0, available: 0 }
+  const ledger = lock ? await ledgerCents(client, customerId)
+    : cents((await readWalletState(client, customerId)).balance)
+  const held = (await client.query<{ amount: string }>(
+    `SELECT amount FROM smartbuy_wallet_holds WHERE customer_id = ? AND expires_at > CURRENT_TIMESTAMP${lock ? ' FOR UPDATE' : ''}`,
+    [customerId])).rows.reduce((sum, row) => sum + cents(row.amount), 0)
+  return { ledger, held, available: Math.max(0, ledger - held) }
+}
+
+/**
+ * The reservation itself, for a caller that already holds a transaction. The ledger line later uses the same id, which
+ * frees the hold. `hours` is how long the money stays reserved (a till's sale needs a day, an app order waits for the shop).
+ */
+export async function holdWalletAmountInTxn(
+  client: QueryClient, input: { transactionId: string; customerId: string; amount: number; deviceId?: string | null; hours?: number }
 ): Promise<{ available: number }> {
   const amount = cents(input.amount)
   if (!Number.isFinite(amount) || amount <= 0) throw new WalletRequestError(400, 'VALIDATION', 'Amount must be more than zero')
-  return inTransaction(client, async () => {
-    const wallet = (await client.query<{ id: string }>(
-      'SELECT id FROM smartbuy_wallet WHERE customer_id = ? FOR UPDATE', [input.customerId])).rows[0]
-    const ledger = wallet ? await ledgerCents(client, input.customerId) : 0
-    const available = Math.max(0, ledger - (wallet ? await heldCents(client, input.customerId, input.transactionId) : 0))
-    if (amount > available) {
-      throw new WalletRequestError(409, 'WALLET_INSUFFICIENT', `The wallet has ${rupees(available)} available in the cloud`)
-    }
-    const used = (await client.query<{ id: string }>('SELECT id FROM smartbuy_wallet_transactions WHERE id = ?', [input.transactionId])).rows[0]
-    if (used) throw new WalletRequestError(409, 'WALLET_ALREADY_SPENT', 'This wallet payment was already recorded')
-    await client.query(
-      `INSERT INTO smartbuy_wallet_holds (transaction_id, customer_id, amount, device_id, expires_at)
-       VALUES (?, ?, ?, ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ${HOLD_HOURS} HOUR))
-       ON DUPLICATE KEY UPDATE amount = IF(customer_id = VALUES(customer_id), VALUES(amount), amount),
-         expires_at = IF(customer_id = VALUES(customer_id), VALUES(expires_at), expires_at)`,
-      [input.transactionId, input.customerId, money(amount), input.deviceId ?? null])
-    return { available: money(available - amount) }
-  })
+  const hours = Math.max(1, Math.min(24 * 30, Math.floor(input.hours ?? HOLD_HOURS)))
+  const wallet = (await client.query<{ id: string }>(
+    'SELECT id FROM smartbuy_wallet WHERE customer_id = ? FOR UPDATE', [input.customerId])).rows[0]
+  const ledger = wallet ? await ledgerCents(client, input.customerId) : 0
+  const available = Math.max(0, ledger - (wallet ? await heldCents(client, input.customerId, input.transactionId) : 0))
+  if (amount > available) {
+    throw new WalletRequestError(409, 'WALLET_INSUFFICIENT', `The wallet has ${rupees(available)} available in the cloud`)
+  }
+  const used = (await client.query<{ id: string }>('SELECT id FROM smartbuy_wallet_transactions WHERE id = ?', [input.transactionId])).rows[0]
+  if (used) throw new WalletRequestError(409, 'WALLET_ALREADY_SPENT', 'This wallet payment was already recorded')
+  await client.query(
+    `INSERT INTO smartbuy_wallet_holds (transaction_id, customer_id, amount, device_id, expires_at)
+     VALUES (?, ?, ?, ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ${hours} HOUR))
+     ON DUPLICATE KEY UPDATE amount = IF(customer_id = VALUES(customer_id), VALUES(amount), amount),
+       expires_at = IF(customer_id = VALUES(customer_id), VALUES(expires_at), expires_at)`,
+    [input.transactionId, input.customerId, money(amount), input.deviceId ?? null])
+  return { available: money(available - amount) }
+}
+
+/** Reserves wallet money before a till that must be online completes the sale. The ledger line later uses the same id. */
+export async function holdWalletAmount(
+  client: QueryClient, input: { transactionId: string; customerId: string; amount: number; deviceId?: string | null; hours?: number }
+): Promise<{ available: number }> {
+  if (!(cents(input.amount) > 0)) throw new WalletRequestError(400, 'VALIDATION', 'Amount must be more than zero')
+  return inTransaction(client, () => holdWalletAmountInTxn(client, input))
 }
 
 export async function releaseWalletHold(client: QueryClient, transactionId: string): Promise<void> {
