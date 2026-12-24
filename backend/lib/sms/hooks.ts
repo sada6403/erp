@@ -1,0 +1,92 @@
+// Where business events call the SMS service. Every function here is best-effort: it never throws into the order / sync that called it.
+//
+// A guard for the POS-originated events (they arrive through sync): an event is only texted when its row is NEW (created within the last
+// 30 minutes). A re-sync, a restored database or a first sync of old history must never text customers about last month's bills.
+import { issueDeliveryCode } from './deliveryCode'
+import { scrubSecret } from './tokenVault'
+import { randomUUID } from 'crypto'
+import { normalizePhone } from '../app/security'
+import { getSettings, phoneHash, smsToCustomer, trySms, type Q } from './smsService'
+
+type Row = Record<string, unknown>
+const money = (n: unknown) => (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const warn = (what: string, e: unknown) => console.error(`[sms] ${what} failed`, scrubSecret(e instanceof Error ? e.message : String(e)))
+
+/** Order statuses that map to an SMS event (several shop statuses mean "packed" / "out"; each event is sent once per order). */
+export const ORDER_EVENT: Record<string, string> = {
+  confirmed: 'order_confirmed', processing: 'order_packed', preparing: 'order_packed', ready_for_delivery: 'order_packed',
+  dispatched: 'order_out_for_delivery', in_transit: 'order_out_for_delivery', delivered: 'order_delivered', cancelled: 'order_cancelled',
+}
+
+async function orderPhone(db: Q, o: Row): Promise<string | null> {
+  if (o.customer_id) {
+    const c = (await db.query(`SELECT phone FROM customers WHERE id = ?`, [o.customer_id])).rows[0] as Row | undefined
+    if (c?.phone) return String(c.phone)
+  }
+  if (o.app_user_id) {
+    const u = (await db.query(`SELECT phone FROM app_users WHERE id = ?`, [o.app_user_id])).rows[0] as Row | undefined
+    if (u?.phone) return String(u.phone)
+  }
+  return null
+}
+
+/** The order's customer is told (once per event) when it is placed / confirmed / packed / out / delivered / cancelled. */
+export async function smsOrderEvent(db: Q, orderId: string, event: string): Promise<void> {
+  try {
+    const o = (await db.query(`SELECT id, order_number, total_amount, customer_id, app_user_id FROM customer_orders WHERE id = ?`, [orderId])).rows[0] as Row | undefined
+    if (!o) return
+    const phone = await orderPhone(db, o)
+    await trySms(db, { event, phone, vars: { order: o.order_number, amount: money(o.total_amount) }, key: `order:${orderId}`, userId: o.app_user_id ? String(o.app_user_id) : null })
+    // Leaving for delivery also starts the hand-over code (a fresh 48-hour window) and texts it, once per order.
+    if (event === 'order_out_for_delivery') {
+      await issueDeliveryCode(db, orderId, { phone, orderNumber: String(o.order_number), key: `order:${orderId}:out`, userId: o.app_user_id ? String(o.app_user_id) : null })
+    }
+  } catch (e) { warn(event, e) }
+}
+
+export async function smsAccountEvent(db: Q, event: 'account_welcome' | 'account_enabled', userId: string): Promise<void> {
+  try {
+    const u = (await db.query(`SELECT name, phone FROM app_users WHERE id = ? AND deleted_at IS NULL`, [userId])).rows[0] as Row | undefined
+    if (!u) return
+    // Welcome goes once per NUMBER (registration is not phone-verified, so one number must not be texted again and again by repeat sign-ups).
+    // The key is a hash, never the number. "Enabled" is sent each time an admin enables the account.
+    const local = u.phone ? normalizePhone(String(u.phone)) : null
+    const key = event === 'account_welcome' ? (local ? phoneHash(local) : userId) : `${userId}:${randomUUID()}`
+    await trySms(db, { event, phone: u.phone ? String(u.phone) : null, vars: { name: String(u.name ?? '').split(' ')[0] }, key, userId })
+  } catch (e) { warn(event, e) }
+}
+
+const RECENT = `BETWEEN DATE_SUB(NOW(), INTERVAL 30 MINUTE) AND DATE_ADD(NOW(), INTERVAL 10 MINUTE)`
+const BILLABLE = ['paid', 'partial', 'completed', 'credit']
+
+/** Called by the sync push after a row is applied. Only brand-new rows send anything; everything is deduped by the row id. */
+export async function smsAfterSync(db: Q, table: string, id: string): Promise<void> {
+  try {
+    if (!['invoices', 'payments', 'chit_contributions', 'smartbuy_wallet_transactions'].includes(table)) return
+    if (!(await getSettings(db)).enabled) return
+    if (table === 'invoices') {
+      const r = (await db.query(`SELECT invoice_number, customer_id, total_amount, status FROM invoices WHERE id = ? AND created_at ${RECENT}`, [id])).rows[0] as Row | undefined
+      if (r?.customer_id && BILLABLE.includes(String(r.status)) && Number(r.total_amount) > 0)
+        await smsToCustomer(db, String(r.customer_id), { event: 'bill_sent', vars: { bill: r.invoice_number, amount: money(r.total_amount) }, key: id })
+    } else if (table === 'payments') {
+      const r = (await db.query(
+        `SELECT p.amount, p.method, p.reference, p.wallet_transaction_id, i.invoice_number, i.customer_id FROM payments p JOIN invoices i ON i.id = p.invoice_id
+          WHERE p.id = ? AND p.paid_at ${RECENT}`, [id])).rows[0] as Row | undefined
+      // A wallet payment is told by the wallet message instead.
+      if (r?.customer_id && !r.wallet_transaction_id && !/wallet/i.test(String(r.method)) && Number(r.amount) > 0)
+        await smsToCustomer(db, String(r.customer_id), { event: 'payment_received', vars: { amount: money(r.amount), receipt: r.invoice_number }, key: id })
+    } else if (table === 'chit_contributions') {
+      const r = (await db.query(
+        `SELECT cc.amount, cc.receipt_number, cc.status, s.name AS scheme, m.customer_id FROM chit_contributions cc JOIN chit_schemes s ON s.id = cc.scheme_id JOIN chit_members m ON m.id = cc.member_id
+          WHERE cc.id = ? AND cc.paid_at ${RECENT}`, [id])).rows[0] as Row | undefined
+      if (r?.customer_id && ['approved', 'paid', 'confirmed', 'verified', 'completed'].includes(String(r.status)) && Number(r.amount) > 0)
+        await smsToCustomer(db, String(r.customer_id), { event: 'sb_contribution_received', vars: { scheme: r.scheme, amount: money(r.amount), receipt: r.receipt_number }, key: id })
+    } else if (table === 'smartbuy_wallet_transactions') {
+      const r = (await db.query(`SELECT customer_id, transaction_type, amount, balance_after, source FROM smartbuy_wallet_transactions WHERE id = ? AND created_at ${RECENT}`, [id])).rows[0] as Row | undefined
+      if (r?.customer_id && Number(r.amount) > 0) {
+        const credit = String(r.transaction_type) === 'credit'
+        await smsToCustomer(db, String(r.customer_id), { event: credit ? 'wallet_credited' : 'wallet_debited', vars: { amount: money(r.amount), balance: money(r.balance_after) }, key: id })
+      }
+    }
+  } catch (e) { warn(`sync ${table}`, e) }
+}

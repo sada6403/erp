@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { resolveAdminCompany } from '@/lib/app/adminLib'
 import { fail, handleError, only, oneOf, reqStr } from '@/lib/app/http'
+import { smsAccountEvent } from '@/lib/sms/hooks'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -19,6 +20,7 @@ export async function POST(req: NextRequest) {
       // No more push notifications to a disabled account's phones.
       await company.tp.query(`DELETE FROM app_devices WHERE user_id = ?`, [userId]).catch(() => undefined)
     }
+    if (status === 'active') await smsAccountEvent(company.tp, 'account_enabled', userId)
     return NextResponse.json({ ok: true })
   } catch (err) {
     return handleError(err)

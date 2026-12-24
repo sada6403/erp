@@ -355,6 +355,22 @@ const api = {
   },
 
   // Mobile app admin (Super Admin only; enforced again in the main process)
+  smsGateway: {
+    getSettings:   () => ipcRenderer.invoke('smsGateway:getSettings'),
+    saveSettings:  (input: unknown) => ipcRenderer.invoke('smsGateway:saveSettings', input),
+    test:          (phone: string) => ipcRenderer.invoke('smsGateway:test', phone),
+    balance:       () => ipcRenderer.invoke('smsGateway:balance'),
+    templates:     () => ipcRenderer.invoke('smsGateway:templates'),
+    saveTemplate:  (key: string, input: unknown) => ipcRenderer.invoke('smsGateway:saveTemplate', key, input),
+    estimate:      (texts: unknown) => ipcRenderer.invoke('smsGateway:estimate', texts),
+    log:           (filters?: unknown) => ipcRenderer.invoke('smsGateway:log', filters),
+    suppressions:  () => ipcRenderer.invoke('smsGateway:suppressions'),
+    addSuppression:    (input: unknown) => ipcRenderer.invoke('smsGateway:addSuppression', input),
+    removeSuppression: (id: string) => ipcRenderer.invoke('smsGateway:removeSuppression', id),
+    broadcast:     (input: unknown) => ipcRenderer.invoke('smsGateway:broadcast', input),
+    resendDeliveryCode: (orderId: string) => ipcRenderer.invoke('smsGateway:resendDeliveryCode', orderId),
+    verifyDeliveryCode: (orderId: string, code: string) => ipcRenderer.invoke('smsGateway:verifyDeliveryCode', orderId, code),
+  },
   appAccess: {
     list:        (filters?: unknown) => ipcRenderer.invoke('appAccess:list', filters),
     invite:      (targets: unknown) => ipcRenderer.invoke('appAccess:invite', targets),

@@ -8,6 +8,7 @@ import { assertFeature, resolveEntitlements } from '@/lib/entitlements'
 import { TABLE_MODULE_MAP, ADMIN_LOCK_TABLES } from '@/lib/catalog'
 import { onOrderStatusChanged, onOrderAssigned } from '@/lib/app/ordersLib'
 import { onContributionStatusChanged } from '@/lib/app/collectionsLib'
+import { smsAfterSync } from '@/lib/sms/hooks'
 
 export const runtime = 'nodejs'
 
@@ -99,6 +100,8 @@ export async function POST(request: NextRequest) {
           console.error('[sync/push] app collection hook failed', hookErr)
         }
       }
+      // SMS to the customer for brand-new POS rows (bill, payment, contribution, wallet). Best-effort and recency-guarded.
+      if (body.operation !== 'DELETE' && body.operation !== 'delete') await smsAfterSync(conn, body.table as string, body.recordId as string)
     } finally {
       conn.release()
     }

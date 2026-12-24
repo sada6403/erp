@@ -15,6 +15,8 @@ import { getSettings, getModules, flag } from './settings'
 import { availableWalletCents, holdWalletAmountInTxn, releaseWalletHold, WalletRequestError } from '../walletSync'
 import type { QueryClient } from '../db'
 import { deliveryOtp, deliveryOtpHash, sha256 } from './security'
+import { ORDER_EVENT, smsOrderEvent } from '../sms/hooks'
+import type { Q as SmsQ } from '../sms/smsService'
 import { unitInfo } from './units'
 import { enqueueNotification } from './notify'
 import type { EmailType } from './emailTemplates'
@@ -384,6 +386,7 @@ export async function createOrder(
        VALUES (?, ?, 'order', ?, ?, 201, ?)`,
       [randomUUID(), user.userId, idemKey, hash, JSON.stringify(dto)])
     await conn.query('COMMIT')
+    await smsOrderEvent(company.tp as unknown as SmsQ, orderId, 'order_placed')
     return { status: 201, body: dto }
   } catch (e) {
     try { await conn.query('ROLLBACK') } catch { /* already rolled back */ }
@@ -567,6 +570,7 @@ export async function onOrderStatusChanged(db: DbLike, orderId: string): Promise
       })
     }
   }
+  if (ORDER_EVENT[status]) await smsOrderEvent(db as unknown as SmsQ, orderId, ORDER_EVENT[status])
   if (text && o.app_user_id) {
     await enqueueNotification(db, {
       userId: String(o.app_user_id), type: 'order_status', channel: 'orders', title: text.title,

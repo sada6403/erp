@@ -293,6 +293,11 @@ export class CloudApi {
     return this.request(`/api/app/v1/admin/members/${encodeURIComponent(customerId)}/nic`, { method: 'PUT', body: JSON.stringify({ nic, entered_by: enteredBy }) })
   }
 
+  // SMS gateway admin (Super Admin only on the POS; the cloud checks the sync key). The API token travels in the body of one PUT and is never returned.
+  async smsAdmin<T = Record<string, unknown>>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs = 20_000): Promise<T> {
+    return this.request<T>(`/api/app/v1/admin/sms${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })
+  }
+
   // Banner impressions / taps (admin endpoint, x-api-key)
   async bannerStats(from?: string, to?: string): Promise<{ items: Array<{ banner_id: string; impressions: number; taps: number }>; days: Array<Record<string, unknown>> }> {
     const q = new URLSearchParams()

@@ -34,6 +34,13 @@ try {
   // Buy for customer (M6): adds members, a wallet, orders and holds for the seeded agent (removed afterwards), so it runs apart.
   const bf = run(['--env-file=.env', '--test', 'tests/buy-for-customer.test.mjs'])
   code = code || (bf.status ?? 1)
+  // SMS gateway (N): pure unit counter, the engine against the DB with a fake provider, and the admin API (test-mode provider; nothing is ever sent).
+  const su = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/sms-units.test.mjs'])
+  code = code || (su.status ?? 1)
+  const se = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/sms-engine.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (se.status ?? 1)
+  const sa = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/sms-admin.test.mjs'])
+  code = code || (sa.status ?? 1)
   // Wipes the test tenant's business data, so it runs alone and last.
   const c = run(['--env-file=.env', '--test', 'tests/clear-data.test.mjs'])
   code = code || (c.status ?? 1)

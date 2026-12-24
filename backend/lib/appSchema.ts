@@ -505,4 +505,77 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
        ${TS},
        INDEX idx_wallet_hold_customer (customer_id, expires_at)
      )`,
+  // ── SMS gateway (v1.1 N): all cloud-only. The API token and queued numbers / texts are stored encrypted (AES-GCM).
+  `CREATE TABLE IF NOT EXISTS sms_settings (
+       id VARCHAR(20) NOT NULL PRIMARY KEY,
+       provider VARCHAR(24) NOT NULL DEFAULT 'textlk',
+       enabled TINYINT(1) NOT NULL DEFAULT 0,
+       sender_id VARCHAR(20) NULL,
+       token_enc TEXT NULL,
+       unit_cost DECIMAL(10,4) NOT NULL DEFAULT 0,
+       low_balance_units INT NOT NULL DEFAULT 100,
+       last_balance DECIMAL(14,2) NULL,
+       last_balance_at DATETIME NULL,
+       updated_by VARCHAR(100) NULL,
+       ${TS}
+     )`,
+  // One row per event the admin has edited / switched on. No row = the code default, switched off.
+  `CREATE TABLE IF NOT EXISTS sms_templates (
+       event_key VARCHAR(40) NOT NULL PRIMARY KEY,
+       enabled TINYINT(1) NOT NULL DEFAULT 0,
+       text_en TEXT NULL,
+       text_ta TEXT NULL,
+       text_si TEXT NULL,
+       updated_by VARCHAR(100) NULL,
+       ${TS}
+     )`,
+  // The queue AND the delivery log. The number and text are only kept (encrypted) while the message is waiting.
+  `CREATE TABLE IF NOT EXISTS sms_log (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       event_key VARCHAR(40) NOT NULL,
+       dedupe_key VARCHAR(191) NOT NULL,
+       to_masked VARCHAR(20) NOT NULL,
+       to_hash CHAR(64) NOT NULL,
+       to_enc TEXT NULL,
+       body_enc TEXT NULL,
+       units INT NOT NULL DEFAULT 0,
+       encoding VARCHAR(8) NULL,
+       status VARCHAR(12) NOT NULL DEFAULT 'queued',
+       skip_reason VARCHAR(40) NULL,
+       attempts INT NOT NULL DEFAULT 0,
+       next_attempt_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       provider VARCHAR(24) NULL,
+       provider_message_id VARCHAR(100) NULL,
+       cost DECIMAL(12,4) NULL,
+       user_id VARCHAR(191) NULL,
+       last_error VARCHAR(300) NULL,
+       sent_at DATETIME NULL,
+       ${TS},
+       UNIQUE KEY uq_sms_log_dedupe (dedupe_key),
+       INDEX idx_sms_log_queue (status, next_attempt_at),
+       INDEX idx_sms_log_created (created_at)
+     )`,
+  // Blacklist (never send) and opt-out (the customer said no to non-transactional SMS). Keyed by a hash of the number.
+  `CREATE TABLE IF NOT EXISTS sms_suppressions (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       phone_hash CHAR(64) NOT NULL,
+       phone_masked VARCHAR(20) NOT NULL,
+       kind VARCHAR(12) NOT NULL,
+       reason VARCHAR(200) NULL,
+       created_by VARCHAR(100) NULL,
+       ${TS},
+       UNIQUE KEY uq_sms_supp (phone_hash, kind)
+     )`,
+  // Delivery verification / hand-over code: issued with the out-for-delivery SMS, checked by the app and the POS.
+  `CREATE TABLE IF NOT EXISTS delivery_verification (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       order_id VARCHAR(191) NOT NULL,
+       code_hash CHAR(64) NOT NULL,
+       expires_at DATETIME NOT NULL,
+       attempts INT NOT NULL DEFAULT 0,
+       verified_at DATETIME NULL,
+       superseded_at DATETIME NULL,
+       ${TS},
+       INDEX idx_delivery_verification_order (order_id, created_at)
+     )`,
 ]

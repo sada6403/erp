@@ -103,6 +103,8 @@ export async function runNotificationWorker(dbSchema: string): Promise<PushResul
   await ensureTenantCompatibility(dbSchema)
   // Emails first, independent of the push dry-run flag; EMAIL_MODE / EMAIL_ALLOWLIST decide who may receive mail.
   await runEmailWorker(dbSchema).catch(e => console.error('[email] worker failed', e instanceof Error ? e.message.replace(/\S+@\S+/g, '[email]') : 'error'))
+  // Loaded on demand: the SMS module pulls in the app context (rate-limit timers), which plain push-worker callers do not need.
+  await import('../sms/smsService').then(m => m.runSmsWorker(dbSchema)).catch(e => console.error('[sms] worker failed', e instanceof Error ? e.message.slice(0, 120) : 'error'))
   return runPushWorker(dbSchema)
 }
 
