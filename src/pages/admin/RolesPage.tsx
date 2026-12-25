@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import PageHeader from '@/components/shared/PageHeader'
 import Modal from '@/components/shared/Modal'
-import { Plus, Edit2, Trash2, Shield, ShieldCheck, Lock, ShoppingBag, Package, Users, Truck, Receipt, BarChart3, UserCog, GitBranch, ArrowLeftRight, Settings, Check, X, Ticket, Coins } from 'lucide-react'
+import { Plus, Edit2, Trash2, Shield, ShieldCheck, Lock, ShoppingBag, Package, Users, Truck, Receipt, BarChart3, UserCog, GitBranch, ArrowLeftRight, Settings, Check, X, Ticket, Coins, Smartphone } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuthStore } from '@/store/authStore'
 
@@ -94,6 +94,15 @@ const MODULES = [
       { key: 'employees_edit',   label: 'Edit User' },
       { key: 'employees_delete', label: 'Delete User' },
     ]
+  },
+  {
+    // Delegation (P6c): works on the mobile-app users of the person's OWN branch only; Super Admin stays company-wide.
+    key: 'app_users_manage', label: 'Mobile App Users (own branch)', icon: Smartphone, group: 'Management',
+    actions: [],
+  },
+  {
+    key: 'app_features_manage', label: 'Mobile App Features (own branch)', icon: Smartphone, group: 'Management',
+    actions: [],
   },
   {
     key: 'branches', label: 'Branch Management', icon: GitBranch, group: 'Management',

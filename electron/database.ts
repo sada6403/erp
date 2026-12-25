@@ -816,6 +816,27 @@ function runMigrations(): void {
     CREATE INDEX IF NOT EXISTS idx_agents_branch ON agents(branch_id);
   `)
 
+  // Staff pay record (P6c, staff import). LOCAL ONLY: this table is not in any sync list, so salary / bank / target figures never reach the
+  // cloud or the mobile app, and nothing here is written to a log. Keyed by the agent id the cloud gave the person.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS staff_payroll (
+      agent_id     TEXT PRIMARY KEY,
+      address      TEXT,
+      bank         TEXT,
+      bank_branch  TEXT,
+      account_no   TEXT,
+      basic_salary REAL,
+      total_sales  REAL,
+      target       REAL,
+      completion   REAL,
+      allowances   REAL,
+      traveling    REAL,
+      car_tender   REAL,
+      total_salary REAL,
+      imported_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `)
+
   // Staff/Agent positions — was a bare free-text column on agents.position;
   // this is the lookup list behind the dropdown (Issue 19). agents.position
   // itself stays a plain TEXT column (matches the existing denormalized-

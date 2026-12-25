@@ -22,7 +22,8 @@ export default function MemberProfileScreen() {
   const theme = useTheme();
   const profile = useMemberProfile(id);
   const cycles = useMemberCycles(id);
-  const bills = useMemberBills(id);
+  const canBills = useFeature('billing');
+  const bills = useMemberBills(id, canBills);
   const draws = useMemberDraws(id);
   const wallet = useMemberWallet(id);
   const router = useRouter();
@@ -32,8 +33,8 @@ export default function MemberProfileScreen() {
   const [allBills, setAllBills] = useState(false);
   const [allTxns, setAllTxns] = useState(false);
 
-  const refetchAll = () => { void profile.refetch(); void cycles.refetch(); void bills.refetch(); void draws.refetch(); void wallet.refetch(); };
-  const refreshing = profile.isRefetching || cycles.isRefetching || bills.isRefetching || draws.isRefetching || wallet.isRefetching;
+  const refetchAll = () => { void profile.refetch(); void cycles.refetch(); if (canBills) void bills.refetch(); void draws.refetch(); void wallet.refetch(); };
+  const refreshing = profile.isRefetching || cycles.isRefetching || (canBills && bills.isRefetching) || draws.isRefetching || wallet.isRefetching;
 
   if (profile.isLoading) return <Screen><SkeletonList rows={4} height={110} /></Screen>;
   if (!profile.data) return <Screen><ErrorState onRetry={() => profile.refetch()} message={profile.isError ? undefined : t('errors.NOT_FOUND')} /></Screen>;
@@ -125,7 +126,7 @@ export default function MemberProfileScreen() {
         ))}
       </Card>
 
-      <Card>
+      {canBills ? <Card>
         <SectionHeader icon={'🧾'} title={t('memberProfile.bills')} right={<Text size={11} color="textMuted">{t('memberProfile.billCount', { n: p.bills.count })}</Text>} />
         {row(t('memberProfile.billed'), formatRs(p.bills.billed, { decimals: 2 }))}
         {row(t('memberProfile.billPaid'), formatRs(p.bills.paid, { decimals: 2 }), { ok: true })}
@@ -147,7 +148,7 @@ export default function MemberProfileScreen() {
             {!allBills && (bills.data?.items.length ?? 0) > SHORT ? <Button label={t('memberProfile.showMore')} variant="secondarySm" onPress={() => setAllBills(true)} style={{ marginTop: 6 }} /> : null}
           </View>
         ))}
-      </Card>
+      </Card> : null}
 
       <Card>
         <SectionHeader icon={'🎉'} title={t('memberProfile.draws')} right={<Text size={11} color="textMuted">{t('memberProfile.drawsHeld', { n: p.draws.draws_held })}</Text>} />

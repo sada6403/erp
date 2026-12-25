@@ -39,6 +39,13 @@ const personView = { user_id: 'u1', name: 'Ruwan Perera', roles: ['agent'], feat
   { feature: 'commission', group: 'agent', role_off: false, person_off: false, effective: true },
   { feature: 'visits', group: 'agent', role_off: true, person_off: false, effective: false },
 ] }
+const importPreview = {
+  batch_id: 'imp-1', file_name: 'staff.xlsx', blank_rows: 2, notes: [], counts: { ok: 1, duplicate: 1, error: 0 },
+  rows: [
+    { row: 2, status: 'ok', problems: [], warnings: [], name: 'A. Fake One', mobile: '0771230001', branch_name: 'Jaffna', region_name: 'North', position: 'Manager', level: 'branch_manager', kind: 'field', reports_to_name: null },
+    { row: 3, status: 'duplicate', problems: ['An app account already uses this mobile number'], warnings: [], name: 'B. Fake Two', mobile: '0771230002', branch_name: 'Jaffna', region_name: 'North', position: 'Field Officer', level: 'field_officer', kind: 'field', reports_to_name: 'A. Fake One' },
+  ],
+}
 let api: any
 
 beforeEach(() => {
@@ -52,6 +59,11 @@ beforeEach(() => {
       featuresGet: vi.fn(async (userId?: string) => ({ success: true, data: userId ? personView : featureGrid })),
       featuresSetRole: vi.fn(async () => ({ success: true, data: {} })),
       featuresSetUser: vi.fn(async () => ({ success: true, data: {} })),
+      staffImportPick: vi.fn(async () => ({ success: true, data: importPreview })),
+      staffImportCommit: vi.fn(async () => ({ success: true, data: { created: 1, results: [{ row: 2, ok: true, agent_id: 'new1', code: 'JAF-01', level: 'branch_manager' }, { row: 3, ok: false, skipped_reason: 'DUPLICATE' }] } })),
+      staffImportDiscard: vi.fn(async () => ({ success: true })),
+      addOfficeStaff: vi.fn(async () => ({ success: true, data: { agent_id: 'o1', code: 'HQ-01' } })),
+      sendStaffLogins: vi.fn(async () => ({ success: true, data: { counts: { sent: 1, already_sent: 1 } } })),
     },
     salesTeam: { assign: vi.fn(async () => ({ success: true, data: {} })) },
   }
@@ -161,5 +173,42 @@ describe('App Access: unified people table', () => {
   it('a person with no app account has no Features button (nothing to switch)', async () => {
     render(<AppAccessPage />)
     expect((await rowOf('Selvi Kumar')).queryByRole('button', { name: 'Features' })).toBeNull()
+  })
+
+  it('Import staff: upload -> preview with duplicates flagged -> confirm -> created, then "Send login to all" texts only the created people', async () => {
+    render(<AppAccessPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Import staff' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Choose spreadsheet/ }))
+    expect(await screen.findByText(/1 ready/)).toBeInTheDocument()
+    expect(screen.getByText('An app account already uses this mobile number')).toBeInTheDocument()
+    expect(screen.getByText('Duplicate')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/8000000001|50,000|Com\.Bank/) // pay never reaches this window
+    fireEvent.click(screen.getByRole('button', { name: /Create 1 staff/ }))
+    await waitFor(() => expect(api.appAccess.staffImportCommit).toHaveBeenCalledWith('imp-1'))
+    fireEvent.click(await screen.findByRole('button', { name: /Send login to all \(1\)/ }))
+    await waitFor(() => expect(api.appAccess.sendStaffLogins).toHaveBeenCalledWith({ agent_ids: ['new1'] }))
+    expect(await screen.findByText('Login sent')).toBeInTheDocument()
+    expect(screen.getByText(/Already sent/)).toBeInTheDocument()
+  })
+
+  it('a branch admin (app_users_manage) sees the people of their branch with invite / disable / level, but no Features grid, no Import and no per-person Features without that permission', async () => {
+    api.appAccess.list.mockResolvedValue({ success: true, data: { rows, total: rows.length, branches: [{ id: 'b1', name: 'Main Branch' }], hierarchy, scope: { global: false, users: true, features: false, branch_id: 'b1' } } })
+    render(<AppAccessPage />)
+    const r = await rowOf('Ruwan Perera')
+    expect(r.getByRole('button', { name: 'Reset password' })).toBeInTheDocument()
+    expect(r.queryByRole('button', { name: 'Features' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Features' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Import staff' })).toBeNull()
+    expect(screen.getByRole('button', { name: /Password reset requests/ })).toBeInTheDocument()
+  })
+
+  it('a branch admin with only app_features_manage can switch features for a person but cannot invite or change levels', async () => {
+    api.appAccess.list.mockResolvedValue({ success: true, data: { rows, total: rows.length, branches: [], hierarchy, scope: { global: false, users: false, features: true, branch_id: 'b1' } } })
+    render(<AppAccessPage />)
+    const r = await rowOf('Ruwan Perera')
+    expect(r.getByRole('button', { name: 'Features' })).toBeInTheDocument()
+    expect(r.queryByRole('button', { name: /Reset password|Invite|Level|Disable/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Password reset requests/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Send login by SMS/ })).toBeNull()
   })
 })

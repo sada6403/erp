@@ -49,8 +49,8 @@ export function useMemberWallet(id: string | undefined) {
   const enabled = useSessionStore(selectHasRole('agent')) && !!id;
   return useQuery({ queryKey: qk.agent.memberWallet(id ?? ''), queryFn: () => agentApi.memberWallet(id as string), enabled });
 }
-export function useMemberBills(id: string | undefined) {
-  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+export function useMemberBills(id: string | undefined, on = true) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id && on;
   return useQuery({ queryKey: qk.agent.memberBills(id ?? ''), queryFn: () => agentApi.memberBills(id as string), enabled });
 }
 export function useMemberDraws(id: string | undefined) {

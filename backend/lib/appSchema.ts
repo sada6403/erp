@@ -596,4 +596,17 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
        PRIMARY KEY (user_id, feature),
        INDEX idx_app_user_feature_overrides_feature (feature)
      )`,
+  // ── P6c: staff profile for people created by the staff import / office-staff path (cloud-only) ──
+  // Only what the app side needs: kind (office = Director/AGM, no commission), the NIC as a KEYED hash (never the number), join date.
+  // Salary, bank and targets from the spreadsheet are NOT stored here: they stay in the POS-only payroll record.
+  `CREATE TABLE IF NOT EXISTS staff_profiles (
+       agent_id VARCHAR(191) NOT NULL PRIMARY KEY,
+       kind VARCHAR(12) NOT NULL DEFAULT 'field',
+       nic_hmac CHAR(64) NULL,
+       join_date DATE NULL,
+       source_no INT NULL,
+       created_by VARCHAR(100) NULL,
+       ${TS},
+       INDEX idx_staff_profiles_nic (nic_hmac)
+     )`,
 ]

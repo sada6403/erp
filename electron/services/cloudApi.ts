@@ -269,19 +269,19 @@ export class CloudApi {
   }
 
   // Mobile app access (admin endpoints; x-api-key = POS sync key, called from the main process only).
-  async appAccessList(): Promise<{ items: Array<Record<string, unknown>> }> {
-    return this.request('/api/app/v1/admin/app-access')
+  async appAccessList(scopeBranchId?: string | null): Promise<{ items: Array<Record<string, unknown>> }> {
+    return this.request(`/api/app/v1/admin/app-access${scopeBranchId ? `?scope_branch_id=${encodeURIComponent(scopeBranchId)}` : ''}`)
   }
 
-  async appAccessInvite(input: { targets: Array<{ customer_id?: string; agent_id?: string }>; download_link?: string; sent_by?: string }): Promise<{
+  async appAccessInvite(input: { targets: Array<{ customer_id?: string; agent_id?: string }>; download_link?: string; sent_by?: string; scope_branch_id?: string }): Promise<{
     results: Array<Record<string, unknown>>
     channel: string
   }> {
     return this.request('/api/app/v1/admin/app-access/invite', { method: 'POST', body: JSON.stringify(input), signal: AbortSignal.timeout(60_000) })
   }
 
-  async appAccessSetStatus(userId: string, status: 'active' | 'disabled'): Promise<{ ok: boolean }> {
-    return this.request('/api/app/v1/admin/app-access/status', { method: 'POST', body: JSON.stringify({ user_id: userId, status }) })
+  async appAccessSetStatus(userId: string, status: 'active' | 'disabled', scopeBranchId?: string | null): Promise<{ ok: boolean }> {
+    return this.request('/api/app/v1/admin/app-access/status', { method: 'POST', body: JSON.stringify({ user_id: userId, status, ...(scopeBranchId ? { scope_branch_id: scopeBranchId } : {}) }) })
   }
 
   // Smart Buy member NIC for agent ordering ("Buy for customer"): the cloud keeps only a keyed hash.
@@ -296,6 +296,14 @@ export class CloudApi {
   // SMS gateway admin (Super Admin only on the POS; the cloud checks the sync key). The API token travels in the body of one PUT and is never returned.
   async smsAdmin<T = Record<string, unknown>>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs = 20_000): Promise<T> {
     return this.request<T>(`/api/app/v1/admin/sms${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })
+  }
+
+  // Staff import / office staff / bulk login (P6c). Rows carry name, mobile, NIC, branch, region, position and join date only: pay, bank and address stay on the POS.
+  async staffImport<T = Record<string, unknown>>(step: 'preview' | 'commit' | 'office', body: Record<string, unknown>): Promise<T> {
+    return this.request<T>(step === 'office' ? '/api/app/v1/admin/staff/office' : `/api/app/v1/admin/staff/import/${step}`, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) })
+  }
+  async staffSendLogins<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
+    return this.request<T>('/api/app/v1/admin/staff/send-logins', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) })
   }
 
   // App feature switches (P6b): the role grid, per-person restrictions. The cloud only ever restricts; there is no call that grants.
@@ -350,16 +358,16 @@ export class CloudApi {
   }
 
   // Sales force v1.0 (hierarchy, targets, performance). Cloud-only tables, managed through the admin endpoints.
-  async staffAssignments(): Promise<{ items: Array<Record<string, unknown>>; agents: Array<Record<string, unknown>>; levels: Array<Record<string, unknown>> }> {
-    return this.request('/api/app/v1/admin/staff/assignments')
+  async staffAssignments(scopeBranchId?: string | null): Promise<{ items: Array<Record<string, unknown>>; agents: Array<Record<string, unknown>>; levels: Array<Record<string, unknown>> }> {
+    return this.request(`/api/app/v1/admin/staff/assignments${scopeBranchId ? `?scope_branch_id=${encodeURIComponent(scopeBranchId)}` : ''}`)
   }
 
   async staffAssign(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     return this.request('/api/app/v1/admin/staff/assignments', { method: 'POST', body: JSON.stringify(input), signal: AbortSignal.timeout(30_000) })
   }
 
-  async staffUnassign(staffId: string): Promise<Record<string, unknown>> {
-    return this.request(`/api/app/v1/admin/staff/assignments?staff_id=${encodeURIComponent(staffId)}`, { method: 'DELETE', signal: AbortSignal.timeout(30_000) })
+  async staffUnassign(staffId: string, scopeBranchId?: string | null): Promise<Record<string, unknown>> {
+    return this.request(`/api/app/v1/admin/staff/assignments?staff_id=${encodeURIComponent(staffId)}${scopeBranchId ? `&scope_branch_id=${encodeURIComponent(scopeBranchId)}` : ''}`, { method: 'DELETE', signal: AbortSignal.timeout(30_000) })
   }
 
   async staffOverview(period?: string): Promise<{ period: string; items: Array<Record<string, unknown>> }> {

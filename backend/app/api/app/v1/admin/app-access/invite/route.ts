@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto'
 import { resolveAdminCompany } from '@/lib/app/adminLib'
 import { AppHttpError, fail, handleError, optStr, parseJson, readJson } from '@/lib/app/http'
 import { flag } from '@/lib/app/settings'
+import { assertAgentInBranch, assertCustomerInBranch, scopeBranchOf } from '@/lib/app/staffImportLib'
 import { generateTempPassword, hashPassword, normalizePhone, toWhatsAppNumber } from '@/lib/app/security'
 import type { AppRole } from '@/lib/app/contracts/common'
 import type { InviteResponse, InviteResultDto, InviteTarget } from '@/lib/app/contracts/admin'
@@ -20,11 +21,16 @@ export async function POST(req: NextRequest) {
     if (!targets.length || targets.length > 100) fail(400, 'VALIDATION', 'targets must have 1-100 entries')
     const link = optStr(body.download_link, 'download_link', 300)
     const sentBy = optStr(body.sent_by, 'sent_by', 100)
+    const scope = scopeBranchOf(body.scope_branch_id)
     const tp = company.tp
     const results: InviteResultDto[] = []
 
     for (const t of targets) {
       const target: InviteTarget = t.agent_id ? { agent_id: String(t.agent_id) } : { customer_id: String(t.customer_id || '') }
+      try {
+        if (target.agent_id) await assertAgentInBranch(company, scope, target.agent_id)
+        else await assertCustomerInBranch(company, scope, String(target.customer_id || ''))
+      } catch { results.push({ target, ok: false, skipped_reason: 'NOT_FOUND' }); continue }
       let name = '', rawPhone: string | null = null
       let agentId: string | null = null, customerId: string | null = null
       let agentCode: string | null = null

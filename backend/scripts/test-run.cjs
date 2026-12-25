@@ -51,6 +51,11 @@ try {
   code = code || (ft.status ?? 1)
   const fa = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/features-api.test.mjs'])
   code = code || (fa.status ?? 1)
+  // P6c: staff-sheet rules (pure), then the import / office-staff / bulk-login / branch-scope tests (fake people, removed afterwards).
+  const sp = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/staff-import-map.test.mjs'])
+  code = code || (sp.status ?? 1)
+  const s6 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/staff-p6c.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (s6.status ?? 1)
   // Wipes the test tenant's business data, so it runs alone and last.
   const c = run(['--env-file=.env', '--test', 'tests/clear-data.test.mjs'])
   code = code || (c.status ?? 1)

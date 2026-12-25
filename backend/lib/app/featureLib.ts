@@ -29,7 +29,11 @@ export async function loadRestrictions(db: Db, userId: string): Promise<Restrict
       db.query(`SELECT feature FROM app_role_features WHERE enabled = 0`),
       db.query(`SELECT feature FROM app_user_feature_overrides WHERE user_id = ? AND enabled = 0`, [userId]),
     ])
-    return { role: new Set((roles.rows as Row[]).map(r => String(r.feature))), user: new Set((users.rows as Row[]).map(r => String(r.feature))) }
+    const role = new Set((roles.rows as Row[]).map(r => String(r.feature)))
+    // Office staff (Director / AGM, signed in through an office-staff record) have no commission: always off, nothing an admin has to set.
+    const office = await db.query(`SELECT 1 FROM app_users u JOIN staff_profiles p ON p.agent_id = u.agent_id WHERE u.id = ? AND p.kind = 'office' LIMIT 1`, [userId]).catch(() => ({ rows: [] as unknown[] }))
+    if (office.rows.length) role.add('commission')
+    return { role, user: new Set((users.rows as Row[]).map(r => String(r.feature))) }
   } catch (e) {
     if (noTable(e)) return { role: new Set(), user: new Set() }
     throw e

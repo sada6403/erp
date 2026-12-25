@@ -184,6 +184,11 @@ const NAV_GROUPS: NavGroup[] = [
     ]
   },
   {
+    // Delegated (P6c): a branch role with app_users_manage / app_features_manage manages its own branch's app users here.
+    label: 'Mobile App Users', icon: Smartphone, perm: ['app_users_manage', 'app_features_manage'],
+    items: [{ to: '/admin/app-users', label: 'App Users & Roles', perm: ['app_users_manage', 'app_features_manage'] }]
+  },
+  {
     label: 'Branches', icon: GitBranch, perm: 'branches',
     items: [
       { to: '/admin/branches', label: 'Branches', perm: 'branches', adminOnly: true },

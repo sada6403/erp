@@ -23,6 +23,8 @@ const T = (en: string, ta: string, si: string): Texts => ({ en, ta, si })
 export const SMS_EVENTS: SmsEventDef[] = [
   { key: 'account_welcome', group: 'Account', label: 'Welcome on registration', category: 'transactional', vars: ['name'],
     defaults: T('Welcome {name}! Your account is ready.', 'வரவேற்கிறோம் {name}! உங்கள் கணக்கு தயார்.', 'සාදරයෙන් පිළිගනිමු {name}! ඔබගේ ගිණුම සූදානම්.') },
+  { key: 'staff_invite', group: 'Account', label: 'Staff app login (user id + temporary password)', category: 'transactional', vars: ['id', 'password'],
+    defaults: T('Your staff app login. User ID: {id} Temporary password: {password} You must change it at first login.', 'உங்கள் பணியாளர் செயலி உள்நுழைவு. பயனர் ஐடி: {id} தற்காலிக கடவுச்சொல்: {password} முதல் உள்நுழைவில் மாற்ற வேண்டும்.', 'ඔබගේ කාර්ය මණ්ඩල යෙදුම් ප්‍රවේශය. පරිශීලක අංකය: {id} තාවකාලික මුරපදය: {password} පළමු පිවිසුමේදී වෙනස් කළ යුතුය.') },
   { key: 'account_enabled', group: 'Account', label: 'Account enabled', category: 'transactional', vars: ['name'],
     defaults: T('Your account is now active.', 'உங்கள் கணக்கு செயல்படுத்தப்பட்டது.', 'ඔබගේ ගිණුම සක්‍රිය කර ඇත.') },
 
@@ -127,5 +129,5 @@ export function assemble(texts: Partial<Texts>, vars: Record<string, unknown>): 
 /** Sample values for the live estimate while an admin edits a template (long-ish, so the estimate errs on the high side). */
 export const SAMPLE_VARS: Record<string, string> = {
   name: 'Kamal Perera', order: 'ONL-1023', amount: '12,500.00', code: '4821', bill: 'INV-10045', receipt: 'RC-20781',
-  scheme: 'Gold Saver', due: '2026-12-31', balance: '8,250.00', cycle: '6', count: '12', overdue: '3',
+  id: 'JAF-01', password: 'Ab3xK9pQ2m', scheme: 'Gold Saver', due: '2026-12-31', balance: '8,250.00', cycle: '6', count: '12', overdue: '3',
 }

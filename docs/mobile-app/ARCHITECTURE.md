@@ -189,6 +189,7 @@ Errors `{ error: { code, message } }`. Cursor pagination. Every request/response
 | Admin (POS only) | POST `/admin/app-access/invite`, `/admin/draw-videos` | company sync key + POS user | called from the Electron main process |
 | Admin (POS only) | `/admin/sms/settings` (GET/PUT), `/test`, `/balance`, `/templates` (GET) + `/templates/{key}` (PUT), `/estimate`, `/log`, `/suppressions` (+ DELETE `/{id}`), `/broadcast`, `/delivery-code` (+ `/verify`) | company sync key | SMS gateway (see DECISIONS 2026-12-24 N); the token is never returned |
 | Admin (POS only) | `/admin/app-features` (GET grid, `?user_id=` one person), `/admin/app-features/role` (PUT), `/admin/app-features/user` (PUT) | company sync key | Feature switches (see DECISIONS 2026-12-25 P6b); restrict-only, audited |
+| Admin (POS only) | `/admin/staff/import/preview` + `/commit` (POST), `/admin/staff/office` (POST), `/admin/staff/send-logins` (POST); `scope_branch_id` on `/admin/app-access`, `/status`, `/invite`, `/admin/app-features/user`, `/admin/staff/assignments` | company sync key | Staff import, office staff, bulk SMS logins, branch-scoped admin (see DECISIONS 2026-12-25 P6c) |
 | Cron | GET/POST `/cron/sms-reminders` | `x-cron-secret` | SMS reminders run (not scheduled until a deploy step; DECISIONS 2026-12-24 P5) |
 | Customer | GET/PUT `/me/sms-optout` | user | no reminders / winner news / announcements; bills, codes and order updates still come |
 

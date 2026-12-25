@@ -3,6 +3,7 @@ import { AlertTriangle, MessageCircle, RefreshCw, Search } from 'lucide-react'
 import PageHeader from '@/components/shared/PageHeader'
 import Modal from '@/components/shared/Modal'
 import toast from 'react-hot-toast'
+import StaffImportPanel, { LoginResultDialog } from './StaffImportPanel'
 import AssignModal, { LEVEL_NAME, type Assignment, type Agent, type Level } from './salesTeam/AssignModal'
 
 type Kind = 'customer' | 'smartbuy' | 'agent'
@@ -58,7 +59,7 @@ function accessBadge(a: AppInfo | null) {
 }
 
 export default function AppAccessPage() {
-  const [tab, setTab] = useState<'people' | 'resets' | 'features'>('people')
+  const [tab, setTab] = useState<'people' | 'resets' | 'features' | 'import'>('people')
   const [rows, setRows] = useState<Row[]>([])
   const [total, setTotal] = useState(0)
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([])
@@ -74,6 +75,9 @@ export default function AppAccessPage() {
   const [queue, setQueue] = useState<QueueItem[] | null>(null)
   const [nicRow, setNicRow] = useState<Row | null>(null)
   const [featureFor, setFeatureFor] = useState<Row | null>(null)
+  // what this person may do: Super Admin = everything; a branch admin = their own branch's people (the server checks it again)
+  const [scope, setScope] = useState({ global: true, users: true, features: true, branch_id: null as string | null })
+  const [loginCounts, setLoginCounts] = useState<Record<string, number> | null>(null)
   const [needsAttention, setNeedsAttention] = useState(false)
   const [hierarchy, setHierarchy] = useState<Hierarchy | null>(null)
   const [levelFor, setLevelFor] = useState<Row | null>(null)
@@ -82,7 +86,7 @@ export default function AppAccessPage() {
     setLoading(true)
     try {
       const res = await window.api.appAccess.list({ role, branch_id: branchId, notInvited, needsAttention, search })
-      if (res.success) { setRows(res.data.rows); setTotal(res.data.total); setBranches(res.data.branches); setHierarchy(res.data.hierarchy) }
+      if (res.success) { setRows(res.data.rows); setTotal(res.data.total); setBranches(res.data.branches); setHierarchy(res.data.hierarchy); if (res.data.scope) setScope(res.data.scope) }
       else toast.error(res.error || 'Failed to load app access')
     } catch (err) {
       toast.error('Failed to load app access: ' + String(err))
@@ -118,18 +122,34 @@ export default function AppAccessPage() {
     }
   }
 
+  const sendLogins = async () => {
+    const ids = Array.from(selected).map(k => rowByKey.get(k)).filter((r): r is Row => Boolean(r && r.kind === 'agent' && r.agent_id && !r.orphan)).map(r => r.agent_id as string)
+    if (!ids.length) { toast.error('Select staff (agents) first'); return }
+    if (!window.confirm(`Send a login (user ID + temporary password) by SMS to ${ids.length} staff? Anyone already texted is not texted again.`)) return
+    try {
+      const res = await window.api.appAccess.sendStaffLogins({ agent_ids: ids })
+      if (res.success) { setLoginCounts(res.data.counts); load() } else toast.error(res.error)
+    } catch (err) { toast.error('Could not send logins: ' + String(err)) }
+  }
+
+  const pendingN = resets.filter(r => r.status === 'pending').length
+  const tabs: Array<[typeof tab, string]> = [['people', 'People']]
+  if (scope.global) tabs.push(['features', 'Features'], ['import', 'Import staff'])
+  if (scope.users) tabs.push(['resets', `Password reset requests${pendingN ? ` (${pendingN})` : ''}`])
+
   const pendingResetFor = (userId: string) => resets.find(x => x.user_id === userId && x.status === 'pending')
 
   return <div className="flex flex-col h-full overflow-hidden">
     <PageHeader title="App Access" subtitle="Give customers, Smart Buy members and agents access to the mobile app"
       actions={<>
         <button className="btn-secondary btn-sm" onClick={() => { load(); loadResets() }}><RefreshCw size={14} /> Refresh</button>
-        {tab === 'people' && <button className="btn-primary btn-sm" disabled={selected.size === 0}
+        {tab === 'people' && scope.users && <button className="btn-secondary btn-sm" disabled={selected.size === 0} onClick={sendLogins}><MessageCircle size={14} /> Send login by SMS</button>}
+        {tab === 'people' && scope.users && <button className="btn-primary btn-sm" disabled={selected.size === 0}
           onClick={() => setConfirmRows(Array.from(selected).map(k => rowByKey.get(k)).filter((r): r is Row => Boolean(r)))}>
           <MessageCircle size={14} /> Invite selected ({selected.size})</button>}
       </>} />
     <div className="flex gap-2 px-6 py-3 border-b border-slate-800">
-      {([['people', 'People'], ['features', 'Features'], ['resets', `Password reset requests${resets.filter(r => r.status === 'pending').length ? ` (${resets.filter(r => r.status === 'pending').length})` : ''}`]] as const).map(([k, label]) =>
+      {tabs.map(([k, label]) =>
         <button key={k} onClick={() => setTab(k)} className={`px-3 py-1.5 rounded-lg text-xs ${tab === k ? 'bg-brand-600 text-white' : 'bg-surface-800 text-slate-400'}`}>{label}</button>)}
     </div>
 
@@ -168,13 +188,13 @@ export default function AppAccessPage() {
             <td className="table-cell">{accessBadge(r.app)}{r.app?.pending_reset_request_id && <span className="badge-yellow ml-1">Reset requested</span>}</td>
             <td className="table-cell text-xs text-slate-400">{fmt(r.app?.last_login_at ?? null)}</td>
             <td className="table-cell"><div className="flex gap-2 justify-end">
-              {!r.orphan && <button className="btn-secondary btn-sm" disabled={!r.valid_phone || r.app?.status === 'disabled'} onClick={() => setConfirmRows([r])}>{r.app ? 'Reset password' : 'Invite'}</button>}
-              {r.kind === 'agent' && r.agent_id && !r.orphan && hierarchy && <button className="btn-secondary btn-sm" title="Sales-team level and who they report to" onClick={() => setLevelFor(r)}>{r.position ? 'Level' : 'Add to team'}</button>}
-              {r.app && (r.app.status === 'disabled'
+              {scope.users && !r.orphan && <button className="btn-secondary btn-sm" disabled={!r.valid_phone || r.app?.status === 'disabled'} onClick={() => setConfirmRows([r])}>{r.app ? 'Reset password' : 'Invite'}</button>}
+              {scope.users && r.kind === 'agent' && r.agent_id && !r.orphan && hierarchy && <button className="btn-secondary btn-sm" title="Sales-team level and who they report to" onClick={() => setLevelFor(r)}>{r.position ? 'Level' : 'Add to team'}</button>}
+              {scope.users && r.app && (r.app.status === 'disabled'
                 ? <button className="btn-secondary btn-sm" onClick={() => setStatus(r, 'active')}>Enable</button>
                 : <button className="btn-ghost btn-sm text-red-400" onClick={() => setStatus(r, 'disabled')}>Disable</button>)}
-              {r.app && <button className="btn-ghost btn-sm" title="Switch features off for this person only" onClick={() => setFeatureFor(r)}>Features</button>}
-              {r.kind === 'smartbuy' && r.customer_id && <button className="btn-ghost btn-sm" title="NIC used to check the member when an agent buys for them" onClick={() => setNicRow(r)}>NIC</button>}
+              {scope.features && r.app && <button className="btn-ghost btn-sm" title="Switch features off for this person only" onClick={() => setFeatureFor(r)}>Features</button>}
+              {scope.global && r.kind === 'smartbuy' && r.customer_id && <button className="btn-ghost btn-sm" title="NIC used to check the member when an agent buys for them" onClick={() => setNicRow(r)}>NIC</button>}
               {r.app && pendingResetFor(r.app.user_id) && <span className="text-xs text-yellow-400 self-center">see Resets tab</span>}
             </div></td>
           </tr>)}
@@ -182,7 +202,9 @@ export default function AppAccessPage() {
         </tbody></table></div>
     </>}
 
-    {tab === 'features' && <FeatureGridPanel />}
+    {tab === 'features' && scope.global && <FeatureGridPanel />}
+    {tab === 'import' && scope.global && <StaffImportPanel onChanged={load} />}
+    {loginCounts && <LoginResultDialog counts={loginCounts} onClose={() => setLoginCounts(null)} />}
 
     {featureFor && featureFor.app && <PersonFeatures userId={featureFor.app.user_id} name={featureFor.name} onClose={() => setFeatureFor(null)} />}
 

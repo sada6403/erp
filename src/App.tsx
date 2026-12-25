@@ -61,6 +61,7 @@ const AppRequestsPage = adminPage('AppRequestsPage')
 const SalesTeamPage = adminPage('SalesTeamPage')
 const AgentCashPage = adminPage('AgentCashPage')
 const AppControlPage = adminPage('AppControlPage')
+const AppAccessPage = adminPage('AppAccessPage')
 const StockLookupPage = adminPage('StockLookupPage')
 const QuotationsPage = adminPage('QuotationsPage')
 const BillsPage = adminPage('BillsPage')
@@ -121,12 +122,12 @@ function RequireSmartBuyAccess({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
-function RequirePermission({ permission, children }: { permission: string; children: React.ReactNode }) {
+function RequirePermission({ permission, children }: { permission: string | string[]; children: React.ReactNode }) {
   const { user, isLoading } = useAuthStore()
   if (isLoading) return <LoadingScreen />
   if (!user) return <Navigate to="/login" replace />
   const permissions = (user.role?.permissions || user.permissions || {}) as Record<string, unknown>
-  if (!permissions.all && !permissions[permission]) return <Navigate to={getLandingRoute(user)} replace />
+  if (!permissions.all && !(Array.isArray(permission) ? permission : [permission]).some(k => permissions[k])) return <Navigate to={getLandingRoute(user)} replace />
   return <>{children}</>
 }
 
@@ -346,6 +347,7 @@ export default function App() {
         <Route path="/admin/bills" element={<BillsPage />} />
         <Route path="/admin/orders" element={<OrdersPage />} />
         <Route path="/admin/orders/:id" element={<OrderDetailPage />} />
+        <Route path="/admin/app-users" element={<RequirePermission permission={['app_users_manage', 'app_features_manage']}><AppAccessPage /></RequirePermission>} />
         <Route path="/admin/app-control" element={<RequireSuperAdmin><AppControlPage /></RequireSuperAdmin>} />
         <Route path="/admin/app-control/:tab" element={<RequireSuperAdmin><AppControlPage /></RequireSuperAdmin>} />
         {/* old routes keep working */}
