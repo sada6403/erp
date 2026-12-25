@@ -203,6 +203,38 @@ export function registerAppAccessHandlers(ipcMain: IpcMain) {
     return { success: true }
   })
 
+  // Feature switches (P6b). Reading is for Super Admin too; every change is audited here (POS) and in the cloud.
+  safeHandle(ipcMain, 'appAccess:features:get', async (_e, userId?: string) => {
+    requireAdmin()
+    return getCloud().appFeatures('GET', userId ? `?user_id=${encodeURIComponent(String(userId))}` : '')
+  })
+
+  safeHandle(ipcMain, 'appAccess:features:setRole', async (_e, input: { role: string; feature: string; enabled: boolean }) => {
+    const caller = requireAdmin()
+    if (!input || typeof input.enabled !== 'boolean') throw new Error('enabled must be true or false')
+    const by = String(caller.full_name || caller.name || caller.email || caller.id || '')
+    const out = await getCloud().appFeatures('PUT', '/role', { role: String(input.role), feature: String(input.feature), enabled: input.enabled, updated_by: by })
+    logAudit(getDb(), {
+      userId: (caller.id as string) || null, branchId: (caller.branch_id as string) || null,
+      action: input.enabled ? 'APP_FEATURE_ROLE_RESTORED' : 'APP_FEATURE_ROLE_RESTRICTED', tableName: 'app_features', recordId: `${input.role}:${input.feature}`,
+      newValues: { enabled: input.enabled },
+    })
+    return out
+  })
+
+  safeHandle(ipcMain, 'appAccess:features:setUser', async (_e, input: { user_id: string; feature: string; restricted: boolean }) => {
+    const caller = requireAdmin()
+    if (!input || !input.user_id || typeof input.restricted !== 'boolean') throw new Error('user_id and restricted are required')
+    const by = String(caller.full_name || caller.name || caller.email || caller.id || '')
+    const out = await getCloud().appFeatures('PUT', '/user', { user_id: String(input.user_id), feature: String(input.feature), restricted: input.restricted, updated_by: by })
+    logAudit(getDb(), {
+      userId: (caller.id as string) || null, branchId: (caller.branch_id as string) || null,
+      action: input.restricted ? 'APP_FEATURE_USER_RESTRICTED' : 'APP_FEATURE_USER_RESTORED', tableName: 'app_features', recordId: `${input.user_id}:${input.feature}`,
+      newValues: { restricted: input.restricted },
+    })
+    return out
+  })
+
   // NIC for a Smart Buy member who has none on file (added at the counter), so an agent can buy for them. The NIC goes to the
   // cloud once and only its keyed hash is kept there; it is never stored here and never written to the audit log.
   safeHandle(ipcMain, 'appAccess:memberNicStatus', async (_e, customerId: string) => {

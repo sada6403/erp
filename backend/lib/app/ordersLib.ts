@@ -13,6 +13,7 @@ import {
 } from './catalogLib'
 import { getSettings, getModules, flag } from './settings'
 import { availableWalletCents, holdWalletAmountInTxn, releaseWalletHold, WalletRequestError } from '../walletSync'
+import { memberWalletAllowed, walletAllowed } from './featureLib'
 import type { QueryClient } from '../db'
 import { deliveryOtp, deliveryOtpHash, sha256 } from './security'
 import { ORDER_EVENT, smsOrderEvent } from '../sms/hooks'
@@ -244,6 +245,10 @@ export async function createOrder(
   const walletRaw = optNum(body.wallet_amount, 'wallet_amount', 0, 1e9) ?? 0
   const walletAmount = round2(walletRaw)
   if (Math.abs(walletRaw - walletAmount) > 1e-9) fail(400, 'VALIDATION', 'wallet_amount can have at most 2 decimals')
+  // Feature switch: the wallet can be switched off for the paying person (their own checkout) or for the member an agent is buying for.
+  if (walletAmount > 0) {
+    if (proxy ? !(await memberWalletAllowed(company.tp, proxy.customerId)) : !(await walletAllowed(company.tp, user))) fail(403, 'FEATURE_OFF', 'Paying with the wallet is turned off for this account.')
+  }
   const addr = proxy ? proxyAddress(proxy, body) : await resolveAddress(company, user, body)
   const branchId = await resolveBranch(company.tp, optStr(body.branch_id, 'branch_id', 191), settings)
 

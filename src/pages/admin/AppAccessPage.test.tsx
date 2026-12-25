@@ -28,6 +28,17 @@ const hierarchy = {
   agents: [{ id: 'a1', code: 'AG1', name: 'Ruwan Perera' }, { id: 'a2', code: 'AG2', name: 'Selvi Kumar' }],
   levels: [{ key: 'director', rank: 1 }, { key: 'regional_manager', rank: 5 }, { key: 'field_officer', rank: 7 }],
 }
+const featureGrid = {
+  catalog: [
+    { group: 'agent', features: [{ feature: 'commission', enabled: true }, { feature: 'visits', enabled: false }] },
+    { group: 'customer', features: [{ feature: 'wallet_checkout', enabled: true }] },
+  ],
+  overrides: [],
+}
+const personView = { user_id: 'u1', name: 'Ruwan Perera', roles: ['agent'], features: [
+  { feature: 'commission', group: 'agent', role_off: false, person_off: false, effective: true },
+  { feature: 'visits', group: 'agent', role_off: true, person_off: false, effective: false },
+] }
 let api: any
 
 beforeEach(() => {
@@ -38,6 +49,9 @@ beforeEach(() => {
       setStatus: vi.fn(async () => ({ success: true })),
       invite: vi.fn(async () => ({ success: true, data: [] })),
       memberNicStatus: vi.fn(async () => ({ success: true, data: { on_file: false, entered_by_admin: false } })),
+      featuresGet: vi.fn(async (userId?: string) => ({ success: true, data: userId ? personView : featureGrid })),
+      featuresSetRole: vi.fn(async () => ({ success: true, data: {} })),
+      featuresSetUser: vi.fn(async () => ({ success: true, data: {} })),
     },
     salesTeam: { assign: vi.fn(async () => ({ success: true, data: {} })) },
   }
@@ -117,5 +131,35 @@ describe('App Access: unified people table', () => {
     const selects = document.querySelectorAll('select')
     expect((selects[selects.length - 2] as HTMLSelectElement).value).toBe('regional_manager')
     expect((selects[selects.length - 1] as HTMLSelectElement).value).toBe('d1')
+  })
+
+  it('Features tab: the role x feature grid shows what is off, and switching one off asks first and saves it', async () => {
+    render(<AppAccessPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Features' }))
+    const visits = await screen.findByRole('switch', { name: 'Agent: Field visits' })
+    expect(visits).not.toBeChecked() // off
+    const commission = screen.getByRole('switch', { name: 'Agent: Commission / earnings' })
+    expect(commission).toBeChecked()
+    fireEvent.click(commission)
+    await waitFor(() => expect(api.appAccess.featuresSetRole).toHaveBeenCalledWith({ role: 'agent', feature: 'commission', enabled: false }))
+    expect(window.confirm).toHaveBeenCalled()
+    fireEvent.click(visits) // back on: no scary confirm needed, saved as enabled
+    await waitFor(() => expect(api.appAccess.featuresSetRole).toHaveBeenCalledWith({ role: 'agent', feature: 'visits', enabled: true }))
+  })
+
+  it('per-person override: a role-off feature is shown but locked; restricting another one saves restricted=true', async () => {
+    render(<AppAccessPage />)
+    fireEvent.click((await rowOf('Ruwan Perera')).getByRole('button', { name: 'Features' }))
+    await waitFor(() => expect(api.appAccess.featuresGet).toHaveBeenCalledWith('u1'))
+    const locked = await screen.findByRole('switch', { name: 'Ruwan Perera: Field visits' })
+    expect(locked).toBeDisabled() // the role switched it off: this dialog cannot turn it on
+    const sw = screen.getByRole('switch', { name: 'Ruwan Perera: Commission / earnings' })
+    fireEvent.click(sw)
+    await waitFor(() => expect(api.appAccess.featuresSetUser).toHaveBeenCalledWith({ user_id: 'u1', feature: 'commission', restricted: true }))
+  })
+
+  it('a person with no app account has no Features button (nothing to switch)', async () => {
+    render(<AppAccessPage />)
+    expect((await rowOf('Selvi Kumar')).queryByRole('button', { name: 'Features' })).toBeNull()
   })
 })

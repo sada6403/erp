@@ -10,7 +10,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /** Bill for the agent's delivery, numbered with the POS invoice created from the order. */
-export const GET = appRoute({ auth: 'user', roles: ['agent'] }, async (c): Promise<AgentBillDto> => {
+export const GET = appRoute({ auth: 'user', roles: ['agent'], feature: 'billing' }, async (c): Promise<AgentBillDto> => {
   const { company, user, params } = need(c)
   const o = await loadAgentOrder(company, requireAgent(user), params.id)
   const { rows: inv } = await company.tp.query<Record<string, unknown>>(

@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Redirect, Tabs, useFocusEffect } from 'expo-router';
 import { useTheme } from '@/theme';
 import { useSessionStore, type NavRole } from '@/store/sessionStore';
-import { useModules } from '@/features/common/hooks';
+import { useModules, useSyncFeatures } from '@/features/common/hooks';
 import { isManagerLevel, useStaffDashboard } from '@/features/staff/hooks';
 import { AppHeader, RoleTabBar } from './Shell';
 import { OfflineBanner } from './Overlays';
@@ -27,6 +27,7 @@ export function RoleLayout({ role }: { role: NavRole }) {
   const user = useSessionStore((s) => s.user);
   const setActiveRole = useSessionStore((s) => s.setActiveRole);
   const modules = useModules();
+  useSyncFeatures();
   const fieldView = useSessionStore((s) => s.fieldView);
   const dash = useStaffDashboard();
 

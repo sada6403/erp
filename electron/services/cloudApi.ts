@@ -298,6 +298,11 @@ export class CloudApi {
     return this.request<T>(`/api/app/v1/admin/sms${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })
   }
 
+  // App feature switches (P6b): the role grid, per-person restrictions. The cloud only ever restricts; there is no call that grants.
+  async appFeatures<T = Record<string, unknown>>(method: 'GET' | 'PUT', path: string, body?: unknown): Promise<T> {
+    return this.request<T>(`/api/app/v1/admin/app-features${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20_000) })
+  }
+
   // Banner impressions / taps (admin endpoint, x-api-key)
   async bannerStats(from?: string, to?: string): Promise<{ items: Array<{ banner_id: string; impressions: number; taps: number }>; days: Array<Record<string, unknown>> }> {
     const q = new URLSearchParams()

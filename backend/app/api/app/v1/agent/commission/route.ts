@@ -14,7 +14,7 @@ const SOURCE_LABELS: Record<string, string> = {
 }
 const sourceLabel = (table: unknown) => SOURCE_LABELS[String(table)] ?? 'Commission'
 
-export const GET = appRoute({ auth: 'user', roles: ['agent'] }, async (c): Promise<CommissionResponse> => {
+export const GET = appRoute({ auth: 'user', roles: ['agent'], feature: 'commission' }, async (c): Promise<CommissionResponse> => {
   const { company, user, req } = need(c)
   const agentId = requireAgent(user)
   const now = new Date()

@@ -9,6 +9,7 @@ import { checkNic } from './nicVerify'
 import { availableWalletCents } from '../walletSync'
 import type { QueryClient } from '../db'
 import { buildQuote, createOrder, parseCart, type ProxyCtx } from './ordersLib'
+import { memberWalletAllowed } from './featureLib'
 import type { OrderDto, QuoteResponse } from './contracts/orders'
 import type { ProxyOrderDto, ProxyOrdersResponse, ProxySessionDto } from './contracts/agent'
 
@@ -92,7 +93,7 @@ export async function endProxySession(company: AppCompany, user: AppUserCtx, ses
 export async function proxyQuote(company: AppCompany, user: AppUserCtx, sessionId: string, body: Record<string, unknown>): Promise<QuoteResponse> {
   only(body, ['items', 'branch_id'])
   const { m } = await requireProxySession(company, user, sessionId)
-  const q = await buildQuote(company, parseCart(body.items), optStr(body.branch_id, 'branch_id', 191), m.customer_id)
+  const q = await buildQuote(company, parseCart(body.items), optStr(body.branch_id, 'branch_id', 191), (await memberWalletAllowed(company.tp, m.customer_id)) ? m.customer_id : null)
   return { ...q, payment_methods: ['cod'] } // wallet and cash on delivery only
 }
 

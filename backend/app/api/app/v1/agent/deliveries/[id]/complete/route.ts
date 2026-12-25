@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic'
 const attempts = new Map<string, { n: number; until: number }>()
 const MAX_ATTEMPTS = 5
 
-export const POST = appRoute({ auth: 'user', roles: ['agent'], limiter: 'otp' }, async (c): Promise<DeliveryCompleteResponse> => {
+export const POST = appRoute({ auth: 'user', roles: ['agent'], feature: 'deliveries', limiter: 'otp' }, async (c): Promise<DeliveryCompleteResponse> => {
   const { company, user, params } = need(c)
   const agentId = requireAgent(user)
   const body = await c.body()

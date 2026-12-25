@@ -381,6 +381,9 @@ const api = {
     setMemberNic: (customerId: string, nic: string) => ipcRenderer.invoke('appAccess:setMemberNic', customerId, nic),
     resetRequests: (filters?: unknown) => ipcRenderer.invoke('appAccess:resetRequests', filters),
     resendTempPassword: (requestId: string) => ipcRenderer.invoke('appAccess:resendTempPassword', requestId),
+    featuresGet:     (userId?: string) => ipcRenderer.invoke('appAccess:features:get', userId),
+    featuresSetRole: (input: { role: string; feature: string; enabled: boolean }) => ipcRenderer.invoke('appAccess:features:setRole', input),
+    featuresSetUser: (input: { user_id: string; feature: string; restricted: boolean }) => ipcRenderer.invoke('appAccess:features:setUser', input),
   },
   walletAdmin: {
     reviews:      (status?: 'open' | 'all') => ipcRenderer.invoke('wallet:reviews:list', status),

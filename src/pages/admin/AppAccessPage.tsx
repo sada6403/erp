@@ -40,6 +40,13 @@ interface QueueItem { target: { customer_id?: string; agent_id?: string }; ok: b
 
 const ROLE_LABEL: Record<string, string> = { customer: 'Customer', smartbuy: 'Smart Buy', agent: 'Agent', manager: 'Manager' }
 const KIND_LABEL: Record<Kind, string> = { customer: 'Customer', smartbuy: 'Smart Buy', agent: 'Agent' }
+const GROUP_LABEL: Record<string, string> = { agent: 'Agent', manager: 'Manager (sales team)', smartbuy: 'Smart Buy member', customer: 'Customer' }
+const FEATURE_LABEL: Record<string, string> = {
+  buy_for_customer: 'Buy for a customer', add_member: 'Add a member', collections: 'Collections', billing: 'Bills', deliveries: 'Deliveries',
+  visits: 'Field visits', commission: 'Commission / earnings', team_view: 'Team view', targets: 'Set targets', wallet_spend: 'Spend the Smart Buy wallet', wallet_checkout: 'Pay with the wallet at checkout',
+}
+interface FeatureGrid { catalog: { group: string; features: { feature: string; enabled: boolean }[] }[]; overrides: { user_id: string; feature: string; name: string | null; phone: string | null }[] }
+interface PersonView { user_id: string; name: string; roles: string[]; features: { feature: string; group: string; role_off: boolean; person_off: boolean; effective: boolean }[] }
 const fmt = (v: string | null) => (v ? new Date(v).toLocaleString() : '—')
 
 function accessBadge(a: AppInfo | null) {
@@ -51,7 +58,7 @@ function accessBadge(a: AppInfo | null) {
 }
 
 export default function AppAccessPage() {
-  const [tab, setTab] = useState<'people' | 'resets'>('people')
+  const [tab, setTab] = useState<'people' | 'resets' | 'features'>('people')
   const [rows, setRows] = useState<Row[]>([])
   const [total, setTotal] = useState(0)
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([])
@@ -66,6 +73,7 @@ export default function AppAccessPage() {
   const [confirmRows, setConfirmRows] = useState<Row[] | null>(null)
   const [queue, setQueue] = useState<QueueItem[] | null>(null)
   const [nicRow, setNicRow] = useState<Row | null>(null)
+  const [featureFor, setFeatureFor] = useState<Row | null>(null)
   const [needsAttention, setNeedsAttention] = useState(false)
   const [hierarchy, setHierarchy] = useState<Hierarchy | null>(null)
   const [levelFor, setLevelFor] = useState<Row | null>(null)
@@ -121,7 +129,7 @@ export default function AppAccessPage() {
           <MessageCircle size={14} /> Invite selected ({selected.size})</button>}
       </>} />
     <div className="flex gap-2 px-6 py-3 border-b border-slate-800">
-      {([['people', 'People'], ['resets', `Password reset requests${resets.filter(r => r.status === 'pending').length ? ` (${resets.filter(r => r.status === 'pending').length})` : ''}`]] as const).map(([k, label]) =>
+      {([['people', 'People'], ['features', 'Features'], ['resets', `Password reset requests${resets.filter(r => r.status === 'pending').length ? ` (${resets.filter(r => r.status === 'pending').length})` : ''}`]] as const).map(([k, label]) =>
         <button key={k} onClick={() => setTab(k)} className={`px-3 py-1.5 rounded-lg text-xs ${tab === k ? 'bg-brand-600 text-white' : 'bg-surface-800 text-slate-400'}`}>{label}</button>)}
     </div>
 
@@ -165,6 +173,7 @@ export default function AppAccessPage() {
               {r.app && (r.app.status === 'disabled'
                 ? <button className="btn-secondary btn-sm" onClick={() => setStatus(r, 'active')}>Enable</button>
                 : <button className="btn-ghost btn-sm text-red-400" onClick={() => setStatus(r, 'disabled')}>Disable</button>)}
+              {r.app && <button className="btn-ghost btn-sm" title="Switch features off for this person only" onClick={() => setFeatureFor(r)}>Features</button>}
               {r.kind === 'smartbuy' && r.customer_id && <button className="btn-ghost btn-sm" title="NIC used to check the member when an agent buys for them" onClick={() => setNicRow(r)}>NIC</button>}
               {r.app && pendingResetFor(r.app.user_id) && <span className="text-xs text-yellow-400 self-center">see Resets tab</span>}
             </div></td>
@@ -172,6 +181,10 @@ export default function AppAccessPage() {
           {!loading && rows.length === 0 && <tr><td colSpan={10} className="table-cell text-center text-slate-500 py-10">No people match these filters</td></tr>}
         </tbody></table></div>
     </>}
+
+    {tab === 'features' && <FeatureGridPanel />}
+
+    {featureFor && featureFor.app && <PersonFeatures userId={featureFor.app.user_id} name={featureFor.name} onClose={() => setFeatureFor(null)} />}
 
     {tab === 'resets' && <div className="flex-1 overflow-auto">
       <div className="px-6 py-3 border-b border-slate-800"><label className="flex items-center gap-2 text-xs text-slate-400">
@@ -194,6 +207,78 @@ export default function AppAccessPage() {
     {nicRow && <NicDialog row={nicRow} onClose={() => setNicRow(null)} />}
     {queue && <ChatQueue items={queue} onClose={() => { setQueue(null); setSelected(new Set()); load(); loadResets() }} />}
   </div>
+}
+
+// Role x feature grid. A switch can only turn a feature OFF for a role (or back to its default, on): nothing here gives a role a new feature.
+function FeatureGridPanel() {
+  const [grid, setGrid] = useState<FeatureGrid | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const load = useCallback(async () => {
+    try {
+      const res = await window.api.appAccess.featuresGet()
+      if (res.success) setGrid(res.data); else toast.error(res.error || 'Could not load the feature switches')
+    } catch (err) { toast.error('Could not load the feature switches: ' + String(err)) }
+  }, [])
+  useEffect(() => { load() }, [load])
+  const toggle = async (group: string, feature: string, enabled: boolean) => {
+    const label = `${FEATURE_LABEL[feature] ?? feature} for every ${GROUP_LABEL[group] ?? group}`
+    if (!enabled && !window.confirm(`Switch off "${label}"? It disappears from their app and the server refuses it.`)) return
+    setBusy(`${group}:${feature}`)
+    try {
+      const res = await window.api.appAccess.featuresSetRole({ role: group, feature, enabled })
+      if (res.success) { toast.success(enabled ? 'Switched back on' : 'Switched off'); await load() } else toast.error(res.error)
+    } catch (err) { toast.error('Could not save: ' + String(err)) } finally { setBusy(null) }
+  }
+  return <div className="flex-1 overflow-auto p-6 space-y-5">
+    <p className="text-xs text-slate-400 max-w-2xl">Everything is on by default. Switch a feature off for a whole role here, or for one person from the People tab. This can only take features away: it never gives a role a feature it does not already have. Every change is recorded in the audit log.</p>
+    {!grid && <p className="text-sm text-slate-500">Loading…</p>}
+    {grid && grid.catalog.map(g => <div key={g.group} className="bg-surface-900 border border-slate-800 rounded-xl">
+      <h3 className="px-4 py-2 text-sm font-semibold border-b border-slate-800">{GROUP_LABEL[g.group] ?? g.group}</h3>
+      <div className="divide-y divide-slate-800">
+        {g.features.map(f => <label key={f.feature} className="flex items-center justify-between px-4 py-2 text-sm">
+          <span>{FEATURE_LABEL[f.feature] ?? f.feature}{!f.enabled && <span className="badge-red ml-2">Off</span>}</span>
+          <input type="checkbox" role="switch" aria-label={`${GROUP_LABEL[g.group] ?? g.group}: ${FEATURE_LABEL[f.feature] ?? f.feature}`} checked={f.enabled} disabled={busy === `${g.group}:${f.feature}`}
+            onChange={e => toggle(g.group, f.feature, e.target.checked)} />
+        </label>)}
+      </div>
+    </div>)}
+    {grid && grid.overrides.length > 0 && <div className="bg-surface-900 border border-slate-800 rounded-xl">
+      <h3 className="px-4 py-2 text-sm font-semibold border-b border-slate-800">People with a feature switched off</h3>
+      <ul className="divide-y divide-slate-800 text-sm">{grid.overrides.map(o => <li key={o.user_id + o.feature} className="px-4 py-2 flex justify-between"><span>{o.name || o.phone || o.user_id}</span><span className="text-slate-400">{FEATURE_LABEL[o.feature] ?? o.feature}</span></li>)}</ul>
+    </div>}
+  </div>
+}
+
+// One person: switch a feature off for them only. A feature their role has switched off is shown but cannot be changed here.
+function PersonFeatures({ userId, name, onClose }: { userId: string; name: string; onClose: () => void }) {
+  const [view, setView] = useState<PersonView | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const load = useCallback(async () => {
+    try {
+      const res = await window.api.appAccess.featuresGet(userId)
+      if (res.success) setView(res.data); else toast.error(res.error || 'Could not load')
+    } catch (err) { toast.error('Could not load: ' + String(err)) }
+  }, [userId])
+  useEffect(() => { load() }, [load])
+  const toggle = async (feature: string, restricted: boolean) => {
+    setBusy(feature)
+    try {
+      const res = await window.api.appAccess.featuresSetUser({ user_id: userId, feature, restricted })
+      if (res.success) await load(); else toast.error(res.error)
+    } catch (err) { toast.error('Could not save: ' + String(err)) } finally { setBusy(null) }
+  }
+  return <Modal title={`Features for ${name}`} onClose={onClose} footer={<button className="btn-primary" onClick={onClose}>Done</button>}>
+    <div className="space-y-2 text-sm text-slate-300">
+      <p className="text-xs text-slate-400">Switch a feature off for this person only. They can never have more than their role gives them.</p>
+      {!view && <p className="text-slate-500">Loading…</p>}
+      {view && view.features.length === 0 && <p className="text-slate-500">This account has no switchable features.</p>}
+      {view && view.features.map(f => <label key={f.feature} className="flex items-center justify-between">
+        <span>{FEATURE_LABEL[f.feature] ?? f.feature}{f.role_off && <span className="badge-yellow ml-2">Off for the whole role</span>}</span>
+        <input type="checkbox" role="switch" aria-label={`${name}: ${FEATURE_LABEL[f.feature] ?? f.feature}`} checked={f.effective} disabled={f.role_off || busy === f.feature}
+          onChange={e => toggle(f.feature, !e.target.checked)} />
+      </label>)}
+    </div>
+  </Modal>
 }
 
 // Types a member's NIC once so an agent can buy for them. Only the cloud's keyed hash is kept; the number is not shown again.

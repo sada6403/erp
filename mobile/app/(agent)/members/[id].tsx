@@ -10,6 +10,7 @@ import { Badge, Card, ErrorState, SectionHeader, SkeletonList } from '@/componen
 import { Screen } from '@/components/Shell';
 import { formatQty, formatRs } from '@/lib/money';
 import { formatDate } from '@/lib/format';
+import { useFeature } from '@/features/common/hooks';
 import { useMemberBills, useMemberCycles, useMemberDraws, useMemberProfile, useMemberProxyOrders, useMemberWallet } from '@/features/agent/hooks';
 
 const SHORT = 6;
@@ -25,6 +26,7 @@ export default function MemberProfileScreen() {
   const draws = useMemberDraws(id);
   const wallet = useMemberWallet(id);
   const router = useRouter();
+  const canBuyFor = useFeature('buy_for_customer');
   const proxyOrders = useMemberProxyOrders(id);
   const [allCycles, setAllCycles] = useState(false);
   const [allBills, setAllBills] = useState(false);
@@ -62,7 +64,7 @@ export default function MemberProfileScreen() {
         <Text size={11} color="textMuted" style={{ marginTop: 2 }}>{t('memberProfile.readOnly')}</Text>
       </View>
 
-      <Button label={t('buyFor.button')} icon={'🛒'} fullWidth onPress={() => router.push({ pathname: '/buy-for', params: { id } })} />
+      {canBuyFor ? <Button label={t('buyFor.button')} icon={'🛒'} fullWidth onPress={() => router.push({ pathname: '/buy-for', params: { id } })} /> : null}
       {(proxyOrders.data?.items.length ?? 0) > 0 ? (
         <Card>
           <SectionHeader icon={'📦'} title={t('buyFor.ordersTitle')} />

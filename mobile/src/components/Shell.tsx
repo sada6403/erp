@@ -10,6 +10,7 @@ import { cartLineCount, useCartStore } from '@/store/cartStore';
 import { selectIsLoggedIn, useSessionStore, type NavRole } from '@/store/sessionStore';
 import { useUnreadCount } from '@/features/notifications/hooks';
 import { useCompany } from '@/features/common/hooks';
+import { hasFeature, type FeatureKey } from '@/lib/features';
 import { useIsStaff } from '@/features/staff/hooks';
 import { Text } from './Text';
 import { OfflineBanner } from './Overlays';
@@ -172,6 +173,8 @@ interface NavItem {
   match: string[];
   /** shown only to accounts the server placed on the sales hierarchy */
   staffOnly?: boolean;
+  /** hidden when the server has switched this feature off for the person (P6b) */
+  feature?: FeatureKey;
 }
 
 export const NAV_ITEMS: Record<NavRole, NavItem[]> = {
@@ -186,20 +189,20 @@ export const NAV_ITEMS: Record<NavRole, NavItem[]> = {
     { key: 'schemes', icon: '💎', labelKey: 'nav.mySchemes', href: '/schemes', match: ['/schemes', '/statement', '/join', '/join-requests'] },
     { key: 'draws', icon: '🏆', labelKey: 'nav.drawVideos', href: '/draws', match: ['/draws', '/draw-video'] },
     { key: 'wallet', icon: '💰', labelKey: 'nav.passbook', href: '/wallet', match: ['/wallet'] },
-    { key: 'spend', icon: '🛒', labelKey: 'nav.spendShop', href: '/spend', match: ['/spend'] },
+    { key: 'spend', icon: '🛒', labelKey: 'nav.spendShop', href: '/spend', match: ['/spend'], feature: 'wallet_spend' },
     { key: 'settings', icon: '⚙️', labelKey: 'nav.settings', href: '/settings', match: ['/settings'] },
   ],
   manager: [
     { key: 'dash', icon: '📊', labelKey: 'mgr.nav.dashboard', href: '/mgr-dashboard', match: ['/mgr-dashboard'] },
-    { key: 'team', icon: '👥', labelKey: 'mgr.nav.team', href: '/mgr-team', match: ['/mgr-team', '/mgr-person'] },
+    { key: 'team', icon: '👥', labelKey: 'mgr.nav.team', href: '/mgr-team', match: ['/mgr-team', '/mgr-person'], feature: 'team_view' },
     { key: 'me', icon: '🙋', labelKey: 'mgr.nav.me', href: '/mgr-me', match: ['/mgr-me', '/settings'] },
   ],
   agent: [
-    { key: 'deliveries', icon: '🛵', labelKey: 'nav.deliveries', href: '/deliveries', match: ['/deliveries'] },
+    { key: 'deliveries', icon: '🛵', labelKey: 'nav.deliveries', href: '/deliveries', match: ['/deliveries'], feature: 'deliveries' },
     { key: 'members', icon: '👥', labelKey: 'nav.members', href: '/members', match: ['/members', '/add-member'] },
-    { key: 'visits', icon: '📍', labelKey: 'nav.visits', href: '/visits', match: ['/visits'] },
-    { key: 'team', icon: '🎯', labelKey: 'nav.team', href: '/team', match: ['/team'], staffOnly: true },
-    { key: 'earnings', icon: '📊', labelKey: 'nav.earnings', href: '/commission', match: ['/commission', '/bill'] },
+    { key: 'visits', icon: '📍', labelKey: 'nav.visits', href: '/visits', match: ['/visits'], feature: 'visits' },
+    { key: 'team', icon: '🎯', labelKey: 'nav.team', href: '/team', match: ['/team'], staffOnly: true, feature: 'team_view' },
+    { key: 'earnings', icon: '📊', labelKey: 'nav.earnings', href: '/commission', match: ['/commission', '/bill'], feature: 'commission' },
     { key: 'settings', icon: '⚙️', labelKey: 'nav.settings', href: '/settings', match: ['/settings'] },
   ],
 };
@@ -218,7 +221,8 @@ export function RoleTabBar({ role }: { role: NavRole }) {
   const count = useCartStore((s) => cartLineCount(s.lines));
   const isStaff = useIsStaff();
   const { width } = useWindowDimensions();
-  const items = NAV_ITEMS[role].filter((i) => !i.staffOnly || isStaff);
+  const features = useSessionStore((s) => s.features);
+  const items = NAV_ITEMS[role].filter((i) => (!i.staffOnly || isStaff) && hasFeature(features, i.feature));
   const tabWidth = Math.min(62, Math.floor((width - 12) / items.length));
   return (
     <View

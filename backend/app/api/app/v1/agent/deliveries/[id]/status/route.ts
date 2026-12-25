@@ -7,7 +7,7 @@ import type { OkResponse } from '@/lib/app/contracts/common'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export const POST = appRoute({ auth: 'user', roles: ['agent'] }, async (c): Promise<OkResponse> => {
+export const POST = appRoute({ auth: 'user', roles: ['agent'], feature: 'deliveries' }, async (c): Promise<OkResponse> => {
   const { company, user, params } = need(c)
   const body = await c.body()
   only(body, ['status'])

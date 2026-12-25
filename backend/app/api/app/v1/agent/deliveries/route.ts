@@ -5,7 +5,7 @@ import type { AgentDeliveriesResponse } from '@/lib/app/contracts/agent'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export const GET = appRoute({ auth: 'user', roles: ['agent'] }, async (c): Promise<AgentDeliveriesResponse> => {
+export const GET = appRoute({ auth: 'user', roles: ['agent'], feature: 'deliveries' }, async (c): Promise<AgentDeliveriesResponse> => {
   const { company, user } = need(c)
   const agentId = requireAgent(user)
   const { rows } = await company.tp.query<Record<string, unknown>>(

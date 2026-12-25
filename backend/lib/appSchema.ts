@@ -578,4 +578,22 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
        ${TS},
        INDEX idx_delivery_verification_order (order_id, created_at)
      )`,
+  // P6b: feature switches. Only RESTRICTIONS are ever stored (a row with enabled = 0); no row = on. Cloud-only.
+  `CREATE TABLE IF NOT EXISTS app_role_features (
+       role_key VARCHAR(20) NOT NULL,
+       feature VARCHAR(40) NOT NULL,
+       enabled TINYINT(1) NOT NULL DEFAULT 1,
+       updated_by VARCHAR(100) NULL,
+       ${TS},
+       PRIMARY KEY (role_key, feature)
+     )`,
+  `CREATE TABLE IF NOT EXISTS app_user_feature_overrides (
+       user_id VARCHAR(191) NOT NULL,
+       feature VARCHAR(40) NOT NULL,
+       enabled TINYINT(1) NOT NULL DEFAULT 0,
+       updated_by VARCHAR(100) NULL,
+       ${TS},
+       PRIMARY KEY (user_id, feature),
+       INDEX idx_app_user_feature_overrides_feature (feature)
+     )`,
 ]

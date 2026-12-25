@@ -789,6 +789,7 @@
     "UNAUTHORIZED": "Please sign in again.",
     "TOKEN_EXPIRED": "Your session expired. Please sign in again.",
     "FORBIDDEN": "You do not have access to this.",
+    "FEATURE_OFF": "This feature has been turned off for your account.",
     "PASSWORD_CHANGE_REQUIRED": "Please change your password to continue.",
     "INVALID_CREDENTIALS": "Wrong mobile, email or password.",
     "ACCOUNT_LOCKED": "Account locked for a while. Try again later.",

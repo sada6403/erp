@@ -46,6 +46,11 @@ try {
   code = code || (sr.status ?? 1)
   const sm = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/sms-reminders.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (sm.status ?? 1)
+  // Feature switches (P6b): the pure rules, then the role / per-person switches over HTTP (restrictions are removed afterwards).
+  const ft = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/features.test.mjs'])
+  code = code || (ft.status ?? 1)
+  const fa = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/features-api.test.mjs'])
+  code = code || (fa.status ?? 1)
   // Wipes the test tenant's business data, so it runs alone and last.
   const c = run(['--env-file=.env', '--test', 'tests/clear-data.test.mjs'])
   code = code || (c.status ?? 1)
