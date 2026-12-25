@@ -22,6 +22,7 @@ import { registerSmsGatewayHandlers } from './ipc/smsGateway'
 import { registerAppRequestHandlers } from './ipc/appRequests'
 import { registerWalletAdminHandlers } from './ipc/walletAdmin'
 import { registerSalesTeamHandlers } from './ipc/salesTeam'
+import { registerStaffReportHandlers } from './ipc/staffReport'
 import { registerOnlineStoreHandlers } from './ipc/onlineStore'
 import { registerAppVersionsHandlers } from './ipc/appVersions'
 import { registerProductReviewHandlers } from './ipc/productReviews'
@@ -222,6 +223,7 @@ async function bootstrap() {
   registerAppRequestHandlers(ipcMain)
   registerWalletAdminHandlers(ipcMain)
   registerSalesTeamHandlers(ipcMain)
+  registerStaffReportHandlers(ipcMain)
   registerOnlineStoreHandlers(ipcMain)
   registerAppVersionsHandlers(ipcMain)
   registerProductReviewHandlers(ipcMain)

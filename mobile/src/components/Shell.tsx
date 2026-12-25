@@ -195,6 +195,7 @@ export const NAV_ITEMS: Record<NavRole, NavItem[]> = {
   manager: [
     { key: 'dash', icon: '📊', labelKey: 'mgr.nav.dashboard', href: '/mgr-dashboard', match: ['/mgr-dashboard'] },
     { key: 'team', icon: '👥', labelKey: 'mgr.nav.team', href: '/mgr-team', match: ['/mgr-team', '/mgr-person'], feature: 'team_view' },
+    { key: 'activity', icon: '📈', labelKey: 'mgr.nav.activity', href: '/mgr-activity', match: ['/mgr-activity'], feature: 'team_view' },
     { key: 'me', icon: '🙋', labelKey: 'mgr.nav.me', href: '/mgr-me', match: ['/mgr-me', '/settings'] },
   ],
   agent: [

@@ -97,6 +97,7 @@ import type {
   VisitReportResponse,
   VisitsTodayResponse,
 } from '@contracts/staff';
+import type { ReportGroupBy, ReportPreset, StaffReportResponse } from '@contracts/staffReport';
 import type { AgentBillDto } from './localTypes';
 import type { ProxyOrderRequest, ProxyOrdersResponse, ProxySessionDto, ProxyVerifyRequest } from '@contracts/agent';
 import { getClient } from './instance';
@@ -215,6 +216,7 @@ export const staffApi = {
   createVisit: (body: CreateVisitRequest) => post<CreateVisitResponse>('/visits', body, { 'Idempotency-Key': body.client_event_id }),
   visitReport: (period?: string) => get<VisitReportResponse>('/visits/report', { period }),
   detail: (staffId: string, period?: string) => get<StaffDetailResponse>(`/staff/${encodeURIComponent(staffId)}/detail`, { period }),
+  report: (range: ReportPreset, groupBy: ReportGroupBy) => get<StaffReportResponse>('/staff/report', { range, group_by: groupBy }),
 };
 
 /** Smart Buy cash collection. The server re-validates scope, the due and the receipt number; a replay with the same client_event_id returns the stored row. */

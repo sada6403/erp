@@ -386,9 +386,15 @@ const api = {
     staffImportDiscard: () => ipcRenderer.invoke('staffImport:discard'),
     addOfficeStaff:     (input: unknown) => ipcRenderer.invoke('staffImport:addOffice', input),
     sendStaffLogins:    (input: { agent_ids: string[]; resend?: boolean }) => ipcRenderer.invoke('staffImport:sendLogins', input),
+    staffEditGet:       (agentId: string) => ipcRenderer.invoke('staffEdit:get', agentId),
+    staffEditSave:      (input: unknown) => ipcRenderer.invoke('staffEdit:save', input),
     featuresGet:     (userId?: string) => ipcRenderer.invoke('appAccess:features:get', userId),
     featuresSetRole: (input: { role: string; feature: string; enabled: boolean }) => ipcRenderer.invoke('appAccess:features:setRole', input),
     featuresSetUser: (input: { user_id: string; feature: string; restricted: boolean }) => ipcRenderer.invoke('appAccess:features:setUser', input),
+  },
+  staffReport: {
+    get:    (input: unknown) => ipcRenderer.invoke('staffReport:get', input),
+    export: (input: unknown) => ipcRenderer.invoke('staffReport:export', input),
   },
   walletAdmin: {
     reviews:      (status?: 'open' | 'all') => ipcRenderer.invoke('wallet:reviews:list', status),

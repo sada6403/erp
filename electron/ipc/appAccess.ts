@@ -38,7 +38,8 @@ function callerScope(ability: Ability | 'any'): { caller: Json; scope: AppScope 
   const caller = authUser()
   if (!caller.id) throw new Error('Not signed in')
   const scope = appScopeFor(currentPerms(caller), (caller.branch_id as string) || null)
-  const ok = ability === 'any' ? Boolean(scope) : can(scope, ability)
+  // 'any' means the app-users screens: a role with only the dashboard permission (staff_reports) gets no access to them
+  const ok = ability === 'any' ? Boolean(scope && (scope.global || scope.users || scope.features)) : can(scope, ability)
   if (!scope || !ok) throw new Error(ability === 'global' ? 'Only Super Admin can do this' : 'You do not have permission to manage mobile app users')
   return { caller, scope }
 }

@@ -302,6 +302,16 @@ export class CloudApi {
   async staffImport<T = Record<string, unknown>>(step: 'preview' | 'commit' | 'office', body: Record<string, unknown>): Promise<T> {
     return this.request<T>(step === 'office' ? '/api/app/v1/admin/staff/office' : `/api/app/v1/admin/staff/import/${step}`, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) })
   }
+  // Edit one staff record (name, mobile, branch, region, level, reports-to). Pay details are never part of this call.
+  async staffUpdate<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
+    return this.request<T>('/api/app/v1/admin/staff/update', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) })
+  }
+  // Staff & sales dashboard / reports (P7). `scope_branch_id` limits the answer to one branch (a branch admin).
+  async staffReport<T = Record<string, unknown>>(params: { range?: string; from?: string; to?: string; group_by?: string; scope_branch_id?: string | null }): Promise<T> {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v))
+    return this.request<T>(`/api/app/v1/admin/staff/report?${q.toString()}`, { signal: AbortSignal.timeout(60_000) })
+  }
   async staffSendLogins<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
     return this.request<T>('/api/app/v1/admin/staff/send-logins', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) })
   }

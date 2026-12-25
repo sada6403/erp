@@ -105,6 +105,11 @@ const MODULES = [
     actions: [],
   },
   {
+    // P7: the staff & sales dashboard and reports, limited to the person's own branch (Super Admin sees the whole company).
+    key: 'staff_reports', label: 'Staff & Sales Dashboard (own branch)', icon: Smartphone, group: 'Management',
+    actions: [],
+  },
+  {
     key: 'branches', label: 'Branch Management', icon: GitBranch, group: 'Management',
     actions: [
       { key: 'branches_create', label: 'Add Branch' },

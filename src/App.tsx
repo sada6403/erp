@@ -62,6 +62,7 @@ const SalesTeamPage = adminPage('SalesTeamPage')
 const AgentCashPage = adminPage('AgentCashPage')
 const AppControlPage = adminPage('AppControlPage')
 const AppAccessPage = adminPage('AppAccessPage')
+const StaffDashboardPage = adminPage('StaffDashboardPage')
 const StockLookupPage = adminPage('StockLookupPage')
 const QuotationsPage = adminPage('QuotationsPage')
 const BillsPage = adminPage('BillsPage')
@@ -347,6 +348,7 @@ export default function App() {
         <Route path="/admin/bills" element={<BillsPage />} />
         <Route path="/admin/orders" element={<OrdersPage />} />
         <Route path="/admin/orders/:id" element={<OrderDetailPage />} />
+        <Route path="/admin/staff-dashboard" element={<RequirePermission permission="staff_reports"><StaffDashboardPage /></RequirePermission>} />
         <Route path="/admin/app-users" element={<RequirePermission permission={['app_users_manage', 'app_features_manage']}><AppAccessPage /></RequirePermission>} />
         <Route path="/admin/app-control" element={<RequireSuperAdmin><AppControlPage /></RequireSuperAdmin>} />
         <Route path="/admin/app-control/:tab" element={<RequireSuperAdmin><AppControlPage /></RequireSuperAdmin>} />

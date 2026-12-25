@@ -191,7 +191,29 @@
     "nav": {
       "dashboard": "Dashboard",
       "team": "Team",
+      "activity": "Activity",
       "me": "Me"
+    },
+    "act": {
+      "title": "Staff activity",
+      "today": "Today",
+      "week": "This week",
+      "month": "This month",
+      "groupStaff": "Staff",
+      "groupBranch": "Branch",
+      "groupRegion": "Region",
+      "sales": "Sales",
+      "orders": "Orders",
+      "forCustomers": "{{n}} for customers",
+      "collected": "Collected",
+      "waiting": "waiting approval",
+      "members": "Members",
+      "target": "Target",
+      "achieved": "Achieved",
+      "overdue": "Overdue",
+      "people": "{{n}} people",
+      "empty": "No staff to show",
+      "note": "Sales are net of the wallet part and returns. Members and overdue are as of now."
     },
     "dash": {
       "title": "Dashboard",

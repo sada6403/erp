@@ -21,6 +21,13 @@ describe('appScopeFor', () => {
     const s = appScopeFor({ app_features_manage: true }, 'b1')!
     expect(can(s, 'features')).toBe(true); expect(can(s, 'users')).toBe(false)
   })
+  it('staff_reports alone opens the dashboard for the branch, nothing else', () => {
+    const s = appScopeFor({ staff_reports: true }, 'b1')!
+    expect(can(s, 'reports')).toBe(true); expect(can(s, 'users')).toBe(false); expect(can(s, 'features')).toBe(false); expect(can(s, 'global')).toBe(false)
+    expect(scopeParam(s)).toBe('b1')
+    expect(can(appScopeFor({ all: true }, null), 'reports')).toBe(true)
+    expect(appScopeFor({ staff_reports: true }, null)).toBeNull()
+  })
   it('nobody else gets anything: no permission, or a branch role with no branch', () => {
     expect(appScopeFor({ employees: true }, 'b1')).toBeNull()
     expect(appScopeFor({ app_users_manage: true }, null)).toBeNull()

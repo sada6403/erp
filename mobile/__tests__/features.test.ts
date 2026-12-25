@@ -16,7 +16,7 @@ describe('feature switches in the app', () => {
   it('the tabs behind switches are tagged, so the tab bar can hide them', () => {
     const tagged = (role: keyof typeof NAV_ITEMS) => NAV_ITEMS[role].filter((i) => i.feature).map((i) => `${i.key}:${i.feature}`);
     expect(tagged('agent')).toEqual(['deliveries:deliveries', 'visits:visits', 'team:team_view', 'earnings:commission']);
-    expect(tagged('manager')).toEqual(['team:team_view']);
+    expect(tagged('manager')).toEqual(['team:team_view', 'activity:team_view']);
     expect(tagged('smartbuy')).toEqual(['spend:wallet_spend']);
     expect(NAV_ITEMS.agent.every((i) => hasFeature(null, i.feature))).toBe(true); // nothing hidden by default
   });

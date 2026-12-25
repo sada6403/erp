@@ -6,25 +6,25 @@ import { NOT_A_SALE, periodRange } from './staffLib'
 import type { ActivityDto, ActivityResponse, AgentCollectionsResponse, AgentFiguresDto } from './contracts/agentActivity'
 
 type Row = Record<string, unknown>
-const COLOMBO_MS = 5.5 * 3600 * 1000
-const DAY_MS = 24 * 3600 * 1000
+export const COLOMBO_MS = 5.5 * 3600 * 1000
+export const DAY_MS = 24 * 3600 * 1000
 const MAX_DAYS = 93
 export const ACTIVITY_LIMIT = 200
 const CONFIRMED = `status NOT IN ('rejected','cancelled','pending','pending_verification','failed')`
 const WAITING = `status IN ('pending','pending_verification')`
 
 const sqlTime = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ')
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+export const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 
 /** A calendar date as milliseconds at 00:00 UTC; rejects impossible dates such as 2026-02-30. */
-function parseDay(v: string, field: string): number {
+export function parseDay(v: string, field: string): number {
   const ms = /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T00:00:00Z`) : NaN
   if (!Number.isFinite(ms) || isoDay(ms) !== v) fail(400, 'VALIDATION', `${field} must be a date (YYYY-MM-DD)`)
   return ms
 }
-const today = () => isoDay(Date.now() + COLOMBO_MS)
+export const today = () => isoDay(Date.now() + COLOMBO_MS)
 /** Sri Lanka days [first, last] as a UTC range [from, to). */
-const utcRange = (first: number, last: number) => ({ from: sqlTime(first - COLOMBO_MS), to: sqlTime(last + DAY_MS - COLOMBO_MS) })
+export const utcRange = (first: number, last: number) => ({ from: sqlTime(first - COLOMBO_MS), to: sqlTime(last + DAY_MS - COLOMBO_MS) })
 
 /** The Monday to Sunday week that holds the given day (today when empty). */
 export function weekOf(day?: string | null) {

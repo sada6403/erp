@@ -4,6 +4,7 @@ import PageHeader from '@/components/shared/PageHeader'
 import Modal from '@/components/shared/Modal'
 import toast from 'react-hot-toast'
 import StaffImportPanel, { LoginResultDialog } from './StaffImportPanel'
+import StaffEditDialog from './StaffEditDialog'
 import AssignModal, { LEVEL_NAME, type Assignment, type Agent, type Level } from './salesTeam/AssignModal'
 
 type Kind = 'customer' | 'smartbuy' | 'agent'
@@ -81,6 +82,7 @@ export default function AppAccessPage() {
   const [needsAttention, setNeedsAttention] = useState(false)
   const [hierarchy, setHierarchy] = useState<Hierarchy | null>(null)
   const [levelFor, setLevelFor] = useState<Row | null>(null)
+  const [editFor, setEditFor] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -189,6 +191,7 @@ export default function AppAccessPage() {
             <td className="table-cell text-xs text-slate-400">{fmt(r.app?.last_login_at ?? null)}</td>
             <td className="table-cell"><div className="flex gap-2 justify-end">
               {scope.users && !r.orphan && <button className="btn-secondary btn-sm" disabled={!r.valid_phone || r.app?.status === 'disabled'} onClick={() => setConfirmRows([r])}>{r.app ? 'Reset password' : 'Invite'}</button>}
+              {scope.users && r.kind === 'agent' && r.agent_id && !r.orphan && <button className="btn-secondary btn-sm" title="Name, mobile, branch, region, level, reports-to and pay details" onClick={() => setEditFor(r.agent_id!)}>Edit</button>}
               {scope.users && r.kind === 'agent' && r.agent_id && !r.orphan && hierarchy && <button className="btn-secondary btn-sm" title="Sales-team level and who they report to" onClick={() => setLevelFor(r)}>{r.position ? 'Level' : 'Add to team'}</button>}
               {scope.users && r.app && (r.app.status === 'disabled'
                 ? <button className="btn-secondary btn-sm" onClick={() => setStatus(r, 'active')}>Enable</button>
@@ -226,6 +229,7 @@ export default function AppAccessPage() {
     {confirmRows && <ConfirmInvite rows={confirmRows} onClose={() => setConfirmRows(null)} onPrepared={items => { setConfirmRows(null); setQueue(items) }} />}
     {levelFor && hierarchy && <AssignModal initial={levelFor.position ? levelFor.agent_id : undefined} presetStaff={levelFor.agent_id} data={hierarchy}
       rank={Object.fromEntries(hierarchy.levels.map(l => [l.key, l.rank]))} onClose={() => setLevelFor(null)} onDone={() => { setLevelFor(null); load() }} />}
+    {editFor && <StaffEditDialog agentId={editFor} onClose={() => setEditFor(null)} onSaved={() => { setEditFor(null); load() }} />}
     {nicRow && <NicDialog row={nicRow} onClose={() => setNicRow(null)} />}
     {queue && <ChatQueue items={queue} onClose={() => { setQueue(null); setSelected(new Set()); load(); loadResets() }} />}
   </div>
