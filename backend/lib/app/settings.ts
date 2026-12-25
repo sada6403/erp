@@ -17,6 +17,8 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   default_branch_id: '',
   download_link: '',
   estimated_delivery_days: '2',
+  // M7: the membership fee an agent collects when registering a Smart Buy customer in the field (Rs; edited in the POS Online Store settings)
+  smartbuy_membership_fee: '1000',
 }
 
 export async function getSettings(company: AppCompany): Promise<Record<string, string>> {

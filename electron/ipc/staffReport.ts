@@ -11,7 +11,7 @@ import { logAudit } from '../services/auditLog'
 import { safeHandle } from './ipcHandler'
 import { decryptSecret } from './settings'
 import { appScopeFor, can, canManagePay, inScope, scopeParam, type AppScope } from '../services/appScope'
-import { buildReportHtml, buildWorkbook, type StaffReportData } from '../services/staffReportExport'
+import { buildReportHtml, buildWorkbook, type RegistrationLine, type StaffReportData } from '../services/staffReportExport'
 import { cleanPayEdit, PAY_FIELDS, type PayEdit } from '../services/staffPay'
 
 const store = createCompanyStore()
@@ -41,6 +41,12 @@ async function loadReport(input: Json, scope: AppScope): Promise<StaffReportData
   })
   return rep
 }
+async function loadRegistrations(input: Json, scope: AppScope): Promise<RegistrationLine[]> {
+  const r = await getCloud().staffRegistrations<{ items: RegistrationLine[] }>({
+    range: input?.range ? String(input.range) : undefined, from: input?.from ? String(input.from) : undefined, to: input?.to ? String(input.to) : undefined, scope_branch_id: scopeParam(scope),
+  })
+  return r.items ?? []
+}
 const stamp = (rep: StaffReportData) => `staff-report-${rep.range.from_day}${rep.range.from_day === rep.range.to_day ? '' : `_to_${rep.range.to_day}`}`
 
 export function registerStaffReportHandlers(ipcMain: IpcMain) {
@@ -49,29 +55,36 @@ export function registerStaffReportHandlers(ipcMain: IpcMain) {
     return { success: true, data: { ...(await loadReport(input || {}, scope)), can_edit: can(scope, 'users') } }
   })
 
+  // M7: Smart Buy customers registered by agents (with the fee and the agent's meeting notes), same permission and branch scope as the report.
+  safeHandle(ipcMain, 'staffReport:registrations', async (_e, input: Json) => {
+    const { scope } = scopeFor('reports')
+    return { success: true, data: { items: await loadRegistrations(input || {}, scope) } }
+  })
+
   safeHandle(ipcMain, 'staffReport:export', async (_e, input: Json) => {
     const { caller, scope } = scopeFor('reports')
     const format = input?.format === 'pdf' ? 'pdf' : 'xlsx'
     const rep = await loadReport(input || {}, scope)
+    const regs = await loadRegistrations(input || {}, scope).catch(() => [] as RegistrationLine[]) // older cloud: no registrations list
     const win = BrowserWindow.getFocusedWindow() ?? undefined
     const saved = await dialog.showSaveDialog(win as BrowserWindow, {
       title: format === 'pdf' ? 'Save staff report (PDF)' : 'Save staff report (Excel)', defaultPath: `${stamp(rep)}.${format}`,
       filters: format === 'pdf' ? [{ name: 'PDF Document', extensions: ['pdf'] }] : [{ name: 'Excel workbook', extensions: ['xlsx'] }],
     })
     if (saved.canceled || !saved.filePath) return { success: false, cancelled: true }
-    if (format === 'xlsx') fs.writeFileSync(saved.filePath, buildWorkbook(rep))
+    if (format === 'xlsx') fs.writeFileSync(saved.filePath, buildWorkbook(rep, new Date(), regs))
     else {
       const tmp = path.join(app.getPath('temp'), `staff-report-${Date.now()}.html`)
       let pdf: BrowserWindow | undefined
       try {
-        fs.writeFileSync(tmp, buildReportHtml(rep), 'utf-8')
+        fs.writeFileSync(tmp, buildReportHtml(rep, new Date(), regs), 'utf-8')
         pdf = new BrowserWindow({ width: 1200, height: 900, show: false, webPreferences: { contextIsolation: true, nodeIntegration: false } })
         await pdf.loadFile(tmp)
         fs.writeFileSync(saved.filePath, await pdf.webContents.printToPDF({ printBackground: true, pageSize: 'A4', landscape: true, margins: { top: 0.3, bottom: 0.3, left: 0.3, right: 0.3 } }))
       } finally { pdf?.close(); try { fs.unlinkSync(tmp) } catch { /* best effort */ } }
     }
     logAudit(getDb(), { userId: (caller.id as string) || null, branchId: (caller.branch_id as string) || null, action: 'STAFF_REPORT_EXPORTED', tableName: 'agents', recordId: null,
-      newValues: { format, range: rep.range.preset, from: rep.range.from_day, to: rep.range.to_day, group_by: rep.group_by, rows: rep.staff.length } })
+      newValues: { format, range: rep.range.preset, from: rep.range.from_day, to: rep.range.to_day, group_by: rep.group_by, rows: rep.staff.length, registrations: regs.length } })
     return { success: true, data: { filePath: saved.filePath } }
   })
 

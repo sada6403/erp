@@ -5,7 +5,7 @@ import type { ReportGroupBy, ReportPreset } from '@contracts/staffReport';
 import { Screen } from '@/components/Shell';
 import { Text } from '@/components/Text';
 import { Card, EmptyState, ErrorState, MetricCard, Pill, SectionHeader, SkeletonList } from '@/components/ui';
-import { LEVEL_KEY, useStaffReport } from '@/features/staff/hooks';
+import { LEVEL_KEY, useStaffRegistrations, useStaffReport } from '@/features/staff/hooks';
 import { formatRs } from '@/lib/money';
 
 const RANGES: Array<[ReportPreset, string]> = [['today', 'mgr.act.today'], ['week', 'mgr.act.week'], ['month', 'mgr.act.month']];
@@ -17,12 +17,13 @@ export default function ManagerActivity() {
   const [range, setRange] = useState<ReportPreset>('today');
   const [group, setGroup] = useState<ReportGroupBy>('staff');
   const report = useStaffReport(range, group);
+  const regs = useStaffRegistrations(range);
   const data = report.data;
   const levelOf = (l: string | null) => (l && l in LEVEL_KEY ? t(LEVEL_KEY[l as keyof typeof LEVEL_KEY]) : '');
   const rows = useMemo(() => (group === 'staff' ? data?.staff ?? [] : []), [data, group]);
 
   return (
-    <Screen onRefresh={() => void report.refetch()} refreshing={report.isRefetching}>
+    <Screen onRefresh={() => { void report.refetch(); void regs.refetch(); }} refreshing={report.isRefetching}>
       <Text size={18} weight={800}>{t('mgr.act.title')}</Text>
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         {RANGES.map(([k, key]) => <Pill key={k} label={t(key)} active={range === k} onPress={() => setRange(k)} />)}
@@ -64,8 +65,22 @@ export default function ManagerActivity() {
                   <Text size={13} weight={700}>{s.name}</Text>
                   <Text size={11} color="textMuted">{[levelOf(s.level), s.code, s.branch_name].filter(Boolean).join(' • ')}</Text>
                   <Text size={12} style={{ marginTop: 6 }}>{`${t('mgr.act.sales')} ${formatRs(s.sales_amount, { decimals: 0 })} • ${t('mgr.act.orders')} ${s.orders}${s.on_behalf_orders ? ` (${t('mgr.act.forCustomers', { n: s.on_behalf_orders })})` : ''}`}</Text>
-                  <Text size={12}>{`${t('mgr.act.collected')} ${formatRs(s.collections, { decimals: 0 })}${s.collections_waiting ? ` (+${formatRs(s.collections_waiting, { decimals: 0 })} ${t('mgr.act.waiting')})` : ''} • ${t('mgr.act.members')} ${s.members}`}</Text>
+                  <Text size={12}>{`${t('mgr.act.collected')} ${formatRs(s.collections, { decimals: 0 })}${s.collections_waiting ? ` (+${formatRs(s.collections_waiting, { decimals: 0 })} ${t('mgr.act.waiting')})` : ''} • ${t('mgr.act.members')} ${s.members}${s.sb_registered ? ` • ${t('mgr.act.sbSignups')} ${s.sb_registered} (${formatRs(s.sb_fees, { decimals: 0 })} ${t('mgr.act.sbFees')})` : ''}`}</Text>
                   <Text size={12} color={s.overdue ? 'error' : 'textMuted'}>{`${s.target > 0 ? `${t('mgr.act.target')} ${formatRs(s.target, { decimals: 0 })} • ${t('mgr.act.achieved')} ${formatRs(s.achieved, { decimals: 0 })}${s.achievement_pct != null ? ` (${s.achievement_pct}%)` : ''} • ` : ''}${t('mgr.act.overdue')} ${s.overdue}`}</Text>
+                </Card>
+              ))}
+            </View>
+          )}
+          <SectionHeader icon={'🧾'} title={`${t('mgr.act.registrations')} (${data.totals.sb_registered ?? 0} • ${formatRs(data.totals.sb_fees ?? 0, { decimals: 0 })})`} />
+          {(regs.data?.items.length ?? 0) === 0 ? (
+            <Text size={12} color="textMuted">{t('mgr.act.empty2')}</Text>
+          ) : (
+            <View style={{ gap: 8 }}>
+              {regs.data?.items.map((r) => (
+                <Card key={r.id} radius={14} padding={12}>
+                  <Text size={13} weight={700}>{r.customer_name}</Text>
+                  <Text size={11} color="textMuted">{`${r.agent_name} • ${r.scheme_name} • ${formatRs(r.fee_amount, { decimals: 0 })} • ${r.receipt_number}`}</Text>
+                  {r.notes ? <Text size={12} style={{ marginTop: 4 }}>{`${t('mgr.act.notes')}: ${r.notes}`}</Text> : null}
                 </Card>
               ))}
             </View>

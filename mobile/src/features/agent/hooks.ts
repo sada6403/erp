@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AgentDeliveriesResponse, AgentDeliveryDto, ProxyOrderRequest, ProxyVerifyRequest } from '@contracts/agent';
 import type { QuoteRequest } from '@contracts/orders';
+import type { RegisterMemberRequest } from '@contracts/memberRegistration';
 import { agentApi } from '@/api/endpoints';
 import type { DeliveryOfflineOtp } from '@/api/localTypes';
 import type { AgentExtras, CommissionView, MemberView } from './types';
@@ -56,6 +57,21 @@ export function useMemberBills(id: string | undefined, on = true) {
 export function useMemberDraws(id: string | undefined) {
   const enabled = useSessionStore(selectHasRole('agent')) && !!id;
   return useQuery({ queryKey: qk.agent.memberDraws(id ?? ''), queryFn: () => agentApi.memberDraws(id as string), enabled });
+}
+
+/** M7: the membership fee set in the POS (read before the form is shown; the server re-checks it on submit). */
+export function useRegistrationConfig() {
+  const enabled = useSessionStore(selectHasRole('agent'));
+  return useQuery({ queryKey: qk.agent.registrationConfig, queryFn: () => agentApi.registrationConfig(), enabled, staleTime: 5 * 60_000 });
+}
+
+/** M7: complete a registration. The caller passes the same client_event_id on a retry, so a dropped connection never registers twice. */
+export function useRegisterMember() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RegisterMemberRequest) => agentApi.registerMember(body),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: qk.agent.members }); void qc.invalidateQueries({ queryKey: qk.agent.dashboard }); },
+  });
 }
 
 export function useAgentMembers() {

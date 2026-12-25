@@ -242,7 +242,7 @@ export async function processDue(db: Q, opt: WorkerOptions = {}): Promise<Worker
   if (!s.enabled) { out.pending = await pendingCount(db); return out }
   const token = await tokenOf(db)
   const provider = opt.provider ?? getProvider(s.provider)
-  const { rows } = await db.query(`SELECT * FROM sms_log WHERE status = 'queued' AND next_attempt_at <= NOW() ORDER BY created_at LIMIT ${Math.min(opt.limit ?? 25, 100)}`)
+  const { rows } = await db.query(`SELECT * FROM sms_log WHERE status = 'queued' AND next_attempt_at <= NOW() ORDER BY created_at, (event_key = 'membership_receipt') LIMIT ${Math.min(opt.limit ?? 25, 100)}`)
   for (const r of rows as Row[]) {
     const id = String(r.id)
     // The claim: only one worker can move this row from queued to sending.

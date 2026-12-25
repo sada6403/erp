@@ -23,12 +23,13 @@ function requireAdmin(): Json {
 export const STORE_SETTING_KEYS = [
   'ordering_enabled', 'maintenance_message', 'min_app_version', 'delivery_flat_fee',
   'delivery_free_over', 'download_link', 'bank_transfer_enabled', 'bank_transfer_instructions',
-  'default_branch_id', 'estimated_delivery_days',
+  'default_branch_id', 'estimated_delivery_days', 'smartbuy_membership_fee',
 ] as const
 const DEFAULTS: Record<string, string> = {
   ordering_enabled: '1', maintenance_message: '', min_app_version: '1.0.0',
   delivery_flat_fee: '0', delivery_free_over: '', download_link: '',
   bank_transfer_enabled: '1', bank_transfer_instructions: '', default_branch_id: '', estimated_delivery_days: '2',
+  smartbuy_membership_fee: '1000',
 }
 const isOn = (v: unknown) => (v === true || v === '1' || v === 1 ? '1' : '0')
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
@@ -264,6 +265,12 @@ export function registerOnlineStoreHandlers(ipcMain: IpcMain) {
       const n = Number(raw)
       if (!Number.isFinite(n) || n < 0) throw new Error(`${k === 'delivery_flat_fee' ? 'Delivery fee' : 'Free delivery threshold'} must be a non-negative number`)
       next[k] = String(n)
+    }
+    if (p.smartbuy_membership_fee !== undefined) { // M7: what an agent collects when registering a Smart Buy customer in the field (Rs, 0 = no fee)
+      const raw = String(p.smartbuy_membership_fee).trim()
+      const n = raw === '' ? NaN : Number(raw)
+      if (!Number.isFinite(n) || n < 0 || n > 1_000_000) throw new Error('Membership fee must be a number from 0 to 1,000,000')
+      next.smartbuy_membership_fee = String(Math.round(n * 100) / 100)
     }
     if (p.download_link !== undefined) {
       const l = String(p.download_link).trim()

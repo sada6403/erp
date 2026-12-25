@@ -55,6 +55,11 @@ export const SMS_EVENTS: SmsEventDef[] = [
   { key: 'refund_processed', group: 'Bills & payments', label: 'Refund processed', category: 'transactional', vars: ['amount'],
     defaults: T('Refund of Rs {amount} processed.', 'ரூ {amount} திரும்பப்பெறுதல் செயலாக்கப்பட்டது.', 'රු {amount} ආපසු ගෙවීම සිදු කරන ලදී.') },
 
+  // M7: an agent registered a Smart Buy customer in the field: first the login (user id + temporary password), then the fee receipt.
+  { key: 'customer_invite', group: 'Smart Buy', label: 'Registration complete: app login (user id + temporary password)', category: 'transactional', vars: ['id', 'password'],
+    defaults: T('Smart Buy registration complete. App login - User ID: {id} Temporary password: {password} Change it at first login.', 'ஸ்மார்ட் பை பதிவு முடிந்தது. பயனர் ஐடி: {id} தற்காலிக கடவுச்சொல்: {password} முதல் உள்நுழைவில் மாற்றவும்.', 'Smart Buy ලියාපදිංචිය සම්පූර්ණයි. පරිශීලක ID: {id} තාවකාලික මුරපදය: {password} පළමු ඇතුල්වීමේදී වෙනස් කරන්න.') },
+  { key: 'membership_receipt', group: 'Smart Buy', label: 'Membership fee receipt', category: 'transactional', vars: ['amount', 'receipt', 'scheme'],
+    defaults: T('Smart Buy {scheme}: membership fee Rs {amount} received. Receipt {receipt}.', 'ஸ்மார்ட் பை {scheme}: உறுப்பினர் கட்டணம் ரூ {amount} பெறப்பட்டது. ரசீது {receipt}.', 'Smart Buy {scheme}: සාමාජික ගාස්තුව රු {amount} ලැබුණි. රිසිට්පත {receipt}.') },
   { key: 'sb_contribution_received', group: 'Smart Buy', label: 'Contribution received', category: 'transactional', vars: ['scheme', 'amount', 'receipt'],
     defaults: T('Smart Buy {scheme}: Rs {amount} received. Receipt {receipt}.', 'ஸ்மார்ட் பை {scheme}: ரூ {amount} பெறப்பட்டது. ரசீது {receipt}.', 'Smart Buy {scheme}: රු {amount} ලැබුණි. රිසිට්පත {receipt}.') },
   { key: 'sb_contribution_due', group: 'Smart Buy', label: 'Contribution due', category: 'optout_honoured', vars: ['scheme', 'amount', 'due'],

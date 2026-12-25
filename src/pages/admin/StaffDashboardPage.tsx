@@ -9,7 +9,12 @@ import { LEVEL_NAME } from './salesTeam/AssignModal'
 // this page shows them, groups them as asked, and exports the same figures to Excel / PDF.
 interface Figures {
   sales_amount: number; invoices: number; orders: number; on_behalf_orders: number; orders_amount: number; members: number; new_members: number
+  sb_registered?: number; sb_fees?: number
   collections: number; collections_waiting: number; achieved: number; target: number; achievement_pct: number | null; overdue: number
+}
+interface Registration {
+  id: string; created_at: string | null; agent_name: string; agent_code: string | null; branch_name: string | null; customer_name: string; phone_masked: string | null
+  scheme_name: string; fee_amount: number; receipt_number: string; notes: string | null
 }
 interface StaffLine extends Figures { staff_id: string; code: string | null; name: string; status: string; branch_name: string | null; region_name: string | null; level: string | null }
 interface GroupLine extends Figures { key: string; name: string; people: number }
@@ -35,6 +40,7 @@ export default function StaffDashboardPage() {
   const [err, setErr] = useState('')
   const [q, setQ] = useState('')
   const [editFor, setEditFor] = useState<string | null>(null)
+  const [regs, setRegs] = useState<Registration[]>([])
 
   const params = useMemo(() => ({ range: preset, group_by: groupBy, ...(preset === 'custom' ? { from, to } : {}) }), [preset, groupBy, from, to])
   const load = useCallback(async () => {
@@ -42,6 +48,9 @@ export default function StaffDashboardPage() {
     try {
       const r = await window.api.staffReport.get(params)
       if (!r.success) setErr(r.error || 'Could not load the report'); else setData(r.data)
+      // M7: the Smart Buy customers agents registered (fee + meeting notes); a failure here never hides the report
+      const g = await window.api.staffReport.registrations?.(params).catch(() => null)
+      setRegs(g?.success ? g.data.items : [])
     } catch (e) { setErr((e as Error).message) } finally { setLoading(false) }
   }, [params])
   useEffect(() => { void load() }, [load])
@@ -74,10 +83,11 @@ export default function StaffDashboardPage() {
     {err && <div role="alert" className="text-sm text-red-400">{err}</div>}
     {data && t && <>
       <div className="text-xs text-slate-400">{data.range.from_day === data.range.to_day ? data.range.from_day : `${data.range.from_day} to ${data.range.to_day}`} · {data.scope === 'branch' ? 'Your branch' : 'All staff'}</div>
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
         <Card label="Sales" value={`Rs ${money(t.sales_amount)}`} sub={`${t.invoices} bills · ${t.orders} orders`} />
         <Card label="Collected" value={`Rs ${money(t.collections)}`} sub={t.collections_waiting ? `Rs ${money(t.collections_waiting)} waiting approval` : undefined} />
         <Card label="Achieved vs target" value={`Rs ${money(t.achieved)}`} sub={t.target ? `Target Rs ${money(t.target)}${t.achievement_pct != null ? ` · ${t.achievement_pct}%` : ''}` : 'No target set'} />
+        <Card label="Smart Buy sign-ups" value={String(t.sb_registered ?? 0)} sub={`Fees Rs ${money(t.sb_fees ?? 0)}`} />
         <Card label="Overdue members" value={String(t.overdue)} sub="as of now" />
         <Card label="People" value={String(t.people)} sub={`${t.members} members · ${t.new_members} new`} />
       </div>
@@ -87,7 +97,7 @@ export default function StaffDashboardPage() {
           {data.groups.length === 0 && <tr><td colSpan={9} className="table-cell text-center text-slate-500 py-6">Nothing to show</td></tr>}</tbody></table></div>}
       <div className="flex items-center gap-2"><div className="relative"><Search size={14} className="absolute left-2 top-2.5 text-slate-500" /><input className="input pl-7" placeholder="Search staff" aria-label="Search staff" value={q} onChange={e => setQ(e.target.value)} /></div></div>
       <div className="card overflow-x-auto"><table className="w-full text-sm" aria-label="Staff activity">
-        <thead><tr className="table-header"><th className="table-cell text-left">Staff</th><th className="table-cell text-left">Branch / region</th><th className="table-cell text-left">Level</th><th className="table-cell text-right">Sales</th><th className="table-cell text-right">Orders</th><th className="table-cell text-right">Members</th><th className="table-cell text-right">Collected</th><th className="table-cell text-right">Target</th><th className="table-cell text-right">Achieved</th><th className="table-cell text-right">%</th><th className="table-cell text-right">Overdue</th>{data.can_edit && <th className="table-cell" />}</tr></thead>
+        <thead><tr className="table-header"><th className="table-cell text-left">Staff</th><th className="table-cell text-left">Branch / region</th><th className="table-cell text-left">Level</th><th className="table-cell text-right">Sales</th><th className="table-cell text-right">Orders</th><th className="table-cell text-right">Members</th><th className="table-cell text-right">Smart Buy</th><th className="table-cell text-right">Collected</th><th className="table-cell text-right">Target</th><th className="table-cell text-right">Achieved</th><th className="table-cell text-right">%</th><th className="table-cell text-right">Overdue</th>{data.can_edit && <th className="table-cell" />}</tr></thead>
         <tbody>{staff.map(s => <tr key={s.staff_id}>
           <td className="table-cell"><div className="font-medium">{s.name}</div><div className="text-xs text-slate-500">{s.code ?? ''}{s.status !== 'active' ? ` · ${s.status}` : ''}</div></td>
           <td className="table-cell text-xs">{s.branch_name ?? '—'}<div className="text-slate-500">{s.region_name ?? ''}</div></td>
@@ -95,6 +105,7 @@ export default function StaffDashboardPage() {
           <td className="table-cell text-right">{money(s.sales_amount)}</td>
           <td className="table-cell text-right">{s.orders}{s.on_behalf_orders ? <span className="text-xs text-slate-500"> ({s.on_behalf_orders} for customers)</span> : null}</td>
           <td className="table-cell text-right">{s.members}{s.new_members ? <span className="text-xs text-slate-500"> (+{s.new_members})</span> : null}</td>
+          <td className="table-cell text-right">{s.sb_registered ?? 0}{s.sb_fees ? <div className="text-xs text-slate-500">Rs {money(s.sb_fees)}</div> : null}</td>
           <td className="table-cell text-right">{money(s.collections)}{s.collections_waiting ? <div className="text-xs text-amber-400">+{money(s.collections_waiting)} waiting</div> : null}</td>
           <td className="table-cell text-right">{s.target ? money(s.target) : '—'}</td>
           <td className="table-cell text-right">{money(s.achieved)}</td>
@@ -102,7 +113,21 @@ export default function StaffDashboardPage() {
           <td className={`table-cell text-right ${s.overdue ? 'text-red-400' : ''}`}>{s.overdue}</td>
           {data.can_edit && <td className="table-cell text-right"><button className="btn-ghost btn-sm" onClick={() => setEditFor(s.staff_id)}>Edit</button></td>}
         </tr>)}
-          {staff.length === 0 && <tr><td colSpan={12} className="table-cell text-center text-slate-500 py-8">No staff to show</td></tr>}</tbody></table></div>
+          {staff.length === 0 && <tr><td colSpan={13} className="table-cell text-center text-slate-500 py-8">No staff to show</td></tr>}</tbody></table></div>
+      <div className="card overflow-x-auto">
+        <div className="px-3 pt-3 text-sm font-medium">Smart Buy customers registered by agents</div>
+        <table className="w-full text-sm" aria-label="Smart Buy registrations">
+          <thead><tr className="table-header"><th className="table-cell text-left">Date</th><th className="table-cell text-left">Agent</th><th className="table-cell text-left">Customer</th><th className="table-cell text-left">Scheme</th><th className="table-cell text-right">Fee</th><th className="table-cell text-left">Receipt</th><th className="table-cell text-left">Meeting notes</th></tr></thead>
+          <tbody>{regs.map(r => <tr key={r.id}>
+            <td className="table-cell text-xs">{(r.created_at ?? '').slice(0, 10)}</td>
+            <td className="table-cell">{r.agent_name}<div className="text-xs text-slate-500">{r.branch_name ?? ''}</div></td>
+            <td className="table-cell">{r.customer_name}<div className="text-xs text-slate-500">{r.phone_masked ?? ''}</div></td>
+            <td className="table-cell text-xs">{r.scheme_name}</td>
+            <td className="table-cell text-right">{money(r.fee_amount)}</td>
+            <td className="table-cell text-xs">{r.receipt_number}</td>
+            <td className="table-cell text-xs max-w-xs whitespace-pre-wrap">{r.notes ?? ''}</td>
+          </tr>)}
+            {regs.length === 0 && <tr><td colSpan={7} className="table-cell text-center text-slate-500 py-6">No Smart Buy registrations in this period</td></tr>}</tbody></table></div>
       <p className="text-xs text-slate-500">Sales are net of the Smart Buy wallet part and returns. Collected is confirmed Smart Buy cash. Target is the monthly target, prorated for the days chosen. Members and overdue are as of now.</p>
     </>}
     {editFor && <StaffEditDialog agentId={editFor} onClose={() => setEditFor(null)} onSaved={() => { setEditFor(null); void load() }} />}

@@ -14,6 +14,9 @@ export interface ReportFiguresDto {
   /** Smart Buy members assigned now (as of the report), and the ones added inside the range */
   members: number
   new_members: number
+  /** Smart Buy customers the person registered in the range, and the membership fees they collected (not part of sales or achieved) */
+  sb_registered: number
+  sb_fees: number
   /** Confirmed Smart Buy cash; cash the branch has not approved yet is shown apart */
   collections: number
   collections_waiting: number

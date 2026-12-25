@@ -200,7 +200,7 @@ export const NAV_ITEMS: Record<NavRole, NavItem[]> = {
   ],
   agent: [
     { key: 'deliveries', icon: '🛵', labelKey: 'nav.deliveries', href: '/deliveries', match: ['/deliveries'], feature: 'deliveries' },
-    { key: 'members', icon: '👥', labelKey: 'nav.members', href: '/members', match: ['/members', '/add-member'] },
+    { key: 'members', icon: '👥', labelKey: 'nav.members', href: '/members', match: ['/members', '/add-member', '/register-customer'] },
     { key: 'visits', icon: '📍', labelKey: 'nav.visits', href: '/visits', match: ['/visits'], feature: 'visits' },
     { key: 'team', icon: '🎯', labelKey: 'nav.team', href: '/team', match: ['/team'], staffOnly: true, feature: 'team_view' },
     { key: 'earnings', icon: '📊', labelKey: 'nav.earnings', href: '/commission', match: ['/commission', '/bill'], feature: 'commission' },

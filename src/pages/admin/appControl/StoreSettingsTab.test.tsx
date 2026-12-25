@@ -5,7 +5,7 @@ import StoreSettingsTab from './StoreSettingsTab'
 
 const settings = {
   ordering_enabled: '1', maintenance_message: '', min_app_version: '1.0.0', delivery_flat_fee: '0', delivery_free_over: '', download_link: '',
-  bank_transfer_enabled: '1', bank_transfer_instructions: '', default_branch_id: '', estimated_delivery_days: '2',
+  bank_transfer_enabled: '1', bank_transfer_instructions: '', default_branch_id: '', estimated_delivery_days: '2', smartbuy_membership_fee: '1000',
 }
 let api: any
 let current: Record<string, string>
@@ -37,6 +37,15 @@ describe('store settings', () => {
     fireEvent.click(save())
     await waitFor(() => expect(api.onlineStore.settingsSave).toHaveBeenCalledWith({ bank_transfer_instructions: 'Account 001-234', estimated_delivery_days: '3', default_branch_id: 'b2' }))
     await waitFor(() => expect(save()).toBeDisabled())
+  })
+
+  it('M7: the Smart Buy membership fee agents collect is editable (default Rs 1000) and saved on its own', async () => {
+    render(<StoreSettingsTab />)
+    const fee = await screen.findByLabelText('Smart Buy membership fee (Rs.)')
+    expect(fee).toHaveValue(1000)
+    fireEvent.change(fee, { target: { value: '1500' } })
+    fireEvent.click(save())
+    await waitFor(() => expect(api.onlineStore.settingsSave).toHaveBeenCalledWith({ smartbuy_membership_fee: '1500' }))
   })
 
   it('lets the admin change the delivery fee and the free-delivery amount', async () => {

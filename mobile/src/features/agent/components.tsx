@@ -13,6 +13,7 @@ import { formatRs } from '@/lib/money';
 import { useUiStore } from '@/store/uiStore';
 import { useCompleteDelivery, type DeliveryItem } from './hooks';
 import { MOCK_FEATURES } from './devFeatures';
+import { isPrinterAvailable, printReceiptText } from './thermalPrinter';
 import { textToHtml } from './receipt';
 
 /** Small muted "Coming in the next update" note used under disabled no-backend features. */
@@ -233,15 +234,24 @@ export function ReceiptWindow({ text, onClose, onPrinted }: { text: string; onCl
     return () => list.forEach(clearTimeout);
   }, []);
 
-  const print = () => {
-    // Dev mock only: there is no Bluetooth printing backend yet.
-    showToast(`🖨️ ${t('bill.printing', { name: 'ESC-POS-58' })}`);
-    timers.current.push(
-      setTimeout(() => {
-        onPrinted?.();
-        showToast(`✓ ${t('bill.printed')}`);
-      }, 1000),
-    );
+  const print = async () => {
+    if (MOCK_FEATURES) {
+      // Demo build: pretend to print.
+      showToast(`🖨️ ${t('bill.printing', { name: 'ESC-POS-58' })}`);
+      timers.current.push(
+        setTimeout(() => {
+          onPrinted?.();
+          showToast(`✓ ${t('bill.printed')}`);
+        }, 1000),
+      );
+      return;
+    }
+    // Real build: ESC/POS bytes to the paired Bluetooth thermal printer. Without a printer module the PDF share below still works.
+    const r = await printReceiptText(text);
+    if (r === 'printed') {
+      onPrinted?.();
+      showToast(`✓ ${t('bill.printed')}`);
+    } else showToast(t(r === 'no_module' ? 'bill.printNoModule' : r === 'no_printer' ? 'bill.printNoPaired' : 'bill.printFailed'));
   };
   const whatsapp = async () => {
     showToast(`💬 ${t('bill.waOpening')}`);
@@ -271,10 +281,10 @@ export function ReceiptWindow({ text, onClose, onPrinted }: { text: string; onCl
         </Text>
       </ScrollView>
       <View style={s.actions}>
-        <Button label={t('bill.print')} icon={'🖨️'} variant="primarySm" disabled={!MOCK_FEATURES} onPress={print} style={{ flex: 1 }} />
+        <Button label={t('bill.print')} icon={'🖨️'} variant="primarySm" onPress={print} style={{ flex: 1 }} />
         <Button label={t('bill.whatsapp')} icon={'💬'} variant="whatsapp" onPress={whatsapp} style={{ flex: 1 }} />
       </View>
-      {!MOCK_FEATURES ? (
+      {!MOCK_FEATURES && !isPrinterAvailable() ? (
         <View style={{ marginTop: 8 }}>
           <SoonNote />
         </View>

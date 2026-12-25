@@ -43,14 +43,14 @@ export async function lookupAgentByCode(company: AppCompany, rawCode: string | n
 }
 
 /** Same rule as the POS: enrollment is closed outside the scheme's registration window (Colombo day). */
-function registrationError(s: Record<string, unknown>): string | null {
+export function registrationError(s: Record<string, unknown>): string | null {
   const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
   const start = toIso(s.registration_start_date)?.slice(0, 10), end = toIso(s.registration_end_date)?.slice(0, 10)
   if (start && today < start) return `Registration for this scheme opens on ${start}`
   if (end && today > end) return `Registration for this scheme closed on ${end}`
   return null
 }
-const capacityOf = (s: Record<string, unknown>) => Number(s.max_customers || s.member_count)
+export const capacityOf = (s: Record<string, unknown>) => Number(s.max_customers || s.member_count)
 
 /** NIC photos and NIC numbers are personal data: wiped this many days after approval/rejection (approved data lives in the POS customer). */
 export const JOIN_RETENTION_DAYS = 30

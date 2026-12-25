@@ -1,0 +1,46 @@
+// M7: agent registers a Smart Buy customer and collects the membership fee. Type-only.
+export interface RegistrationConfigResponse { membership_fee: number; currency: 'LKR' }
+export interface RegisterMemberRequest {
+  /** UUID made once per registration attempt: a retry returns the same registration and sends no second text */
+  client_event_id: string
+  scheme_id: string
+  full_name: string
+  phone: string
+  nic_number?: string | null
+  address?: string | null
+  /** meeting notes about the customer (stored per customer, shown to the agent's managers) */
+  notes?: string | null
+  /** the agent confirms the fee was collected in cash. Without true nothing is created. */
+  payment_collected: boolean
+  /** the fee the agent was shown; the server refuses (409 FEE_CHANGED) if the POS fee changed meanwhile */
+  fee_amount: number
+}
+export interface RegistrationReceipt {
+  receipt_number: string
+  issued_at: string
+  company_name: string
+  branch_name: string | null
+  customer_name: string
+  member_no: string | null
+  scheme_name: string
+  fee_amount: number
+  agent_name: string
+  agent_code: string
+  collected_by: string
+}
+export interface RegisterMemberResponse {
+  id: string
+  created: boolean
+  member_id: string
+  customer_id: string
+  member_no: string | null
+  login_created: boolean
+  invite_sms: string
+  receipt_sms: string
+  receipt: RegistrationReceipt
+}
+export interface RegistrationListItem {
+  id: string; created_at: string | null; agent_id: string; agent_name: string; agent_code: string | null; branch_id: string | null; branch_name: string | null
+  customer_name: string; phone_masked: string | null; scheme_name: string; fee_amount: number; receipt_number: string; notes: string | null
+}
+export interface StaffRegistrationsResponse { items: RegistrationListItem[] }

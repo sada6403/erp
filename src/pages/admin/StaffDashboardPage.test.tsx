@@ -13,11 +13,11 @@ const report = (over: Record<string, unknown> = {}) => ({
   ],
   groups: [{ key: 'b1', name: 'Colombo Main', people: 2, ...fig({ sales_amount: 1100, achieved: 2100 }) }], ...over,
 })
-let api: { staffReport: { get: ReturnType<typeof vi.fn>; export: ReturnType<typeof vi.fn> }; appAccess: Record<string, unknown> }
+let api: { staffReport: { get: ReturnType<typeof vi.fn>; export: ReturnType<typeof vi.fn>; registrations: ReturnType<typeof vi.fn> }; appAccess: Record<string, unknown> }
 
 beforeEach(() => {
   api = {
-    staffReport: { get: vi.fn(async () => ({ success: true, data: report() })), export: vi.fn(async () => ({ success: true, data: { filePath: 'C:/x/report.xlsx' } })) },
+    staffReport: { registrations: vi.fn(async () => ({ success: true, data: { items: [{ id: 'g1', created_at: '2026-12-02T09:30:00.000Z', agent_name: 'Fake Agent Reg', agent_code: 'MAIN-01', branch_name: 'Colombo Main', customer_name: 'Fake Customer', phone_masked: '077****123', scheme_name: 'Gold', fee_amount: 1000, receipt_number: 'MF-00001', notes: 'Met at the market' }] } })), get: vi.fn(async () => ({ success: true, data: report() })), export: vi.fn(async () => ({ success: true, data: { filePath: 'C:/x/report.xlsx' } })) },
     appAccess: { staffEditGet: vi.fn(async () => ({ success: false, error: 'closed' })), staffEditSave: vi.fn() },
   }
   ;(window as unknown as { api: unknown }).api = api
@@ -33,6 +33,20 @@ describe('Staff dashboard', () => {
     expect(row.getByText(/\+300\.00 waiting/)).toBeInTheDocument(); expect(row.getByText('60')).toBeInTheDocument()
     expect(api.staffReport.get).toHaveBeenCalledWith({ range: 'month', group_by: 'staff' })
     expect(screen.getByText('Rs 1,100.00')).toBeInTheDocument()
+  })
+
+  it('M7: shows Smart Buy sign-ups and fees, and the registrations with the agent\'s meeting notes; a failure to load them does not hide the report', async () => {
+    api.staffReport.get.mockResolvedValue({ success: true, data: report({ totals: { people: 2, ...fig({ sales_amount: 1100 }), sb_registered: 2, sb_fees: 2000 }, staff: [{ staff_id: 'a1', code: 'MAIN-01', name: 'Fake Officer One', status: 'active', branch_name: 'Colombo Main', region_name: 'West', level: 'field_officer', ...fig({ sales_amount: 800 }), sb_registered: 2, sb_fees: 2000 }] }) })
+    render(<StaffDashboardPage />)
+    const regs = within(await screen.findByRole('table', { name: 'Smart Buy registrations' }))
+    expect(regs.getByText('Fake Customer')).toBeInTheDocument(); expect(regs.getByText('Met at the market')).toBeInTheDocument(); expect(regs.getByText('MF-00001')).toBeInTheDocument()
+    expect(screen.getByText('Smart Buy sign-ups')).toBeInTheDocument(); expect(screen.getByText('Fees Rs 2,000.00')).toBeInTheDocument()
+    expect(api.staffReport.registrations).toHaveBeenCalledWith({ range: 'month', group_by: 'staff' })
+    cleanup()
+    api.staffReport.registrations.mockRejectedValue(new Error('older cloud'))
+    render(<StaffDashboardPage />)
+    expect(await screen.findByText('Fake Officer One')).toBeInTheDocument()
+    expect(await screen.findByText('No Smart Buy registrations in this period')).toBeInTheDocument()
   })
 
   it('switching the range or grouping asks the cloud again with those choices; a custom range sends its dates', async () => {

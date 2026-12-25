@@ -395,6 +395,7 @@ const api = {
   staffReport: {
     get:    (input: unknown) => ipcRenderer.invoke('staffReport:get', input),
     export: (input: unknown) => ipcRenderer.invoke('staffReport:export', input),
+    registrations: (input: unknown) => ipcRenderer.invoke('staffReport:registrations', input),
   },
   walletAdmin: {
     reviews:      (status?: 'open' | 'all') => ipcRenderer.invoke('wallet:reviews:list', status),

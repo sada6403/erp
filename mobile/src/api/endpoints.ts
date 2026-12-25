@@ -3,6 +3,7 @@ import type { AxiosInstance } from 'axios';
 import type { OkResponse } from '@contracts/common';
 import type { CollectionsTodayResponse, CreateCollectionRequest, CreateCollectionResponse, ReceiptDto } from '@contracts/collections';
 import type { StatusResponse, WatermarkResponse } from '@contracts/status';
+import type { RegisterMemberRequest, RegisterMemberResponse, RegistrationConfigResponse, RegistrationReceipt, StaffRegistrationsResponse } from '@contracts/memberRegistration';
 import type { CompanyProfileResponse } from '@contracts/company';
 import type {
   ChangePasswordRequest,
@@ -217,6 +218,7 @@ export const staffApi = {
   visitReport: (period?: string) => get<VisitReportResponse>('/visits/report', { period }),
   detail: (staffId: string, period?: string) => get<StaffDetailResponse>(`/staff/${encodeURIComponent(staffId)}/detail`, { period }),
   report: (range: ReportPreset, groupBy: ReportGroupBy) => get<StaffReportResponse>('/staff/report', { range, group_by: groupBy }),
+  registrations: (range: ReportPreset) => get<StaffRegistrationsResponse>('/staff/registrations', { range }),
 };
 
 /** Smart Buy cash collection. The server re-validates scope, the due and the receipt number; a replay with the same client_event_id returns the stored row. */
@@ -227,6 +229,10 @@ export const collectionsApi = {
 };
 
 export const agentApi = {
+  // M7: register a Smart Buy customer in the field and take the membership fee (one call; idempotent on client_event_id)
+  registrationConfig: () => get<RegistrationConfigResponse>('/agent/registrations/config'),
+  registerMember: (body: RegisterMemberRequest) => post<RegisterMemberResponse>('/agent/registrations', body),
+  registrationReceipt: (id: string) => get<RegistrationReceipt>(`/agent/registrations/${encodeURIComponent(id)}/receipt`),
   dashboard: () => get<AgentDashboardResponse>('/agent/dashboard'),
   schemes: () => get<AgentSchemesResponse>('/agent/schemes'),
   members: (cursor?: string) => get<AgentMembersResponse>('/agent/members', { cursor }),

@@ -93,7 +93,8 @@ export default function MembersScreen() {
         <Text size={18} weight={800}>{t('members.title')}</Text>
         <Text size={12} color="textMuted" style={{ marginTop: 3, marginBottom: 2 }}>{t('members.sub')}</Text>
       </View>
-      {canAddMember ? <Button label={t('joinReq.add')} icon={'➕'} variant="primaryBlock" fullWidth onPress={() => router.push('/add-member')} /> : null}
+      {canAddMember ? <Button label={t('reg.add')} icon={'🧾'} variant="primaryBlock" fullWidth onPress={() => router.push('/register-customer')} /> : null}
+      {canAddMember ? <Button label={t('joinReq.add')} icon={'➕'} variant="secondaryBlock" fullWidth onPress={() => router.push('/add-member')} /> : null}
 
       <Card radius={16} padding={14}>
         <Text size={11} weight={700} color="textMuted">{t('collect.todayTitle')}</Text>

@@ -65,6 +65,8 @@ export type StaffRow = {
   sales_amount: number; invoices: number
   orders: number; on_behalf_orders: number; orders_amount: number
   members: number; new_members: number
+  /** M7: Smart Buy customers this person registered in the range, and the membership fees they collected (kept apart from sales / achieved) */
+  sb_registered: number; sb_fees: number
   collections: number; collections_waiting: number
   achieved: number; target: number; achievement_pct: number | null
   overdue: number
@@ -73,7 +75,7 @@ export type Totals = Omit<StaffRow, 'staff_id' | 'code' | 'name' | 'status' | 'b
 export type GroupRow = Totals & { key: string; name: string }
 
 const marks = (ids: string[]) => ids.map(() => '?').join(',')
-const SUM_KEYS = ['sales_amount', 'invoices', 'orders', 'on_behalf_orders', 'orders_amount', 'members', 'new_members', 'collections', 'collections_waiting', 'achieved', 'target', 'overdue'] as const
+const SUM_KEYS = ['sales_amount', 'invoices', 'orders', 'on_behalf_orders', 'orders_amount', 'members', 'new_members', 'sb_registered', 'sb_fees', 'collections', 'collections_waiting', 'achieved', 'target', 'overdue'] as const
 
 /** Target for a day range: each month's own active target, prorated by the days of that month that fall inside the range. */
 export function proratedTarget(monthly: Map<string, number>, firstDay: string, lastDay: string): number {
@@ -119,6 +121,7 @@ export async function staffRows(company: AppCompany, scope: ReportScope, range: 
             SUM(CASE WHEN status IN ('pending','pending_verification') THEN amount ELSE 0 END) waiting
        FROM chit_contributions WHERE collected_by_agent_id IN (${m}) AND paid_at >= ? AND paid_at < ? GROUP BY collected_by_agent_id`, [...ids, range.from, range.to])).rows)
   const newMembers = by((await tp.query<Row>(`SELECT agent_id AS id, COUNT(*) n FROM chit_members WHERE agent_id IN (${m}) AND created_at >= ? AND created_at < ? GROUP BY agent_id`, [...ids, range.from, range.to])).rows)
+  const regs = by((await tp.query<Row>(`SELECT agent_id AS id, COUNT(*) n, COALESCE(SUM(fee_amount),0) v FROM smartbuy_registrations WHERE agent_id IN (${m}) AND created_at >= ? AND created_at < ? GROUP BY agent_id`, [...ids, range.from, range.to])).rows)
   const members = by((await tp.query<Row>(`SELECT agent_id AS id, COUNT(*) n FROM chit_members WHERE agent_id IN (${m}) AND COALESCE(status,'active') <> 'withdrawn' GROUP BY agent_id`, ids)).rows)
 
   // overdue members (now): the member-profile test, on active members of schemes that are not cancelled
@@ -155,6 +158,7 @@ export async function staffRows(company: AppCompany, scope: ReportScope, range: 
       sales_amount: net, invoices: num(sales.get(id)?.n),
       orders: num(orders.get(id)?.n), on_behalf_orders: num(orders.get(id)?.behalf), orders_amount: round2(num(orders.get(id)?.v)),
       members: num(members.get(id)?.n), new_members: num(newMembers.get(id)?.n),
+      sb_registered: num(regs.get(id)?.n), sb_fees: round2(num(regs.get(id)?.v)),
       collections: col, collections_waiting: round2(num(coll.get(id)?.waiting)),
       achieved, target, achievement_pct: target > 0 ? round2((achieved / target) * 100) : null,
       overdue: overdue.get(id) ?? 0,
@@ -162,7 +166,7 @@ export async function staffRows(company: AppCompany, scope: ReportScope, range: 
   })
 }
 
-const zero = (): Totals => ({ people: 0, sales_amount: 0, invoices: 0, orders: 0, on_behalf_orders: 0, orders_amount: 0, members: 0, new_members: 0, collections: 0, collections_waiting: 0, achieved: 0, target: 0, achievement_pct: null, overdue: 0 })
+const zero = (): Totals => ({ people: 0, sales_amount: 0, invoices: 0, orders: 0, on_behalf_orders: 0, orders_amount: 0, members: 0, new_members: 0, sb_registered: 0, sb_fees: 0, collections: 0, collections_waiting: 0, achieved: 0, target: 0, achievement_pct: null, overdue: 0 })
 export function addUp(rows: StaffRow[]): Totals {
   const t = zero()
   for (const r of rows) { t.people++; for (const k of SUM_KEYS) t[k] = round2(t[k] + r[k]) }

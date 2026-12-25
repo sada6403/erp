@@ -86,6 +86,14 @@ describe('app settings from App Control', () => {
     expect(queued()).toEqual([])
   })
 
+  it('M7: the Smart Buy membership fee is saved (rounded to cents, synced), 0 is allowed, and a negative / blank / huge / non-number fee is refused', async () => {
+    const ok = await call('onlineStore:settings:save', { smartbuy_membership_fee: ' 1250.555 ' })
+    expect(ok.success).toBe(true); expect(values().smartbuy_membership_fee).toBe('1250.56'); expect(queued()).toContain('smartbuy_membership_fee')
+    expect((await call('onlineStore:settings:save', { smartbuy_membership_fee: '0' })).success).toBe(true); expect(values().smartbuy_membership_fee).toBe('0')
+    for (const bad of ['-1', '', 'abc', '1000001']) expect((await call('onlineStore:settings:save', { smartbuy_membership_fee: bad })).success, bad).toBe(false)
+    expect(values().smartbuy_membership_fee).toBe('0')
+  })
+
   it('does nothing for an empty change and is for Super Admin only', async () => {
     expect((await call('onlineStore:settings:save', {})).success).toBe(true)
     expect((db.prepare('SELECT COUNT(*) AS n FROM audit_logs').get() as { n: number }).n).toBe(0)

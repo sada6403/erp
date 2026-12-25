@@ -6,6 +6,8 @@ import * as XLSX from 'xlsx'
 export interface ReportRange { preset: string; from_day: string; to_day: string; days: number }
 export interface Figures {
   sales_amount: number; invoices: number; orders: number; on_behalf_orders: number; orders_amount: number; members: number; new_members: number
+  /** M7: Smart Buy customers the person registered in the range and the membership fees collected (optional: older cloud answers do not have them) */
+  sb_registered?: number; sb_fees?: number
   collections: number; collections_waiting: number; achieved: number; target: number; achievement_pct: number | null; overdue: number
 }
 export interface StaffLine extends Figures {
@@ -23,9 +25,9 @@ export const LEVEL_LABEL: Record<string, string> = {
 const PRESET_LABEL: Record<string, string> = { today: 'Today', week: 'This week', month: 'This month', custom: 'Custom range' }
 const GROUP_LABEL = { staff: 'Staff', branch: 'Branch', region: 'Region' } as const
 
-const FIGURE_HEAD = ['Sales (Rs)', 'Invoices', 'Orders', 'Orders for customers', 'Order value (Rs)', 'Members', 'New members', 'Collected (Rs)', 'Waiting approval (Rs)', 'Achieved (Rs)', 'Target (Rs)', 'Achievement %', 'Overdue members']
+const FIGURE_HEAD = ['Sales (Rs)', 'Invoices', 'Orders', 'Orders for customers', 'Order value (Rs)', 'Members', 'New members', 'Smart Buy registered', 'Membership fees (Rs)', 'Collected (Rs)', 'Waiting approval (Rs)', 'Achieved (Rs)', 'Target (Rs)', 'Achievement %', 'Overdue members']
 const figureCells = (f: Figures): Array<number | string> => [
-  f.sales_amount, f.invoices, f.orders, f.on_behalf_orders, f.orders_amount, f.members, f.new_members, f.collections, f.collections_waiting, f.achieved, f.target, f.achievement_pct ?? '', f.overdue,
+  f.sales_amount, f.invoices, f.orders, f.on_behalf_orders, f.orders_amount, f.members, f.new_members, f.sb_registered ?? 0, f.sb_fees ?? 0, f.collections, f.collections_waiting, f.achieved, f.target, f.achievement_pct ?? '', f.overdue,
 ]
 export const rangeLabel = (r: ReportRange) => `${PRESET_LABEL[r.preset] ?? r.preset}: ${r.from_day === r.to_day ? r.from_day : `${r.from_day} to ${r.to_day}`}`
 export const scopeLabel = (s: string) => (s === 'branch' ? 'One branch' : 'All staff')
@@ -41,7 +43,18 @@ export function groupTable(rep: StaffReportData): { head: string[]; rows: Array<
   return { head, rows: rep.groups.map(g => [g.name, g.people, ...figureCells(g)]), total: ['Total', rep.totals.people, ...figureCells(rep.totals)] }
 }
 
-export function buildWorkbook(rep: StaffReportData, generatedAt = new Date()): Buffer {
+/** M7: one Smart Buy customer an agent registered (phone already masked by the cloud) with the fee and the agent's meeting notes. */
+export interface RegistrationLine {
+  created_at: string | null; agent_name: string; agent_code: string | null; branch_name: string | null; customer_name: string; phone_masked: string | null
+  scheme_name: string; fee_amount: number; receipt_number: string; notes: string | null
+}
+export function registrationTable(regs: RegistrationLine[]): { head: string[]; rows: Array<Array<number | string>>; total: Array<number | string> } {
+  const head = ['Date', 'Agent', 'Branch', 'Customer', 'Mobile', 'Scheme', 'Fee (Rs)', 'Receipt', 'Meeting notes']
+  const rows = regs.map(r => [(r.created_at ?? '').slice(0, 16).replace('T', ' '), `${r.agent_name}${r.agent_code ? ` (${r.agent_code})` : ''}`, r.branch_name ?? '', r.customer_name, r.phone_masked ?? '', r.scheme_name, r.fee_amount, r.receipt_number, r.notes ?? ''])
+  return { head, rows, total: ['', `Total (${regs.length})`, '', '', '', '', regs.reduce((s, r) => s + r.fee_amount, 0), '', ''] }
+}
+
+export function buildWorkbook(rep: StaffReportData, generatedAt = new Date(), regs: RegistrationLine[] = []): Buffer {
   const wb = XLSX.utils.book_new()
   const summary = [
     ['Staff & sales report'], [],
@@ -56,6 +69,7 @@ export function buildWorkbook(rep: StaffReportData, generatedAt = new Date()): B
   if (g) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([g.head, ...g.rows, g.total]), `By ${GROUP_LABEL[rep.group_by]}`)
   const s = staffTable(rep)
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([s.head, ...s.rows, s.total]), 'Staff')
+  if (regs.length) { const r = registrationTable(regs); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([r.head, ...r.rows, r.total]), 'Smart Buy registrations') }
   return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer
 }
 
@@ -67,7 +81,7 @@ const cell = (v: number | string, head: string) => {
 }
 
 /** A landscape A4 page. Printed to PDF by the caller. */
-export function buildReportHtml(rep: StaffReportData, generatedAt = new Date()): string {
+export function buildReportHtml(rep: StaffReportData, generatedAt = new Date(), regs: RegistrationLine[] = []): string {
   const table = (t: { head: string[]; rows: Array<Array<number | string>>; total: Array<number | string> }) => `
     <table><thead><tr>${t.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
     ${t.rows.map(r => `<tr>${r.map((v, i) => `<td class="${typeof v === 'number' || /^[\d.,]+$/.test(String(v)) ? 'n' : ''}">${cell(v, t.head[i])}</td>`).join('')}</tr>`).join('')}
@@ -91,6 +105,7 @@ export function buildReportHtml(rep: StaffReportData, generatedAt = new Date()):
     </div>
     ${g ? `<h2>By ${esc(GROUP_LABEL[rep.group_by].toLowerCase())}</h2>${table(g)}` : ''}
     <h2>Staff</h2>${table(staffTable(rep))}
+    ${regs.length ? `<h2>Smart Buy customers registered</h2>${table(registrationTable(regs))}` : ''}
     <div class="note">Sales are net of the Smart Buy wallet part and returns. Collected is confirmed Smart Buy cash. Members and overdue members are as of the time of the report.</div>
   </body></html>`
 }

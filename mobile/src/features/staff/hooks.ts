@@ -59,6 +59,18 @@ export function useStaffReport(range: ReportPreset, groupBy: ReportGroupBy) {
   });
 }
 
+/** Smart Buy customers my team registered (fee + meeting notes), for the same range as the report; the server sends only my scope. */
+export function useStaffRegistrations(range: ReportPreset) {
+  const enabled = useSessionStore(selectHasRole('agent'));
+  return useQuery({
+    queryKey: qk.agent.staffRegistrations(range),
+    queryFn: () => staffApi.registrations(range),
+    enabled,
+    retry: (count, err) => toAppError(err).status !== 403 && count < 1,
+    staleTime: 60_000,
+  });
+}
+
 export function useTeam(period: string) {
   const enabled = useSessionStore(selectHasRole('agent'));
   return useQuery({ queryKey: qk.agent.team(period), queryFn: () => staffApi.team(period), enabled });

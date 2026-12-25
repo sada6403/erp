@@ -312,6 +312,12 @@ export class CloudApi {
     for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v))
     return this.request<T>(`/api/app/v1/admin/staff/report?${q.toString()}`, { signal: AbortSignal.timeout(60_000) })
   }
+  // M7: Smart Buy customers agents registered (fee + meeting notes), in the same scope / range as the report.
+  async staffRegistrations<T = Record<string, unknown>>(params: { range?: string; from?: string; to?: string; scope_branch_id?: string | null }): Promise<T> {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v))
+    return this.request<T>(`/api/app/v1/admin/staff/registrations?${q.toString()}`, { signal: AbortSignal.timeout(60_000) })
+  }
   async staffSendLogins<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
     return this.request<T>('/api/app/v1/admin/staff/send-logins', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) })
   }

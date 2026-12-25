@@ -609,4 +609,34 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
        ${TS},
        INDEX idx_staff_profiles_nic (nic_hmac)
      )`,
+  // ── M7: a Smart Buy customer registered by an agent in the field, with the membership fee the agent collected (cloud-only) ──
+  // One row exists only for a COMPLETED registration (the agent ticked "payment collected"); there is no draft row.
+  // The NIC is kept as a keyed hash (duplicate check) and never as the number. notes = the agent's meeting notes about the customer.
+  `CREATE TABLE IF NOT EXISTS smartbuy_registrations (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       client_event_id VARCHAR(64) NOT NULL,
+       agent_id VARCHAR(191) NOT NULL,
+       branch_id VARCHAR(191) NULL,
+       customer_id VARCHAR(191) NOT NULL,
+       member_id VARCHAR(191) NOT NULL,
+       scheme_id VARCHAR(191) NOT NULL,
+       app_user_id VARCHAR(191) NULL,
+       full_name VARCHAR(255) NOT NULL,
+       phone VARCHAR(20) NOT NULL,
+       nic_hmac CHAR(64) NULL,
+       notes TEXT NULL,
+       fee_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+       payment_collected TINYINT(1) NOT NULL DEFAULT 0,
+       collected_by_agent_id VARCHAR(191) NULL,
+       collected_at DATETIME NULL,
+       receipt_number VARCHAR(40) NOT NULL,
+       login_created TINYINT(1) NOT NULL DEFAULT 0,
+       ${TS},
+       UNIQUE KEY uq_sb_reg_event (agent_id, client_event_id),
+       UNIQUE KEY uq_sb_reg_receipt (receipt_number),
+       INDEX idx_sb_reg_agent (agent_id, created_at),
+       INDEX idx_sb_reg_branch (branch_id, created_at),
+       INDEX idx_sb_reg_nic (nic_hmac),
+       INDEX idx_sb_reg_updated (updated_at)
+     )`,
 ]
