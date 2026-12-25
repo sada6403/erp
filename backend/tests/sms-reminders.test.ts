@@ -5,7 +5,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise'
-import { addSuppression, saveSettings, saveTemplate, type Q } from '../lib/sms/smsService'
+import { addSuppression, phoneHash, saveSettings, saveTemplate, type Q } from '../lib/sms/smsService'
+import { normalizePhone } from '../lib/app/security'
+import { assemble, EVENT_BY_KEY, SAMPLE_VARS } from '../lib/sms/templates'
 import { smsAfterSync } from '../lib/sms/hooks'
 import { runReminders } from '../lib/sms/reminders'
 
@@ -169,6 +171,9 @@ test('SR-06 agents: a weekly summary on Monday (weekly schemes) and a monthly su
   await runReminders(q, colombo('2026-12-23T08:00:00')); // Wednesday: not a summary day
 })
 
+// The tests run on pretend dates, so rows made by a pretend run are stamped with that pretend moment (in real life created_at is simply now).
+const stamp = (at: Date) => conn.query(`UPDATE sms_log SET created_at = ? WHERE created_at > DATE_SUB(NOW(), INTERVAL 1 MINUTE)`, [at.toISOString().slice(0, 19).replace('T', ' ')])
+
 test('SR-07 a single-winner draw: winner told, the others hear the next cycle started; old draws and final settlements are handled', async () => {
   const s = await scheme({ cycles: 4 }); const w = await member(s, { name: 'Nimal Perera' }), o1 = await member(s), o2 = await member(s)
   const draw = async (cycle: number, settled: number, agoMin: number) => {
@@ -176,32 +181,74 @@ test('SR-07 a single-winner draw: winner told, the others hear the next cycle st
     await conn.query(`INSERT INTO chit_draws (id, scheme_id, cycle_no, winner_member_id, settled_count, created_at) VALUES (?,?,?,?,?, DATE_SUB(NOW(), INTERVAL ? MINUTE))`, [id, s, cycle, w.mid, settled, agoMin])
     return id
   }
-  await conn.query(`UPDATE chit_members SET status = 'redeemed' WHERE id = ?`, [w.mid]) // the winner is out of the pool
+  // the winner's own member row has NOT synced yet (still 'active'): they must still not get the cycle update on top of the winner SMS
   const d1 = await draw(1, 1, 1)
   await smsAfterSync(q, 'chit_draws', d1); await smsAfterSync(q, 'chit_draws', d1)
   assert.deepEqual(await events(), ['sb_cycle_update', 'sb_cycle_update', 'sb_winner'])
   assert.equal((await rows(`SELECT 1 FROM sms_log`)).length, 3, 'a re-sync of the same draw sends nothing more')
+  assert.equal((await rows(`SELECT 1 FROM sms_log WHERE to_hash = ?`, [phoneHash(normalizePhone(w.phone) as string)])).length, 1, 'the winner is texted ONCE for a draw (not also the cycle update, even while their row still says active)')
+  assert.ok(/claim/i.test(String(assemble(EVENT_BY_KEY.get('sb_winner')!.defaults, SAMPLE_VARS).text)), 'the winner message says how to claim')
   await conn.query(`DELETE FROM sms_log`)
   await smsAfterSync(q, 'chit_draws', await draw(2, 1, 24 * 60)); assert.equal((await events()).length, 0, 'an old draw (re-sync / restored data) sends nothing')
   await smsAfterSync(q, 'chit_draws', await draw(3, 3, 1)); assert.equal((await events()).length, 0, 'a final settlement has no single winner and no next cycle')
   void o1; void o2
 })
 
-test('SR-08 the last cycle has no "next cycle" message; prize-ready goes when the claim opens (once); refund goes when a withdrawal is approved', async () => {
+test('SR-08 the last cycle has no "next cycle" message; a normal draw sends the winner SMS only (no prize-ready, whichever row syncs first); a refund goes when a withdrawal is approved', async () => {
   const s = await scheme({ cycles: 1 }); const w = await member(s), o = await member(s)
   const id = randomUUID(); ids.draws.push(id)
   await conn.query(`INSERT INTO chit_draws (id, scheme_id, cycle_no, winner_member_id, settled_count) VALUES (?,?,1,?,1)`, [id, s, w.mid])
   await smsAfterSync(q, 'chit_draws', id)
   assert.deepEqual(await events(), ['sb_winner'])
   await conn.query(`UPDATE chit_members SET won_cycle_no = 1, claim_status = 'pending_claim', claim_due_date = DATE_ADD(NOW(), INTERVAL 90 DAY) WHERE id = ?`, [w.mid])
-  await smsAfterSync(q, 'chit_members', w.mid); await smsAfterSync(q, 'chit_members', w.mid)
-  await smsAfterSync(q, 'chit_members', o.mid) // no voucher: nothing
-  assert.deepEqual((await events()).filter(e => e === 'sb_prize_ready'), ['sb_prize_ready'])
+  await smsAfterSync(q, 'chit_members', w.mid); await smsAfterSync(q, 'chit_members', w.mid); await smsAfterSync(q, 'chit_members', o.mid)
+  assert.deepEqual(await events(), ['sb_winner'], 'the winner is never texted twice for one draw')
   const wd = randomUUID(); ids.withdrawals.push(wd)
   await conn.query(`INSERT INTO withdrawal_requests (id, member_id, scheme_id, reason, status) VALUES (?,?,?, 'moving', 'pending')`, [wd, o.mid, s])
   await smsAfterSync(q, 'withdrawal_requests', wd); assert.ok(!(await events()).includes('refund_processed'), 'pending is not a refund yet')
   await conn.query(`UPDATE withdrawal_requests SET status = 'approved', refund_amount = 2500, reviewed_at = NOW() WHERE id = ?`, [wd])
   await smsAfterSync(q, 'withdrawal_requests', wd); await smsAfterSync(q, 'withdrawal_requests', wd)
   assert.equal((await events()).filter(e => e === 'refund_processed').length, 1)
-  const [r] = await rows(`SELECT units FROM sms_log WHERE event_key = 'refund_processed'`); assert.ok(r.units >= 1)
+})
+
+test('SR-09 a final settlement (everyone settles together) sends prize-ready to each member once, in either sync order, and skips anyone already told as a winner', async () => {
+  const s = await scheme({ cycles: 2 }); const a = await member(s), b = await member(s), c = await member(s)
+  const claim = (m: { mid: string }) => conn.query(`UPDATE chit_members SET won_cycle_no = 2, claim_status = 'pending_claim', claim_due_date = DATE_ADD(NOW(), INTERVAL 90 DAY) WHERE id = ?`, [m.mid])
+  await claim(a)
+  await smsAfterSync(q, 'chit_members', a.mid) // member row first: the draw row is not here yet, so nothing yet
+  assert.equal((await events()).length, 0)
+  const id = randomUUID(); ids.draws.push(id)
+  await conn.query(`INSERT INTO chit_draws (id, scheme_id, cycle_no, winner_member_id, settled_count) VALUES (?,?,2,?,3)`, [id, s, a.mid])
+  await claim(b); await claim(c)
+  await smsAfterSync(q, 'chit_draws', id)
+  assert.deepEqual(await events(), ['sb_prize_ready', 'sb_prize_ready', 'sb_prize_ready'], 'no winner SMS, no cycle update for a final settlement')
+  await smsAfterSync(q, 'chit_draws', id); await smsAfterSync(q, 'chit_members', b.mid)
+  assert.equal((await events()).length, 3, 'once each')
+  // someone already congratulated as winner of this very draw is not texted again
+  await conn.query(`DELETE FROM sms_log`)
+  await conn.query(`INSERT INTO sms_log (id, event_key, dedupe_key, to_masked, to_hash, units, status) VALUES (?, 'sb_winner', ?, '077***', ?, 3, 'sent')`, [randomUUID(), `sb_winner:${id}`, phoneHash(normalizePhone(b.phone) as string)])
+  await conn.query(`UPDATE chit_members SET updated_at = NOW() WHERE scheme_id = ?`, [s])
+  await smsAfterSync(q, 'chit_draws', id)
+  const to = (await rows(`SELECT dedupe_key FROM sms_log WHERE event_key = 'sb_prize_ready'`)).map(r => r.dedupe_key)
+  assert.equal(to.length, 2); assert.ok(!to.some(k => k.includes(b.mid)))
+})
+
+test('SR-10 one reminder SMS per person per day: the most overdue thing is told first, the next one the day after; other people are independent', async () => {
+  const s1 = await scheme({ start: '2026-10-01' }) // cycle 1 is due on Oct 5
+  const m1 = await member(s1), other = await member(s1)
+  const inv = randomUUID(); ids.invoices.push(inv) // the same person also owes a credit bill due Oct 3
+  await conn.query(`INSERT INTO invoices (id, invoice_number, branch_id, customer_id, cashier_id, status, subtotal, total_amount, paid_amount, due_amount, due_date) VALUES (?,?,?,?,?, 'credit', 900, 900, 0, 900, '2026-10-03 00:00:00')`, [inv, `CAP-${inv.slice(0, 5)}`, branch, m1.customer, user])
+  const hashOf = (p: string) => phoneHash(normalizePhone(p) as string)
+  const mine = async () => rows(`SELECT event_key FROM sms_log WHERE to_hash = ? ORDER BY created_at, event_key`, [hashOf(m1.phone)])
+  const day = async (iso: string) => { const at = colombo(iso); await runReminders(q, at); await stamp(at) }
+
+  await day('2026-10-06T10:00:00') // installment 1 day overdue, bill 3 days overdue: both have a step today
+  assert.deepEqual((await mine()).map(r => r.event_key), ['payment_overdue'], 'two reminders due, ONE sent, the most overdue')
+  assert.equal((await rows(`SELECT 1 FROM sms_log WHERE to_hash = ?`, [hashOf(other.phone)])).length, 1, 'another person is told as usual')
+  await day('2026-10-06T16:00:00')
+  assert.equal((await mine()).length, 1, 'running again the same day adds nothing')
+  await day('2026-10-07T10:00:00')
+  assert.deepEqual((await mine()).map(r => r.event_key), ['payment_overdue', 'sb_contribution_overdue'], 'the next day the one that was held back goes')
+  await day('2026-10-08T10:00:00')
+  assert.equal((await mine()).length, 2, 'nothing left to send')
 })

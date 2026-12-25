@@ -3,11 +3,12 @@
 //  - Customers with a credit bill: payment due / overdue.
 //  - Agents: a weekly and a monthly "what to collect" summary.
 // Safe to run as often as you like: every message has an idempotency key (member + cycle + step, invoice + step, agent + week / month),
-// so a second run in the same hour, a restart, or two servers at once never sends twice. Nothing here starts by itself: the cron
+// so a second run in the same hour, a restart, or two servers at once never sends twice. And one person gets at most ONE reminder SMS per day. Nothing here starts by itself: the cron
 // route (or a test) calls runReminders. Everything is Colombo time. Opt-out is honoured for customers (the events are opt-out kind).
 import { dueFor } from '../app/collectionsLib'
 import type { AppCompany } from '../app/context'
-import { getSettings, sendSms, type Q } from './smsService'
+import { normalizePhone } from '../app/security'
+import { getSettings, phoneHash, sendSms, type Q } from './smsService'
 import {
   AGENT_HOURS, CONTRIBUTION_STEPS, CUSTOMER_HOURS, INVOICE_STEPS, colomboDay, daysFromDue, inWindow, isAgentMonthlyDay, isAgentWeeklyDay, isoWeek, monthKey, pickStep,
   type Frequency,
@@ -33,10 +34,56 @@ async function enabledEvents(db: Q): Promise<Set<string>> {
   return new Set((rows as Row[]).map(r => String(r.event_key)))
 }
 
+/** One possible customer reminder. The most overdue one wins the day (see `flush`). */
+type Candidate = { phone: string; event: string; vars: Record<string, unknown>; key: string; urgency: number; kind: 'contribution' | 'invoices' }
+const REMINDER_EVENTS = ['sb_contribution_due', 'sb_contribution_overdue', 'payment_due', 'payment_overdue']
+const sqlTime = (d: Date) => d.toISOString().slice(0, 19).replace('T', ' ')
+
+/**
+ * At most ONE reminder SMS per person (phone number) per Colombo day, across every scheme, cycle and bill: a member who is overdue on
+ * three things hears about the most overdue one today, and about the next one on a later day. Anything already queued or sent today
+ * counts. Agent summaries are not reminders and are not limited here.
+ */
+async function flush(db: Q, cands: Candidate[], today: string, out: ReminderResult) {
+  if (!cands.length) return
+  const startOfDay = new Date(Date.parse(`${today}T00:00:00+05:30`))
+  const byPerson = new Map<string, Candidate[]>()
+  for (const c of cands) {
+    const local = normalizePhone(c.phone)
+    if (!local) continue
+    const h = phoneHash(local)
+    byPerson.set(h, [...(byPerson.get(h) ?? []), c])
+  }
+  const hashes = [...byPerson.keys()]
+  const already = new Set<string>()
+  for (let i = 0; i < hashes.length; i += 500) {
+    const { rows } = await db.query(
+      `SELECT DISTINCT to_hash FROM sms_log WHERE to_hash IN (?) AND event_key IN (?) AND status IN ('queued','sending','sent') AND created_at >= ? AND created_at < ?`,
+      [hashes.slice(i, i + 500), REMINDER_EVENTS, sqlTime(startOfDay), sqlTime(new Date(startOfDay.getTime() + 86_400_000))])
+    for (const r of rows as Row[]) already.add(String(r.to_hash))
+  }
+  const existing = new Set<string>() // steps already sent on an earlier day must not take today's one SMS
+  const keys = cands.map(c => `${c.event}:${c.key}`)
+  for (let i = 0; i < keys.length; i += 500) {
+    const { rows } = await db.query(`SELECT dedupe_key FROM sms_log WHERE dedupe_key IN (?)`, [keys.slice(i, i + 500)])
+    for (const r of rows as Row[]) existing.add(String(r.dedupe_key))
+  }
+  for (const [h, list] of byPerson) {
+    if (already.has(h)) continue
+    const fresh = list.filter(c => !existing.has(`${c.event}:${c.key}`)).sort((a, b) => b.urgency - a.urgency || a.key.localeCompare(b.key))
+    for (const c of fresh) { // normally the first one is queued; a refused one (blacklisted, opted out) lets the next try
+      const r = await sendSms(db, { event: c.event, phone: c.phone, vars: c.vars, key: c.key })
+      if (r === 'queued') { out[c.kind].queued++; break }
+      if (r === 'suppressed') break
+    }
+  }
+}
+
 export async function runReminders(db: Q, now: Date = new Date()): Promise<ReminderResult> {
   if (!(await getSettings(db)).enabled) return none('SMS is switched off')
   const on = await enabledEvents(db)
   const today = colomboDay(now)
+  const cands: Candidate[] = []
   const out: ReminderResult = { ran: true, contribution: { checked: 0, queued: 0 }, invoices: { checked: 0, queued: 0 }, agents: { checked: 0, queued: 0 } }
   const customerTime = inWindow(now, CUSTOMER_HOURS), agentTime = inWindow(now, AGENT_HOURS)
   const wantContribution = customerTime && (on.has('sb_contribution_due') || on.has('sb_contribution_overdue'))
@@ -44,15 +91,16 @@ export async function runReminders(db: Q, now: Date = new Date()): Promise<Remin
   const wantWeekly = agentTime && isAgentWeeklyDay(today) && on.has('agent_collections_weekly')
   const wantMonthly = agentTime && isAgentMonthlyDay(today) && on.has('agent_collections_monthly')
   if (!wantContribution && !wantInvoices && !wantWeekly && !wantMonthly) return none('nothing to do at this hour / day')
-  if (wantContribution || wantWeekly || wantMonthly) await memberPass(db, now, today, on, { wantContribution, wantWeekly, wantMonthly }, out)
-  if (wantInvoices) await invoicePass(db, today, on, out)
+  if (wantContribution || wantWeekly || wantMonthly) await memberPass(db, now, today, on, { wantContribution, wantWeekly, wantMonthly }, out, cands)
+  if (wantInvoices) await invoicePass(db, today, on, out, cands)
+  await flush(db, cands, today, out)
   return out
 }
 
 type AgentSum = { count: number; amount: number; overdue: number }
 const sum = (m: Map<string, AgentSum>, id: string) => { let s = m.get(id); if (!s) m.set(id, (s = { count: 0, amount: 0, overdue: 0 })); return s }
 
-async function memberPass(db: Q, now: Date, today: string, on: Set<string>, want: { wantContribution: boolean; wantWeekly: boolean; wantMonthly: boolean }, out: ReminderResult) {
+async function memberPass(db: Q, now: Date, today: string, on: Set<string>, want: { wantContribution: boolean; wantWeekly: boolean; wantMonthly: boolean }, out: ReminderResult, cands: Candidate[]) {
   const company = { tp: db } as unknown as AppCompany
   const weekly = new Map<string, AgentSum>(), monthly = new Map<string, AgentSum>()
   const weekEnd = addDays(today, 6), monthEnd = lastOfMonth(today)
@@ -80,8 +128,7 @@ async function memberPass(db: Q, now: Date, today: string, on: Set<string>, want
       if (!step) continue
       const event = step.kind === 'due' ? 'sb_contribution_due' : 'sb_contribution_overdue'
       if (!on.has(event)) continue
-      const r = await sendSms(db, { event, phone: String(m.customer_phone), vars: { scheme: m.scheme_name, amount: money(d.balance_due), due: niceDay(d.due_date) }, key: `${m.id}:${d.cycle_no}:${step.key}` })
-      if (r === 'queued') out.contribution.queued++
+      cands.push({ phone: String(m.customer_phone), event, vars: { scheme: m.scheme_name, amount: money(d.balance_due), due: niceDay(d.due_date) }, key: `${m.id}:${d.cycle_no}:${step.key}`, urgency: daysFromDue(d.due_date, today), kind: 'contribution' })
     }
     if (members.length < BATCH) break
   }
@@ -103,7 +150,7 @@ async function memberPass(db: Q, now: Date, today: string, on: Set<string>, want
   }
 }
 
-async function invoicePass(db: Q, today: string, on: Set<string>, out: ReminderResult) {
+async function invoicePass(db: Q, today: string, on: Set<string>, out: ReminderResult, cands: Candidate[]) {
   const { rows } = await db.query(
     `SELECT i.id, i.due_amount, DATE_FORMAT(i.due_date, '%Y-%m-%d') AS due_day, cu.phone
        FROM invoices i JOIN customers cu ON cu.id = i.customer_id
@@ -115,8 +162,7 @@ async function invoicePass(db: Q, today: string, on: Set<string>, out: ReminderR
     if (!step) continue
     const event = step.kind === 'due' ? 'payment_due' : 'payment_overdue'
     if (!on.has(event)) continue
-    const res = await sendSms(db, { event, phone: String(r.phone), vars: { amount: money(r.due_amount), due: niceDay(String(r.due_day)) }, key: `${r.id}:${step.key}` })
-    if (res === 'queued') out.invoices.queued++
+    cands.push({ phone: String(r.phone), event, vars: { amount: money(r.due_amount), due: niceDay(String(r.due_day)) }, key: `${r.id}:${step.key}`, urgency: daysFromDue(String(r.due_day), today), kind: 'invoices' })
   }
 }
 
