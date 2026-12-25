@@ -11,7 +11,7 @@ interface EditData {
   pay: Record<string, string | number | null> | null
   bosses: Array<{ id: string; name: string; code: string | null }>
   branches: Array<{ id: string; name: string }>; regions: Array<{ id: string; name: string }>
-  can: { branch: boolean; level: boolean; level_field_officer_only: boolean }
+  can: { branch: boolean; level: boolean; level_field_officer_only: boolean; pay?: boolean }
 }
 const PAY_TEXT: Array<[string, string]> = [['address', 'Address'], ['bank', 'Bank'], ['bank_branch', 'Bank branch'], ['account_no', 'Account number']]
 const PAY_MONEY: Array<[string, string]> = [['basic_salary', 'Basic salary'], ['total_sales', 'Total sales amount'], ['target', 'Target'], ['completion', 'Target completion'], ['allowances', 'Allowances'], ['traveling', 'Traveling'], ['car_tender', 'Car tender'], ['total_salary', 'Total salary']]
@@ -48,7 +48,7 @@ export default function StaffEditDialog({ agentId, onClose, onSaved }: { agentId
     if (f.region_id !== s(data.agent.region_id)) body.region_id = f.region_id || null
     if (f.level_key !== s(data.level) && f.level_key) body.level_key = f.level_key
     if (f.reports_to !== s(data.reports_to)) body.reports_to_staff_id = f.reports_to || null
-    const payChanged = Object.fromEntries(Object.entries(pay).filter(([k, v]) => v.trim() !== s(data.pay?.[k])))
+    const payChanged = !data.can.pay ? {} : Object.fromEntries(Object.entries(pay).filter(([k, v]) => v.trim() !== s(data.pay?.[k])))
     if (Object.keys(payChanged).length) body.pay = payChanged
     try {
       const r = await window.api.appAccess.staffEditSave(body)
@@ -81,12 +81,12 @@ export default function StaffEditDialog({ agentId, onClose, onSaved }: { agentId
           <select className="input w-full" aria-label="Staff reports to" value={f.reports_to} onChange={e => setF({ ...f, reports_to: e.target.value })}>
             <option value="">Nobody (top of the team)</option>{data.bosses.map(b => <option key={b.id} value={b.id}>{b.name}{b.code ? ` (${b.code})` : ''}</option>)}</select></label>
       </div>
-      <button type="button" className="btn-ghost btn-sm" aria-expanded={showPay} onClick={() => setShowPay(v => !v)}>{showPay ? 'Hide' : 'Show'} pay, bank and target (kept on this POS only)</button>
-      {showPay && <div className="grid grid-cols-2 gap-3 border border-surface-700 rounded-lg p-3">
+      {data.can.pay && <button type="button" className="btn-ghost btn-sm" aria-expanded={showPay} onClick={() => setShowPay(v => !v)}>{showPay ? 'Hide' : 'Show'} pay, bank and target (kept on this POS only)</button>}
+      {data.can.pay && showPay && <div className="grid grid-cols-2 gap-3 border border-surface-700 rounded-lg p-3">
         {PAY_TEXT.map(([k, label]) => <label key={k} className="space-y-1"><span className="text-xs text-slate-400">{label}</span><input className="input w-full" aria-label={label} value={pay[k] ?? ''} onChange={e => setPay({ ...pay, [k]: e.target.value })} /></label>)}
         {PAY_MONEY.map(([k, label]) => <label key={k} className="space-y-1"><span className="text-xs text-slate-400">{label}</span><input className="input w-full" inputMode="decimal" aria-label={label} value={pay[k] ?? ''} onChange={e => setPay({ ...pay, [k]: e.target.value })} /></label>)}
       </div>}
-      <p className="text-xs text-slate-500">Every change is written to the audit log. Pay, bank and target are never sent to the cloud or the mobile app.</p>
+      <p className="text-xs text-slate-500">Every change is written to the audit log. {data.can.pay ? 'Pay, bank and target are never sent to the cloud or the mobile app.' : 'Pay, bank, salary and target can only be seen and changed by a Super Admin.'}</p>
     </div>}
   </Modal>
 }

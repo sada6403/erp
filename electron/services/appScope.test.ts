@@ -1,6 +1,6 @@
 // P6c: who may manage mobile-app users, and over which branch.
 import { describe, expect, it } from 'vitest'
-import { appScopeFor, can, inScope, scopeParam } from './appScope'
+import { appScopeFor, can, canManagePay, inScope, scopeParam } from './appScope'
 
 describe('appScopeFor', () => {
   it('Super Admin is global', () => {
@@ -33,5 +33,14 @@ describe('appScopeFor', () => {
     expect(appScopeFor({ app_users_manage: true }, null)).toBeNull()
     expect(appScopeFor(null, 'b1')).toBeNull()
     expect(can(null, 'users')).toBe(false)
+  })
+})
+
+describe('canManagePay', () => {
+  it('only a Super Admin may view or change pay, bank, salary and target', () => {
+    expect(canManagePay(appScopeFor({ all: true }, null))).toBe(true)
+    expect(canManagePay(appScopeFor({ app_users_manage: true }, 'b1'))).toBe(false)
+    expect(canManagePay(appScopeFor({ app_users_manage: true, app_features_manage: true, staff_reports: true }, 'b1'))).toBe(false)
+    expect(canManagePay(null)).toBe(false)
   })
 })

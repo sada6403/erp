@@ -8,7 +8,7 @@ const data = (over: Record<string, unknown> = {}) => ({
   pay: { bank: 'Fake Bank', basic_salary: 50000, account_no: '8000000001' },
   bosses: [{ id: 'm1', name: 'Fake Manager', code: 'MAIN-00' }, { id: 'm2', name: 'Other Manager', code: null }],
   branches: [{ id: 'b1', name: 'Colombo Main' }, { id: 'b2', name: 'Kandy' }], regions: [{ id: 'r1', name: 'West' }, { id: 'r2', name: 'North' }],
-  can: { branch: true, level: true, level_field_officer_only: false }, ...over,
+  can: { branch: true, level: true, level_field_officer_only: false, pay: true }, ...over,
 })
 let api: { appAccess: { staffEditGet: ReturnType<typeof vi.fn>; staffEditSave: ReturnType<typeof vi.fn> } }
 beforeEach(() => {
@@ -34,11 +34,22 @@ describe('Staff edit dialog', () => {
   })
 
   it('a branch admin cannot change the branch and can only pick the Field Officer level', async () => {
-    api.appAccess.staffEditGet.mockResolvedValue({ success: true, data: data({ can: { branch: false, level: false, level_field_officer_only: true }, branches: [{ id: 'b1', name: 'Colombo Main' }] }) })
+    api.appAccess.staffEditGet.mockResolvedValue({ success: true, data: data({ can: { branch: false, level: false, level_field_officer_only: true, pay: false }, pay: null, branches: [{ id: 'b1', name: 'Colombo Main' }] }) })
     render(<StaffDashboardLess />)
     const lvl = await screen.findByLabelText('Staff level') as HTMLSelectElement
     expect(screen.getByLabelText('Staff branch')).toBeDisabled()
     expect(Array.from(lvl.options).map(o => o.value)).toEqual(['field_officer'])
+  })
+
+  it('a branch admin sees no pay section and never sends pay', async () => {
+    api.appAccess.staffEditGet.mockResolvedValue({ success: true, data: data({ can: { branch: false, level: false, level_field_officer_only: true, pay: false }, pay: null, branches: [{ id: 'b1', name: 'Colombo Main' }] }) })
+    render(<StaffDashboardLess />)
+    await screen.findByDisplayValue('Fake Officer')
+    expect(screen.queryByRole('button', { name: /pay, bank and target/ })).toBeNull()
+    expect(screen.queryByLabelText('Basic salary')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Staff name'), { target: { value: 'Renamed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.appAccess.staffEditSave).toHaveBeenCalledWith({ agent_id: 'a1', name: 'Renamed' }))
   })
 
   it('shows the reason when the record cannot be opened or saved', async () => {

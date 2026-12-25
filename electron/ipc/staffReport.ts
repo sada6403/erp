@@ -10,7 +10,7 @@ import { CloudApi } from '../services/cloudApi'
 import { logAudit } from '../services/auditLog'
 import { safeHandle } from './ipcHandler'
 import { decryptSecret } from './settings'
-import { appScopeFor, can, inScope, scopeParam, type AppScope } from '../services/appScope'
+import { appScopeFor, can, canManagePay, inScope, scopeParam, type AppScope } from '../services/appScope'
 import { buildReportHtml, buildWorkbook, type StaffReportData } from '../services/staffReportExport'
 import { cleanPayEdit, PAY_FIELDS, type PayEdit } from '../services/staffPay'
 
@@ -82,14 +82,15 @@ export function registerStaffReportHandlers(ipcMain: IpcMain) {
     if (!a || !inScope(scope, a.branch_id)) throw new Error('Staff record not found')
     const hier = await getCloud().staffAssignments(scopeParam(scope)).catch(() => null)
     const pos = hier?.items.find(i => String(i.staff_id) === a.id)
-    const pay = getDb().prepare(`SELECT ${PAY_FIELDS.join(', ')} FROM staff_payroll WHERE agent_id = ?`).get(a.id) as Json | undefined
+    // the pay row is read only for a Super Admin; it never leaves the main process for anyone else
+    const pay = canManagePay(scope) ? getDb().prepare(`SELECT ${PAY_FIELDS.join(', ')} FROM staff_payroll WHERE agent_id = ?`).get(a.id) as Json | undefined : undefined
     const branches = getDb().prepare(`SELECT id, name FROM branches WHERE COALESCE(is_active,1) = 1 ORDER BY name`).all()
     const regions = getDb().prepare(`SELECT id, name FROM regions ORDER BY name`).all()
     return { success: true, data: {
-      agent: a, level: pos ? String(pos.level) : null, reports_to: pos ? (pos.reports_to as string) || null : null, pay: pay ?? null,
+      agent: a, level: pos ? String(pos.level) : null, reports_to: pos ? (pos.reports_to as string) || null : null, pay: canManagePay(scope) ? (pay ?? null) : null,
       bosses: (hier?.agents ?? []).filter(x => String(x.id) !== a.id).map(x => ({ id: String(x.id), name: String(x.name), code: (x.code as string) || null })),
       branches: scope.global ? branches : (branches as Array<{ id: string }>).filter(b => b.id === scope.branchId), regions,
-      can: { branch: scope.global, level: scope.global, level_field_officer_only: !scope.global },
+      can: { branch: scope.global, level: scope.global, level_field_officer_only: !scope.global, pay: canManagePay(scope) },
     } }
   })
 
@@ -99,6 +100,8 @@ export function registerStaffReportHandlers(ipcMain: IpcMain) {
     const id = String(input?.agent_id || '')
     const cur = db.prepare(`SELECT id, branch_id FROM agents WHERE id = ?`).get(id) as { id: string; branch_id: string | null } | undefined
     if (!cur || !inScope(scope, cur.branch_id)) throw new Error('Staff record not found')
+    // pay, bank, salary and target are Super Admin only: a branch admin's call that carries any is refused, nothing is saved
+    if (input?.pay && !canManagePay(scope)) throw new Error('Only a Super Admin can view or change pay, bank, salary and target')
     const pay: PayEdit | null = input?.pay ? cleanPayEdit(input.pay as Json) : null
     // the cloud takes only what the form changed; a branch admin's call carries their branch, which the cloud checks again
     const body: Json = { agent_id: id, actor: by(caller), ...(scopeParam(scope) ? { scope_branch_id: scopeParam(scope) } : {}) }

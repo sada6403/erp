@@ -22,3 +22,5 @@ export function can(scope: AppScope | null, a: Ability): boolean {
 /** The branch id to send to the cloud as `scope_branch_id` (null for the Super Admin). */
 export const scopeParam = (s: AppScope): string | null => (s.global ? null : s.branchId)
 export const inScope = (s: AppScope, rowBranchId: string | null | undefined): boolean => s.global || (Boolean(rowBranchId) && rowBranchId === s.branchId)
+/** Pay, bank, salary and target of a person: Super Admin only (a branch admin neither sees nor changes them). */
+export const canManagePay = (s: AppScope | null): boolean => Boolean(s?.global)
