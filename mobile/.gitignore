@@ -25,3 +25,6 @@ screenshots/tmp/
 key.properties
 credentials.json
 android/keystores/
+
+# the local Expo native modules keep their Android sources in modules/*/android - those MUST be tracked (the generated android/ at the project root is not)
+!modules/**/android/

@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!--
+    Bluetooth Classic receipt printing to a printer the user has ALREADY paired in the phone's Bluetooth settings.
+    No scanning (no BLUETOOTH_SCAN, no location needed for Bluetooth), no advertising, no discoverability.
+    Android 12+ (API 31+): BLUETOOTH_CONNECT, asked at the moment the agent taps Print.
+    Android 11 and older: the install-time BLUETOOTH permission (not BLUETOOTH_ADMIN: we never change adapter state or scan).
+  -->
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+  <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+  <!-- Bluetooth is optional hardware: devices without it still install the app (they use Share as PDF) -->
+  <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+</manifest>
