@@ -139,4 +139,5 @@ export function assemble(texts: Partial<Texts>, vars: Record<string, unknown>): 
 export const SAMPLE_VARS: Record<string, string> = {
   name: 'Kamal Perera', order: 'ONL-1023', amount: '12,500.00', code: '4821', bill: 'INV-10045', receipt: 'RC-20781',
   id: 'JAF-01', password: 'Ab3xK9pQ2m', scheme: 'Gold Saver', due: '2026-12-31', balance: '8,250.00', cycle: '6', count: '12', overdue: '3',
+  customer: 'Nimal Silva', items: 'Tomato Seeds x4, Basil x2', address: '12 Temple Road, Colombo', minutes: '5',
 }
