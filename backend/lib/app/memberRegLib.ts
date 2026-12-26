@@ -4,8 +4,8 @@
 // One request does everything or nothing. The agent's tick "payment collected" is a server rule, not a button state: without it nothing is
 // created (no customer, member, login, row or SMS). On success, in ONE transaction: the customer (or the POS customer with the same
 // mobile), the Smart Buy member, the app login (user id + temporary password, forced change) and the registration row (fee, collecting
-// agent, receipt number, meeting notes) and the member's first contribution (cycle 1, collected by the agent, waiting for the branch to verify like any
-// other cash collection). After the commit two texts are queued through the SMS service: the login, then the contribution receipt.
+// agent, receipt number, meeting notes) and the member's first contribution (cycle 1, collected by the agent). The tick is the confirmation and the
+// cash is the agent's responsibility, so that first contribution is posted APPROVED straight away (no branch verification); later cycles are not. After the commit two texts are queued through the SMS service: the login, then the contribution receipt.
 import { randomUUID } from 'crypto'
 import type { AppCompany, AppUserCtx } from './context'
 import { fail, only, optStr, reqStr, round2, toIso } from './http'
@@ -197,13 +197,15 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
          fee_amount, payment_collected, collected_by_agent_id, collected_at, receipt_number, login_created, cycle_no, contribution_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?,?,?)`,
       [regId, eventId, agentId, branchId, customerId, memberId, schemeId, userId, fullName, phone, nicKey, notes, fee, fee > 0 ? 1 : 0, fee > 0 ? agentId : null, receipt, loginCreated ? 1 : 0, 1, fee > 0 ? regId : null])
     if (fee > 0) {
-      // the first contribution (cycle 1): same shape as every cash collection by an agent, so the branch verifies it, it counts toward the agent's
-      // cash in hand and it shows in the member's contributions. Its id is the registration id (one payment per registration, replay-safe).
+      // the first contribution (cycle 1): a cash collection by the agent that is CONFIRMED at once (registration already requires the payment tick),
+      // exactly what the POS does on approval: status approved + the member's contributions_paid. It stays on the agent's collected list (read-only
+      // for the branch). Its id is the registration id (one payment per registration, replay-safe).
       await conn.query(
         `INSERT INTO chit_contributions (id, scheme_id, member_id, cycle_no, contribution_type, amount, method, receipt_number, status, collected_by_agent_id,
-            branch_id, commission_amount, credit_applied, late_fee_applied, notes, paid_at)
-         VALUES (?,?,?,1,'cycle',?,'cash',?,'pending_verification',?,?,0,0,0,'First contribution collected at registration',NOW())`,
+            branch_id, commission_amount, credit_applied, late_fee_applied, notes, paid_at, verified_at)
+         VALUES (?,?,?,1,'cycle',?,'cash',?,'approved',?,?,0,0,0,'First contribution collected at registration',NOW(),NOW())`,
         [regId, schemeId, memberId, fee, receipt, agentId, branchId])
+      await conn.query(`UPDATE chit_members SET contributions_paid = contributions_paid + ? WHERE id = ?`, [fee, memberId])
       await conn.query(`INSERT INTO app_collections (contribution_id, agent_id, member_id, receipt_number, receipt_seq) VALUES (?,?,?,?,NULL)`, [regId, agentId, memberId, receipt])
     }
     await conn.query('COMMIT')

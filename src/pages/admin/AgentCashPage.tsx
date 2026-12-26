@@ -7,6 +7,7 @@ interface Row {
   id: string; amount: number; late_fee_applied: number; cycle_no: number | null; receipt_number: string | null; paid_at: string
   agent_id: string; agent_code: string | null; agent_name: string | null; scheme_name: string | null; customer_name: string | null
 }
+interface Collected extends Row { status: string; at_registration: number; verified_at: string | null }
 type Choice = 'approve' | 'reject' | 'hold'
 
 const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -20,12 +21,15 @@ export default function AgentCashPage() {
   const [reason, setReason] = useState<Record<string, string>>({})
   const [received, setReceived] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
+  const [collected, setCollected] = useState<Collected[]>([])
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
       const res = await window.api.chits.appCollections.pending()
       if (res.success) setRows(res.data); else toast.error(res.error || 'Failed to load')
+      const all = await window.api.chits.appCollections.list({ limit: 300 }) // read-only record of everything agents collected (your branch only unless Super Admin)
+      if (all.success) setCollected(all.data)
     } catch (err) { toast.error('Failed to load: ' + String(err)) } finally { setLoading(false) }
   }, [])
   useEffect(() => { void load() }, [load])
@@ -100,6 +104,23 @@ export default function AgentCashPage() {
           </div>
         </div>
       })}
+      <div className="card" aria-label="Collected by agents">
+        <div className="px-4 py-3 border-b border-slate-800"><p className="font-semibold">Collected by agents (read only)</p>
+          <p className="text-xs text-slate-500">Every payment an agent collected in the app. The first payment at registration is confirmed straight away; the agent is responsible for that cash.</p></div>
+        {!collected.length ? <p className="p-4 text-xs text-slate-500">Nothing collected yet.</p> :
+          <table className="w-full"><thead><tr>{['Receipt', 'Agent', 'Member', 'Scheme', 'Cycle', 'Amount', 'Collected', 'Status'].map(h => <th className="table-header px-4 py-2 text-left" key={h}>{h}</th>)}</tr></thead><tbody>
+            {collected.map(r => <tr className="table-row" key={r.id}>
+              <td className="table-cell font-mono text-xs">{r.receipt_number}</td>
+              <td className="table-cell">{r.agent_name ?? '—'}{r.agent_code ? ` (${r.agent_code})` : ''}</td>
+              <td className="table-cell">{r.customer_name ?? '—'}</td>
+              <td className="table-cell">{r.scheme_name ?? '—'}</td>
+              <td className="table-cell">{r.cycle_no ?? '—'}</td>
+              <td className="table-cell">{money(r.amount)}</td>
+              <td className="table-cell text-xs">{new Date(r.paid_at).toLocaleString()}</td>
+              <td className="table-cell"><span className={r.status === 'approved' ? 'badge-green' : r.status === 'rejected' ? 'badge-red' : 'badge-yellow'}>{r.status === 'approved' ? 'Confirmed' : r.status === 'rejected' ? 'Rejected' : 'Waiting'}</span>{r.at_registration ? <span className="badge-blue ml-2">At registration</span> : null}</td>
+            </tr>)}
+          </tbody></table>}
+      </div>
     </div>
   </div>
 }

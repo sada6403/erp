@@ -256,4 +256,41 @@ describe('App cash collections (POS side)', () => {
     const viaSettle = await call('chits:appCollections:settle', { agent_id: AG1, approve_ids: [bank.data.id], received_amount: 300 })
     expect(viaSettle.success).toBe(false)
   })
+
+  it('LIST (read-only): everything agents collected, the confirmed registration payment included; a branch manager sees only their own branch', async () => {
+    setSession(SUPER_ADMIN)
+    const m = await newMember(schemeId, AG1, 'List Member')
+    const waiting = insertAppRow({ memberId: m, schemeId, branchId: BR, agentId: AG1, cycleNo: 3, amount: 500, lateFee: 0, receipt: 'AC1-LIST-W', paidAt: '2025-03-02T04:00:00.000Z' })
+    // what the cloud writes at registration: confirmed straight away, no verification
+    const confirmed = insertAppRow({ memberId: m, schemeId, branchId: BR, agentId: AG1, cycleNo: 1, amount: 1000, lateFee: 0, receipt: 'AC1-LIST-C', paidAt: '2025-03-01T04:00:00.000Z' })
+    db.prepare(`UPDATE chit_contributions SET status='approved', notes='First contribution collected at registration' WHERE id=?`).run(confirmed)
+    const m2 = await newMember(schemeId, AG1, 'List Member Two')
+    const otherBranch = insertAppRow({ memberId: m2, schemeId, branchId: BR2, agentId: AG1, cycleNo: 1, amount: 700, lateFee: 0, receipt: 'AC1-LIST-X', paidAt: '2025-03-03T04:00:00.000Z' })
+
+    const all = await call('chits:appCollections:list', {})
+    expect(all.success).toBe(true)
+    const ids = all.data.map((r: any) => r.id)
+    expect(ids).toEqual(expect.arrayContaining([waiting, confirmed, otherBranch]))
+    expect(all.data.find((r: any) => r.id === confirmed)).toMatchObject({ status: 'approved', at_registration: 1, agent_code: 'AC1', customer_name: 'List Member' })
+    expect(all.data.find((r: any) => r.id === waiting)).toMatchObject({ status: 'pending_verification', at_registration: 0 })
+    expect((await call('chits:appCollections:list', { status: 'approved' })).data.every((r: any) => r.status === 'approved')).toBe(true)
+
+    setSession(makeSession({ id: 'u-ac-mgr', branchId: BR, permissions: { chits: true } }))
+    const mine = (await call('chits:appCollections:list', { agent_id: AG1 })).data.map((r: any) => r.id)
+    expect(mine).toEqual(expect.arrayContaining([waiting, confirmed]))
+    expect(mine).not.toContain(otherBranch)
+    // a branch id sent by the caller is ignored for a manager
+    expect((await call('chits:appCollections:list', { branch_id: BR2 } as any)).data.map((r: any) => r.id)).not.toContain(otherBranch)
+
+    setSession(makeSession({ id: 'u-ac-mgr2', branchId: BR2, permissions: { chits: true } }))
+    expect((await call('chits:appCollections:list', {})).data.map((r: any) => r.id)).toEqual(expect.arrayContaining([otherBranch]))
+    expect((await call('chits:appCollections:list', {})).data.map((r: any) => r.id)).not.toContain(confirmed)
+
+    // no branch and not an admin: nothing (never "all branches"); no Smart Buy access: refused; read-only: nothing changed
+    setSession(makeSession({ id: 'u-ac-nobranch', branchId: null, permissions: { chits: true } }))
+    expect((await call('chits:appCollections:list', {})).success).toBe(false)
+    setSession(makeSession({ id: 'u-ac-cashier', branchId: BR, permissions: { pos: true } }))
+    expect((await call('chits:appCollections:list', {})).success).toBe(false)
+    expect(row(confirmed).status).toBe('approved'); expect(row(waiting).status).toBe('pending_verification')
+  })
 })

@@ -2876,6 +2876,36 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     return { success: true, data: rows }
   })
 
+  // Read-only: EVERY payment the app agents collected (confirmed at registration, approved at hand-over, waiting, rejected), for Super Admin and
+  // branch managers. A branch manager only ever gets their own branch; a non-admin with no branch gets nothing (never "all branches").
+  safeHandle(ipcMain, 'chits:appCollections:list', (_e, filters: { agent_id?: string; status?: string; limit?: number } = {}) => {
+    const db = getDb()
+    const caller = authUser()
+    const perms = currentPerms(caller)
+    if (!canManage(perms)) return { success: false, error: 'Smart Buy management access required' }
+    const branchId = resolveScopedBranchId(perms, caller, undefined)
+    if (!isGlobalChitAccess(perms) && !branchId) return { success: false, error: 'Your account has no branch' }
+    const conditions = [`cc.method = 'cash' AND cc.collected_by_agent_id IS NOT NULL`]
+    const params: unknown[] = []
+    if (branchId) { conditions.push('cc.branch_id = ?'); params.push(branchId) }
+    if (filters?.agent_id) { conditions.push('cc.collected_by_agent_id = ?'); params.push(String(filters.agent_id)) }
+    if (filters?.status && ['approved', 'pending_verification', 'rejected'].includes(String(filters.status))) { conditions.push('cc.status = ?'); params.push(String(filters.status)) }
+    const limit = Math.min(Math.max(Number(filters?.limit) || 500, 1), 2000)
+    const rows = db.prepare(`
+      SELECT cc.id, cc.amount, cc.late_fee_applied, cc.cycle_no, cc.receipt_number, cc.paid_at, cc.status, cc.branch_id, cc.verified_at,
+        cc.collected_by_agent_id as agent_id, ag.code as agent_code, ag.name as agent_name, cs.name as scheme_name, c.name as customer_name,
+        CASE WHEN cc.notes LIKE 'First contribution collected at registration%' THEN 1 ELSE 0 END as at_registration
+      FROM chit_contributions cc
+      LEFT JOIN agents ag ON ag.id = cc.collected_by_agent_id
+      LEFT JOIN chit_schemes cs ON cs.id = cc.scheme_id
+      LEFT JOIN chit_members m ON m.id = cc.member_id
+      LEFT JOIN customers c ON c.id = m.customer_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY cc.paid_at DESC LIMIT ?
+    `).all(...params, limit)
+    return { success: true, data: rows }
+  })
+
   // One agent's hand-over: approve the cash that was received, reject the rest with a reason. received_amount must equal the approved total.
   safeHandle(ipcMain, 'chits:appCollections:settle', async (_e, payload: { agent_id?: string; approve_ids?: string[]; reject?: Array<{ id: string; reason: string }>; received_amount?: number; notes?: string }) => {
     const perms = currentPerms()

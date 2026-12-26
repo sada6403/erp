@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildOrderHtml, orderPdfName } from './orderPdf'
+import { buildOrderHtml, orderPdfName, orderPdfScope } from './orderPdf'
 
 const order = {
   order_number: 'ONL-1042', channel: 'app', branch_name: 'Main', created_at: '2026-12-26 10:00:00', status: 'pending',
@@ -26,5 +26,18 @@ describe('order PDF page', () => {
     expect(buildOrderHtml(order)).toContain('Fake &lt;Customer&gt;')
     expect(orderPdfName(order)).toBe('order-ONL-1042.pdf')
     expect(orderPdfName({ order_number: '../x' })).toBe('order-x.pdf')
+  })
+})
+
+describe('who may download the order PDF', () => {
+  it('Super Admin: any branch; branch manager: only their own branch', () => {
+    expect(orderPdfScope({ branch_id: null }, { all: true })).toEqual({ allowed: true, branchLimit: null })
+    expect(orderPdfScope({ branch_id: 'br-a' }, { employees: true, pos: true })).toEqual({ allowed: true, branchLimit: 'br-a' })
+  })
+  it('cashiers, other roles and a manager with no branch are refused', () => {
+    expect(orderPdfScope({ branch_id: 'br-a' }, { pos: true }).allowed).toBe(false)
+    expect(orderPdfScope({ branch_id: 'br-a' }, { inventory: true, chits: true }).allowed).toBe(false)
+    expect(orderPdfScope({ branch_id: null }, { employees: true }).allowed).toBe(false)
+    expect(orderPdfScope(undefined, {}).allowed).toBe(false)
   })
 })

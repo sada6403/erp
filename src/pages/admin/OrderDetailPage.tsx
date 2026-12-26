@@ -6,6 +6,7 @@ import PageHeader from '@/components/shared/PageHeader'
 import OrderActions from '@/components/orders/OrderActions'
 import { parseUtc } from '@/lib/datetime'
 import { orderMoney, statusLabel } from '@/lib/orderStatus'
+import { useAuthStore } from '@/store/authStore'
 
 type Order = Record<string, any>
 
@@ -39,6 +40,9 @@ export default function OrderDetailPage() {
   const listSearch = (useLocation().state as { list?: string } | null)?.list || ''
   const [order, setOrder] = useState<Order | null>(null)
   const [error, setError] = useState('')
+  const authUser = useAuthStore(s => s.user) as Record<string, any> | null
+  const perms = (authUser?.role?.permissions ?? authUser?.permissions ?? {}) as Record<string, unknown>
+  const canPdf = Boolean(perms.all || (perms.employees && authUser?.branch_id)) // Super Admin, or a branch manager (own branch)
 
   const load = useCallback(async () => {
     try {
@@ -77,7 +81,7 @@ export default function OrderDetailPage() {
   return <div className="flex flex-col h-full overflow-hidden">
     <PageHeader title={`Order ${order.order_number}`}
       subtitle={[app ? 'Mobile app' : 'POS', order.branch_name, when(order.created_at)].filter(Boolean).join(' · ')}
-      actions={<>{back}<button className="btn-secondary btn-sm" onClick={downloadPdf}><FileDown size={14} /> Download PDF</button><button className="btn-ghost btn-sm" aria-label="Refresh" onClick={load}><RefreshCw size={14} /></button></>} />
+      actions={<>{back}{canPdf && <button className="btn-secondary btn-sm" onClick={downloadPdf}><FileDown size={14} /> Download PDF</button>}<button className="btn-ghost btn-sm" aria-label="Refresh" onClick={load}><RefreshCw size={14} /></button></>} />
     <div className="flex-1 overflow-auto p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">

@@ -248,6 +248,7 @@ const api = {
     // Cash the mobile-app agents collected, waiting for the branch to receive it and approve in bulk.
     appCollections: {
       pending: (filters?: { agent_id?: string }) => ipcRenderer.invoke('chits:appCollections:pending', filters),
+      list:    (filters?: { agent_id?: string; status?: string; limit?: number }) => ipcRenderer.invoke('chits:appCollections:list', filters),
       settle:  (payload: { agent_id: string; approve_ids?: string[]; reject?: Array<{ id: string; reason: string }>; received_amount?: number; notes?: string }) => ipcRenderer.invoke('chits:appCollections:settle', payload),
     },
     agents: {

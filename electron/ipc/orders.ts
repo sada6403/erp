@@ -10,7 +10,7 @@ import { safeHandle } from './ipcHandler'
 import { settleAppOrderInvoice } from './invoices'
 import { BULK_ACTIONS, bulkBlocker, cancelBlocker, invoiceBlocker, label, listOrders, orderDetail, type BulkAction, type OrderListFilters } from '../services/orderBook'
 import { checkServer } from '../services/orderServerCheck'
-import { buildOrderHtml, orderPdfName } from '../services/orderPdf'
+import { buildOrderHtml, orderPdfName, orderPdfScope } from '../services/orderPdf'
 
 const store = createCompanyStore()
 
@@ -107,12 +107,13 @@ export function registerOrderHandlers(ipcMain: IpcMain) {
     return order ? { success: true, data: order } : { success: false, error: 'Order not found' }
   })
 
-  // v1.1 C: the full details of one order as a PDF (products, quantities, totals, payment split, delivery address), saved where the user chooses.
+  // v1.1 C: the full details of one order as a PDF, Super Admin + branch managers (products, quantities, totals, payment split, delivery address), saved where the user chooses.
   safeHandle(ipcMain, 'orders:exportPdf', async (_e, id: string) => {
     const user = currentUser()
     const perms = currentPerms(user)
-    if (!canWorkOrders(perms)) return { success: false, error: 'Access required to view orders' }
-    const order = orderDetail(getDb(), String(id), branchLimit(user, perms))
+    const scope = orderPdfScope(user, perms) // Super Admin: any branch; branch manager: own branch only; nobody else
+    if (!scope.allowed) return { success: false, error: scope.reason }
+    const order = orderDetail(getDb(), String(id), scope.branchLimit)
     if (!order) return { success: false, error: 'Order not found' }
     const saved = await dialog.showSaveDialog({ title: 'Save order details (PDF)', defaultPath: orderPdfName(order as Record<string, unknown>), filters: [{ name: 'PDF Document', extensions: ['pdf'] }] })
     if (saved.canceled || !saved.filePath) return { success: false, cancelled: true }

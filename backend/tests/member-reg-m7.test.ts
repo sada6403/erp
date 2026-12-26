@@ -2,7 +2,7 @@
 //   - the amount is the chosen scheme's contribution_amount (no separate fee); the payment tick is a SERVER gate (no tick = nothing created, nothing texted)
 //   - on completion: customer + member + app login + registration row (collected by that agent, meeting notes), then TWO texts in order
 //     (customer_invite with user id + temporary password, then membership_receipt = the contribution receipt); the first contribution is a chit_contributions
-//     row (cycle 1, pending verification, collected by that agent); a retry never repeats them
+//     row (cycle 1, CONFIRMED at once, collected by that agent); a retry never repeats them
 //   - the receipt carries the right content and never the password
 //   - managers / admin see registrations, fees and notes only inside their own scope (no cross-branch leak)
 // FAKE people, fake numbers, fake money only. The tenant is a throw-away test tenant; what is created here is removed afterwards.
@@ -173,12 +173,13 @@ test('MR-03 a ticked registration creates the member, the login and the row (col
   assert.equal(Number(reg.fee_amount), 1000); assert.equal(Number(reg.cycle_no), 1); assert.equal(reg.contribution_id, regA1); assert.equal(reg.branch_id, A); assert.equal(reg.notes, 'Prefers weekend visits. Has a small shop.')
   assert.match(String(reg.receipt_number), /^MF-\d{5}$/); assert.ok(reg.collected_at)
   assert.ok(reg.nic_hmac && !JSON.stringify(reg).includes('199912345671'), 'the NIC is kept as a hash only')
-  // the first contribution: cycle 1, cash, collected by THIS agent, waiting for the branch to verify, in the agent's collection list
+  // the first contribution: cycle 1, cash, collected by THIS agent, APPROVED at once (no branch verification), in the agent's collection list
   const con = (await rows(`SELECT * FROM chit_contributions WHERE id = ?`, [regA1]))[0]
   assert.equal(con.member_id, res.member_id); assert.equal(con.scheme_id, scheme); assert.equal(Number(con.cycle_no), 1); assert.equal(Number(con.amount), 1000)
-  assert.equal(con.method, 'cash'); assert.equal(con.status, 'pending_verification'); assert.equal(con.collected_by_agent_id, ids.foA1); assert.equal(con.receipt_number, reg.receipt_number)
+  assert.equal(con.method, 'cash'); assert.equal(con.status, 'approved'); assert.ok(con.verified_at); assert.equal(con.collected_by_agent_id, ids.foA1); assert.equal(con.receipt_number, reg.receipt_number)
   assert.equal((await rows(`SELECT 1 FROM app_collections WHERE contribution_id = ? AND agent_id = ?`, [regA1, ids.foA1])).length, 1)
   const mem = (await rows(`SELECT * FROM chit_members WHERE id = ?`, [res.member_id]))[0]
+  assert.equal(Number(mem.contributions_paid), 1000, 'the confirmed first contribution counts toward the member')
   assert.equal(mem.agent_id, ids.foA1); assert.equal(mem.scheme_id, scheme); assert.equal(mem.status, 'active'); assert.equal(mem.enrolled_branch_id, A)
   const user = (await rows(`SELECT * FROM app_users WHERE id = ?`, [reg.app_user_id]))[0]
   assert.equal(user.customer_id, res.customer_id); assert.deepEqual(JSON.parse(user.roles), ['customer', 'smartbuy'])
@@ -217,6 +218,7 @@ test('MR-04 a retry (same client_event_id, also two at once) returns the same re
   assert.equal((await rows(`SELECT 1 FROM sms_log WHERE dedupe_key LIKE ?`, [`%reg:${again.id}`])).length, 2, 'still exactly two texts')
   assert.equal((await rows(`SELECT 1 FROM chit_members WHERE customer_id = ?`, [again.customer_id])).length, 1)
   assert.equal((await rows(`SELECT 1 FROM chit_contributions WHERE member_id = ?`, [again.member_id])).length, 1, 'one first contribution, however many taps')
+  assert.equal(Number((await rows(`SELECT contributions_paid FROM chit_members WHERE id = ?`, [again.member_id]))[0].contributions_paid), 1000, 'the member total is counted once, not once per tap')
 })
 
 test('MR-05 duplicates: the same person twice in a scheme and the same NIC twice are refused; an existing app account keeps its password', async () => {
@@ -278,7 +280,7 @@ test('MR-07 dashboards: onboarded count and fees per agent, scope-enforced (offi
   assert.equal(row(ids.foA1).sb_registered, Number(a1.n)); assert.equal(row(ids.foA1).sb_fees, Number(a1.v)); assert.ok(row(ids.foA1).sb_registered >= 3)
   assert.equal(row(ids.foA2).sb_registered >= 2, true); assert.equal(row(ids.foK).sb_registered, 1); assert.equal(row(ids.foK).sb_fees, 1000)
   assert.equal(rep.totals.sb_registered, rep.staff.reduce((s, r) => s + r.sb_registered, 0)); assert.equal(rep.totals.sb_fees, rep.staff.reduce((s, r) => s + r.sb_fees, 0))
-  assert.equal(row(ids.foA1).achieved, 0, 'a membership fee is not sales and is not added to achieved')
+  assert.equal(row(ids.foA1).achieved, Number(a1.v), 'the first contribution is confirmed at registration, so it counts as money collected (contributions actually collected, sales-force rule 6); the registration itself stays a separate count')
   // the lists
   const names = (r: any) => r.json.items.map((x: any) => x.customer_name)
   const dir = await call('GET', '/staff/registrations?range=today', { token: tokens.dir })

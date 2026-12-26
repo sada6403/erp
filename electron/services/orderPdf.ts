@@ -5,6 +5,15 @@ const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&a
 const money = (n: unknown) => 'Rs ' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const METHODS: Record<string, string> = { cod: 'Cash on delivery', bank_transfer: 'Bank transfer' }
 
+/** Who may download an order PDF: a Super Admin (any branch) or a branch manager (their own branch only). Cashiers and others may not. */
+export function orderPdfScope(user: Row | undefined, perms: Row): { allowed: boolean; branchLimit: string | null; reason?: string } {
+  if (perms.all) return { allowed: true, branchLimit: null }
+  if (!perms.employees) return { allowed: false, branchLimit: null, reason: 'Only a Super Admin or a branch manager can download order PDFs' }
+  const branch = user?.branch_id ? String(user.branch_id) : ''
+  if (!branch) return { allowed: false, branchLimit: null, reason: 'Your account has no branch' }
+  return { allowed: true, branchLimit: branch }
+}
+
 export const orderPdfName = (o: Row) => `order-${String(o.order_number ?? 'details').replace(/[^A-Za-z0-9_-]/g, '')}.pdf`
 
 export function buildOrderHtml(o: Row, now: Date = new Date()): string {

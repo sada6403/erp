@@ -12,7 +12,7 @@ const handle = vi.hoisted(() => () => {})
 vi.mock('electron', () => ({
   app: { getPath: () => tmpDir, isPackaged: false, whenReady: () => Promise.resolve(), on: handle },
   ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => unknown) => { hoisted.registry.set(channel, fn) }, on: handle },
-  dialog: {},
+  dialog: { showSaveDialog: async () => ({ canceled: true, filePath: undefined }) }, // the PDF test stops at the save dialog: reaching it means access was granted
   net: { request: () => ({ on: handle, write: handle, end: handle, setHeader: handle }) },
   safeStorage: { isEncryptionAvailable: () => false, encryptString: (s: string) => Buffer.from(s), decryptString: (b: Buffer) => b.toString() },
   BrowserWindow: class {},
@@ -144,6 +144,31 @@ describe('orders:list', () => {
     session('stock-only', BR_A, { inventory: true })
     expect((await call('orders:list', {})).success).toBe(false)
     expect((await call('orders:get', 'a1')).success).toBe(false)
+  })
+})
+
+describe('orders:exportPdf (Super Admin + branch managers, own branch)', () => {
+  const manager = (branch: string | null) => session('mgr-' + branch, branch, { employees: true, pos: true })
+  it('a Super Admin and the branch manager of the order\'s branch reach the save dialog', async () => {
+    order('pdf-a', { branch_id: BR_A })
+    expect(await call('orders:exportPdf', 'pdf-a')).toEqual({ success: false, cancelled: true })
+    manager(BR_A)
+    expect(await call('orders:exportPdf', 'pdf-a')).toEqual({ success: false, cancelled: true })
+  })
+  it('a branch manager cannot export another branch\'s order, and a manager with no branch cannot export at all', async () => {
+    order('pdf-b', { branch_id: BR_B })
+    manager(BR_A)
+    expect(await call('orders:exportPdf', 'pdf-b')).toEqual({ success: false, error: 'Order not found' })
+    manager(null)
+    expect((await call('orders:exportPdf', 'pdf-b')).success).toBe(false)
+    expect((await call('orders:exportPdf', 'pdf-b')).cancelled).toBeUndefined()
+  })
+  it('a cashier and a stock-only user are refused even for their own branch', async () => {
+    order('pdf-c', { branch_id: BR_A })
+    cashierA()
+    expect((await call('orders:exportPdf', 'pdf-c')).error).toMatch(/Super Admin or a branch manager/)
+    session('stock-only', BR_A, { inventory: true })
+    expect((await call('orders:exportPdf', 'pdf-c')).success).toBe(false)
   })
 })
 
