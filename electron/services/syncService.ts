@@ -9,6 +9,7 @@ import { CloudApi, CloudRateLimitError, DeviceRevokedError, WalletRejectedError,
 import { adoptWalletId, applyCloudWallet, closeRejectedLines, hasEarlierUnsentLine, requeueUnsentReversalLines } from './walletLedger'
 import { logAudit } from './auditLog'
 import { createNotification } from '../ipc/notifications'
+import { notifyNewAppOrders } from './orderBell'
 import { decryptSecret, pushBrandingToCloud } from '../ipc/settings'
 import { CLOUD_BRANDING_KEYS, hasCloudBrandingDifferences } from './companyBranding'
 import { reconcileLocalDefaultRoles } from './roleReconcile'
@@ -802,6 +803,7 @@ export class SyncService {
       try { await this.pullTables(cloud, ['product_search_keywords']) } catch(error) { failure=failure||error }
     }
     try { await this.pullDeletions(cloud, getDb()) } catch (error) { failure = failure || error }
+    try { notifyNewAppOrders(getDb(), createNotification) } catch { /* the bell is a nicety; never fail a sync for it */ }
     if (failure) throw failure
   }
 

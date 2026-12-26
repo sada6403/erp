@@ -55,6 +55,9 @@ export default function StoreSettingsTab() {
       <div><label className="text-xs text-slate-400" htmlFor="store-eta">Delivery date on new orders (days)</label>
         <input id="store-eta" className="input mt-1" type="number" min={0} max={90} value={s.estimated_delivery_days} onChange={e => set('estimated_delivery_days', e.target.value)} />
         <p className="text-xs text-slate-500 mt-1">The expected date shown at checkout and on the order. 0 or blank shows no date.</p></div>
+      <div className="col-span-2"><label className="text-xs text-slate-400" htmlFor="store-alert-phones">Text these numbers when an order is placed</label>
+        <input id="store-alert-phones" className="input mt-1" placeholder="0771234567, 0779876543" value={s.order_alert_phones ?? ''} onChange={e => set('order_alert_phones', e.target.value)} />
+        <p className="text-xs text-slate-500 mt-1">Up to 5 mobile numbers get the products, total and delivery address of every new app order. The agent who registered the customer is told automatically. Needs the "New order (to the shop admin)" text switched on under SMS.</p></div>
       <div><label className="text-xs text-slate-400" htmlFor="store-branch">Branch that receives app orders</label>
         <select id="store-branch" className="input mt-1" value={s.default_branch_id} onChange={e => set('default_branch_id', e.target.value)}>
           <option value="">Automatic (oldest active branch)</option>

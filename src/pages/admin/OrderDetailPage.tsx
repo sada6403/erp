@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, RefreshCw } from 'lucide-react'
+import { ArrowLeft, FileDown, RefreshCw } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import PageHeader from '@/components/shared/PageHeader'
@@ -51,6 +51,13 @@ export default function OrderDetailPage() {
   }, [id])
   useEffect(() => { load() }, [load])
 
+  const downloadPdf = async () => {
+    try {
+      const res = await window.api.orders.exportPdf(id)
+      if (res.success) toast.success('Order details saved as PDF')
+      else if (!res.cancelled) toast.error(res.error || 'Could not save the PDF')
+    } catch (err) { toast.error('Could not save the PDF: ' + String(err)) }
+  }
   const back = <button className="btn-secondary btn-sm" onClick={() => navigate(`/admin/orders${listSearch}`)}><ArrowLeft size={14} /> Back to orders</button>
   if (!order) return <div className="flex flex-col h-full">
     <PageHeader title="Order" actions={back} />
@@ -70,7 +77,7 @@ export default function OrderDetailPage() {
   return <div className="flex flex-col h-full overflow-hidden">
     <PageHeader title={`Order ${order.order_number}`}
       subtitle={[app ? 'Mobile app' : 'POS', order.branch_name, when(order.created_at)].filter(Boolean).join(' · ')}
-      actions={<>{back}<button className="btn-ghost btn-sm" aria-label="Refresh" onClick={load}><RefreshCw size={14} /></button></>} />
+      actions={<>{back}<button className="btn-secondary btn-sm" onClick={downloadPdf}><FileDown size={14} /> Download PDF</button><button className="btn-ghost btn-sm" aria-label="Refresh" onClick={load}><RefreshCw size={14} /></button></>} />
     <div className="flex-1 overflow-auto p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">

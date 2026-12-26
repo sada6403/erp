@@ -1,4 +1,6 @@
-import type { IpcMain } from 'electron'
+import { BrowserWindow, app, dialog, type IpcMain } from 'electron'
+import fs from 'fs'
+import path from 'path'
 import crypto from 'crypto'
 import { createCompanyStore } from '../services/companyWorkspace'
 import { getDb } from '../database'
@@ -8,6 +10,7 @@ import { safeHandle } from './ipcHandler'
 import { settleAppOrderInvoice } from './invoices'
 import { BULK_ACTIONS, bulkBlocker, cancelBlocker, invoiceBlocker, label, listOrders, orderDetail, type BulkAction, type OrderListFilters } from '../services/orderBook'
 import { checkServer } from '../services/orderServerCheck'
+import { buildOrderHtml, orderPdfName } from '../services/orderPdf'
 
 const store = createCompanyStore()
 
@@ -102,6 +105,27 @@ export function registerOrderHandlers(ipcMain: IpcMain) {
     if (!canWorkOrders(perms)) return { success: false, error: 'Access required to view orders' }
     const order = orderDetail(getDb(), String(id), branchLimit(user, perms))
     return order ? { success: true, data: order } : { success: false, error: 'Order not found' }
+  })
+
+  // v1.1 C: the full details of one order as a PDF (products, quantities, totals, payment split, delivery address), saved where the user chooses.
+  safeHandle(ipcMain, 'orders:exportPdf', async (_e, id: string) => {
+    const user = currentUser()
+    const perms = currentPerms(user)
+    if (!canWorkOrders(perms)) return { success: false, error: 'Access required to view orders' }
+    const order = orderDetail(getDb(), String(id), branchLimit(user, perms))
+    if (!order) return { success: false, error: 'Order not found' }
+    const saved = await dialog.showSaveDialog({ title: 'Save order details (PDF)', defaultPath: orderPdfName(order as Record<string, unknown>), filters: [{ name: 'PDF Document', extensions: ['pdf'] }] })
+    if (saved.canceled || !saved.filePath) return { success: false, cancelled: true }
+    const tmp = path.join(app.getPath('temp'), `order-${Date.now()}.html`)
+    let pdf: BrowserWindow | undefined
+    try {
+      fs.writeFileSync(tmp, buildOrderHtml(order as Record<string, unknown>), 'utf-8')
+      pdf = new BrowserWindow({ width: 900, height: 1200, show: false, webPreferences: { contextIsolation: true, nodeIntegration: false } })
+      await pdf.loadFile(tmp)
+      fs.writeFileSync(saved.filePath, await pdf.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 } }))
+    } finally { pdf?.close(); try { fs.unlinkSync(tmp) } catch { /* best effort */ } }
+    logAudit(getDb(), { userId: (user?.id as string) || null, branchId: (user?.branch_id as string) || null, action: 'ORDER_PDF_EXPORTED', tableName: 'customer_orders', recordId: String(id), newValues: { order_number: (order as Record<string, unknown>).order_number } })
+    return { success: true, data: { filePath: saved.filePath } }
   })
 
   safeHandle(ipcMain, 'orders:create', async (_e, payload) => {

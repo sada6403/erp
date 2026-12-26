@@ -23,12 +23,12 @@ function requireAdmin(): Json {
 export const STORE_SETTING_KEYS = [
   'ordering_enabled', 'maintenance_message', 'min_app_version', 'delivery_flat_fee',
   'delivery_free_over', 'download_link', 'bank_transfer_enabled', 'bank_transfer_instructions',
-  'default_branch_id', 'estimated_delivery_days',
+  'default_branch_id', 'estimated_delivery_days', 'order_alert_phones',
 ] as const
 const DEFAULTS: Record<string, string> = {
   ordering_enabled: '1', maintenance_message: '', min_app_version: '1.0.0',
   delivery_flat_fee: '0', delivery_free_over: '', download_link: '',
-  bank_transfer_enabled: '1', bank_transfer_instructions: '', default_branch_id: '', estimated_delivery_days: '2',
+  bank_transfer_enabled: '1', bank_transfer_instructions: '', default_branch_id: '', estimated_delivery_days: '2', order_alert_phones: '',
 }
 const isOn = (v: unknown) => (v === true || v === '1' || v === 1 ? '1' : '0')
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
@@ -250,6 +250,13 @@ export function registerOnlineStoreHandlers(ipcMain: IpcMain) {
       const branch = String(p.default_branch_id ?? '').trim()
       if (branch && !getDb().prepare('SELECT 1 FROM branches WHERE id=? AND is_active=1').get(branch)) throw new Error('Choose an active branch')
       next.default_branch_id = branch
+    }
+    if (p.order_alert_phones !== undefined) {
+      // up to 5 mobile numbers that get a text when a customer places an app order
+      const list = String(p.order_alert_phones).split(/[\s,;]+/).map(x => x.trim()).filter(Boolean)
+      if (list.length > 5) throw new Error('Enter at most 5 mobile numbers')
+      if (list.some(n => !/^(?:\+?94|0)?7\d{8}$/.test(n.replace(/[\s-]/g, '')))) throw new Error('Order alert numbers must be Sri Lankan mobile numbers like 0771234567')
+      next.order_alert_phones = list.join(', ')
     }
     if (p.maintenance_message !== undefined) next.maintenance_message = String(p.maintenance_message).trim().slice(0, 500)
     if (p.min_app_version !== undefined) {

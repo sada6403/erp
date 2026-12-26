@@ -464,6 +464,7 @@ const api = {
   orders: {
     list:         (filters?: unknown) => ipcRenderer.invoke('orders:list', filters),
     get:          (id: string) => ipcRenderer.invoke('orders:get', id),
+    exportPdf:    (id: string) => ipcRenderer.invoke('orders:exportPdf', id),
     create:       (payload: unknown) => ipcRenderer.invoke('orders:create', payload),
     updateStatus: (id: string, status: string, payload?: unknown) => ipcRenderer.invoke('orders:updateStatus', id, status, payload),
     bulkUpdateStatus: (ids: string[], action: 'confirm' | 'dispatch', options?: unknown) => ipcRenderer.invoke('orders:bulkUpdateStatus', ids, action, options),
