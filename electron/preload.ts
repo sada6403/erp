@@ -221,6 +221,7 @@ const api = {
       contributionStatement: (memberId: string)                => ipcRenderer.invoke('chits:members:contributionStatement', memberId),
       registerHistorical: (schemeId: string, payload: unknown) => ipcRenderer.invoke('chits:members:registerHistorical', schemeId, payload),
       recordRedemption:   (memberId: string, payload: unknown) => ipcRenderer.invoke('chits:members:recordRedemption', memberId, payload),
+      creditPrizeToWallet: (memberId: string, note?: string) => ipcRenderer.invoke('chits:members:creditPrizeToWallet', memberId, note),
       reverseRedemption:  (memberId: string, reason: string)   => ipcRenderer.invoke('chits:members:reverseRedemption', memberId, reason),
       extendClaim:        (memberId: string, newDueDate: string, reason: string) => ipcRenderer.invoke('chits:members:extendClaim', memberId, newDueDate, reason),
       transfer:           (memberId: string, newCustomerId: string, reason: string) => ipcRenderer.invoke('chits:members:transfer', memberId, newCustomerId, reason),

@@ -19,7 +19,7 @@ describe('POS bell for new app orders', () => {
     const told: string[] = []
     const db = fakeDb([{ ...base, id: 'a', order_number: 'ONL-1' }], { a: [{ name: 'Tomato Seeds', quantity: 4 }] }, told)
     const seen: string[] = []
-    const notify = vi.fn((_t, _title, message: string, data: Row) => { seen.push(message); told.push(`"order_id":"${data.order_id}"`) })
+    const notify = vi.fn((_t: string, _title: string, message: string, data: Row, _target?: unknown) => { seen.push(message); told.push(`"order_id":"${data.order_id}"`) })
     expect(notifyNewAppOrders(db, notify as never)).toBe(1)
     expect(seen[0]).toContain('Tomato Seeds x 4')
     expect(seen[0]).toContain('Total Rs.900.00, wallet Rs.300.00')

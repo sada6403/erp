@@ -4323,6 +4323,67 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     return { success: true }
   })
 
+  // ── v1.1 B: a draw winner's prize goes to the Smart Buy wallet (Super Admin approval) ─────────────────────────────────────────────────
+  // A winner is issued a POS voucher at the draw. Once the admin approves, the unused prize can instead be credited to the customer's wallet, where the app
+  // can spend it on products (with an SMS code). The voucher is voided so the value exists once, never twice. Refused if the voucher was already spent
+  // from (use the voucher at the counter) or the product was already given.
+  safeHandle(ipcMain, 'chits:members:creditPrizeToWallet', async (_e, memberId: string, note?: string) => {
+    const perms = currentPerms()
+    if (!isGlobalChitAccess(perms)) return { success: false, error: 'Only Super Admin can approve a prize for the wallet' }
+    const db = getDb()
+    const caller = authUser()
+    const member = db.prepare(`
+      SELECT m.*, cs.branch_id, cs.name as scheme_name, cs.scheme_number
+      FROM chit_members m JOIN chit_schemes cs ON cs.id = m.scheme_id WHERE m.id=?
+    `).get(memberId) as Record<string, unknown> | undefined
+    if (!member) return { success: false, error: 'Member not found' }
+    if (!member.redemption_type) return { success: false, error: 'This member has not won a prize' }
+    if (member.redemption_invoice_id) return { success: false, error: 'This member has already claimed their product' }
+    if (String(member.claim_status) === 'wallet_credited' || Number(member.wallet_credit_created) > 0) return { success: false, error: 'This prize was already credited to the wallet' }
+    if (!member.voucher_id) return { success: false, error: 'This prize has no voucher to move to the wallet' }
+    const voucher = db.prepare('SELECT * FROM coupons WHERE id=?').get(String(member.voucher_id)) as Record<string, unknown> | undefined
+    if (!voucher || voucher.status !== 'active') return { success: false, error: 'The prize voucher is not active, so it cannot be moved to the wallet' }
+    const amount = money(Number(voucher.balance) || 0)
+    if (amount <= 0) return { success: false, error: 'The prize voucher has no balance left' }
+    if (Math.abs(amount - money(Number(voucher.initial_value) || 0)) > 0.005) return { success: false, error: 'The prize voucher was already partly spent at the counter. Let the customer use the rest there.' }
+    const customerId = String(member.transferred_customer_id || member.customer_id)
+    const enqueue: Array<{ table: string; id: string; op: 'INSERT' | 'UPDATE'; row: Record<string, unknown> }> = []
+    const walletTxnId = crypto.randomUUID()
+    let balance = 0
+    db.transaction(() => {
+      voidSmartBuyVoucher(db, String(member.voucher_id), { reason: 'Prize credited to the Smart Buy wallet', userId: (caller.id as string) || null })
+      const voided = db.prepare('SELECT * FROM coupons WHERE id=?').get(String(member.voucher_id)) as Record<string, unknown>
+      const existing = db.prepare('SELECT * FROM smartbuy_wallet WHERE customer_id=?').get(customerId) as { id: string; balance: number } | undefined
+      const walletId = existing?.id || crypto.randomUUID()
+      balance = money((existing?.balance || 0) + amount)
+      const walletRow = { id: walletId, customer_id: customerId, balance }
+      if (existing) db.prepare(`UPDATE smartbuy_wallet SET balance=?, updated_at=datetime('now') WHERE id=?`).run(balance, walletId)
+      else db.prepare(`INSERT INTO smartbuy_wallet (id, customer_id, balance) VALUES (@id,@customer_id,@balance)`).run(walletRow)
+      const txnRow = {
+        id: walletTxnId, wallet_id: walletId, customer_id: customerId, transaction_type: 'credit', amount, balance_after: balance, source: 'draw_prize',
+        redemption_id: memberId, notes: `Prize approved for the wallet — ${member.scheme_name} (${member.scheme_number}), cycle ${member.won_cycle_no}${note ? ` — ${String(note).trim().slice(0, 200)}` : ''}`,
+        created_by: (caller.id as string) || null,
+      }
+      db.prepare(`
+        INSERT INTO smartbuy_wallet_transactions (id, wallet_id, customer_id, transaction_type, amount, balance_after, source, redemption_id, notes, created_by)
+        VALUES (@id,@wallet_id,@customer_id,@transaction_type,@amount,@balance_after,@source,@redemption_id,@notes,@created_by)
+      `).run(txnRow)
+      db.prepare(`UPDATE chit_members SET claim_status='wallet_credited', claimed_at=datetime('now'), wallet_credit_created=?, updated_at=datetime('now') WHERE id=?`).run(amount, memberId)
+      enqueue.push({ table: 'coupons', id: String(voided.id), op: 'UPDATE', row: voided })
+      // Ledger line first: the cloud computes the balance from the lines.
+      enqueue.push({ table: 'smartbuy_wallet_transactions', id: walletTxnId, op: 'INSERT', row: txnRow })
+      enqueue.push({ table: 'smartbuy_wallet', id: walletId, op: existing ? 'UPDATE' : 'INSERT', row: walletRow })
+      logAudit(db, {
+        userId: (caller.id as string) || null, branchId: (member.branch_id as string) || null, action: 'SMARTBUY_PRIZE_TO_WALLET', tableName: 'chit_members', recordId: memberId,
+        newValues: { amount, customerId, voucherId: String(member.voucher_id), walletTransactionId: walletTxnId },
+      })
+    })()
+    for (const item of enqueue) await enqueuSync(item.table, item.id, item.op, item.row)
+    await enqueuSync('chit_members', memberId, 'UPDATE', { id: memberId, claim_status: 'wallet_credited', wallet_credit_created: amount })
+    await touchSchemeSync(db, String(member.scheme_id))
+    return { success: true, data: { amount, balance } }
+  })
+
   // ── Claim Expiry Policy (soft reminder only — entitlement never expires) ─
   safeHandle(ipcMain, 'chits:members:extendClaim', async (_e, memberId: string, newDueDate: string, reason: string) => {
     const perms = currentPerms()
@@ -4339,6 +4400,7 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     if (!member) return { success: false, error: 'Member not found' }
     if (member.redemption_invoice_id) return { success: false, error: 'This member has already claimed their product' }
     if (!member.redemption_type) return { success: false, error: 'This member has not won yet' }
+    if (member.claim_status === 'wallet_credited') return { success: false, error: 'This prize was credited to the wallet, so there is nothing left to claim' }
 
     const oldDueDate = member.claim_due_date || null
     db.prepare(`
@@ -4399,6 +4461,7 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     // naturally satisfies "transfer must not change commission history":
     // commission only accrues at claim time, so pre-claim there is none yet.
     if (member.redemption_invoice_id) return { success: false, error: 'This member has already claimed their product — a transfer is only possible before the product is claimed' }
+    if (member.claim_status === 'wallet_credited') return { success: false, error: 'This prize was credited to the wallet, so it cannot be transferred' }
     // A draw/final-batch winner's voucher can be spent at POS without ever
     // touching redemption_invoice_id (that field is specific to the direct
     // product-pick path) — once any of it has actually been spent, the
