@@ -20,6 +20,8 @@ import { formatQty, formatRs } from '@/lib/money';
 import { zodResolver } from '@/lib/zodResolver';
 import { errorMessage } from '@/lib/errors';
 import { toAppError } from '@/api/client';
+import { smartbuyApi } from '@/api/endpoints';
+import { WalletOtpBox, splitKey, walletCodeReady } from '@/features/shop/WalletOtpBox';
 import { addressSchema, type AddressForm } from '@/features/auth/schemas';
 import { useAddresses, useBranches, useCreateAddress, useCreateOrder, useQuote } from '@/features/shop/hooks';
 import { useServerActionGuard, useServerStatus } from '@/features/common/hooks';
@@ -46,6 +48,8 @@ export default function CheckoutScreen() {
   const [reference, setReference] = useState('');
   const [useWallet, setUseWallet] = useState(false);
   const [walletText, setWalletText] = useState('');
+  const [walletCode, setWalletCode] = useState('');
+  const [otpBox, setOtpBox] = useState(0); // bumped to start the code box over (a used-up or expired code)
   const [adding, setAdding] = useState(false);
   const idemKey = useRef(uuid());
 
@@ -96,7 +100,7 @@ export default function CheckoutScreen() {
       try {
         const order = await createOrder.mutateAsync({
           key: idemKey.current,
-          body: { items: toQuoteItems(lines), branch_id: branchId, address_id: addressId, payment_method: method, payment_reference: method === 'bank_transfer' ? reference || undefined : undefined, expected_total: quote.data.total, wallet_amount: walletAmount > 0 ? walletAmount : undefined },
+          body: { items: toQuoteItems(lines), branch_id: branchId, address_id: addressId, payment_method: method, payment_reference: method === 'bank_transfer' ? reference || undefined : undefined, expected_total: quote.data.total, wallet_amount: walletAmount > 0 ? walletAmount : undefined, wallet_otp: walletAmount > 0 ? walletCode : undefined },
         });
         clearCart();
         idemKey.current = uuid();
@@ -105,6 +109,7 @@ export default function CheckoutScreen() {
       } catch (e) {
         const err = toAppError(e);
         if (err.code === 'PRICE_CHANGED' || err.code === 'OUT_OF_STOCK' || err.code === 'WALLET_INSUFFICIENT') quote.refetch();
+        if (err.code === 'WALLET_OTP_EXPIRED' || err.code === 'WALLET_OTP_LOCKED') { setWalletCode(''); setOtpBox((n) => n + 1); }
         showToast(errorMessage(e, t));
       }
     });
@@ -300,6 +305,7 @@ export default function CheckoutScreen() {
           {useWallet && offer ? (
             <Field label={t('checkout.walletAmount')} value={walletText} keyboardType="decimal-pad" onChangeText={(v) => { setWalletText(v); idemKey.current = uuid(); }} />
           ) : null}
+          {walletAmount > 0 ? <WalletOtpBox key={otpBox} request={() => smartbuyApi.walletSpendOtp()} code={walletCode} onCode={setWalletCode} /> : null}
 
           <Card padding={14} radius={radii.lg} style={{ marginBottom: 16 }}>
             {quote.isLoading ? (
@@ -332,6 +338,9 @@ export default function CheckoutScreen() {
                   <>
                     {row(t('checkout.fromWallet'), `−${formatRs(walletAmount, { decimals: 2 })}`, { success: true })}
                     {row(t('checkout.payOnDelivery'), formatRs(Math.max(0, quote.data.total - devDiscount - walletAmount), { decimals: 2 }))}
+                    <Text size={12} weight={700} color="success" style={{ marginTop: 2 }}>
+                      {t(splitKey(quote.data.total - devDiscount - walletAmount), { wallet: formatRs(walletAmount, { decimals: 2 }), rest: formatRs(Math.max(0, quote.data.total - devDiscount - walletAmount), { decimals: 2 }) })}
+                    </Text>
                   </>
                 ) : null}
               </>
@@ -344,7 +353,7 @@ export default function CheckoutScreen() {
               label={`${t('checkout.placeOrder')} ➔`}
               variant="checkout"
               loading={createOrder.isPending}
-              disabled={!quote.data || !quote.data.can_order}
+              disabled={!quote.data || !quote.data.can_order || (walletAmount > 0 && !walletCodeReady(walletCode))}
               onPress={place}
               style={{ flex: 1 }}
             />

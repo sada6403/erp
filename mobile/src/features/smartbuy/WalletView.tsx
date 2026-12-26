@@ -9,6 +9,8 @@ import { EmptyState, ErrorState, SkeletonList } from '@/components/ui';
 import { formatDate } from '@/lib/format';
 import { formatRs } from '@/lib/money';
 import { fontScale, lineHeights, makeStyles, radii } from '@/theme';
+import { hasFeature } from '@/lib/features';
+import { useSessionStore } from '@/store/sessionStore';
 import { SB_DEMO } from './demo';
 import { useWallet, useWalletTransactions } from './hooks';
 
@@ -46,14 +48,16 @@ function TxRow({ r }: { r: WalletTransactionDto & { note?: string } }) {
   );
 }
 
-/** "Spend Wallet Balance in Shop": enabled only on the demo mock; release builds show it disabled with the coming-soon note. */
+/** "Buy products": the way from the wallet into the shop. Hidden when the account's wallet_spend switch is off; spending itself needs an SMS code at checkout. */
 export function SpendButton() {
   const { t } = useTranslation();
   const router = useRouter();
+  const features = useSessionStore((s) => s.features);
+  if (!hasFeature(features, 'wallet_spend')) return null;
   return (
     <>
-      <Button label={t('wallet.spendBtn')} variant="primaryBlock" disabled={!SB_DEMO} onPress={() => router.navigate('/')} />
-      {!SB_DEMO ? <Text size={fontScale.s11} weight={800} color="primary" align="center" style={{ marginTop: -6 }}>{t('soon.badge')}</Text> : null}
+      <Button label={t('walletOtp.buyProducts')} variant="primaryBlock" onPress={() => router.navigate('/')} />
+      <Text size={fontScale.s11} color="textMuted" align="center" style={{ marginTop: -6 }}>{t('walletOtp.buyHint')}</Text>
     </>
   );
 }

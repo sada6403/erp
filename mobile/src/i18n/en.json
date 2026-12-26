@@ -815,6 +815,21 @@
     "printed": "Thermal Receipt Printed Successfully!",
     "waOpening": "Opening WhatsApp with formatted invoice PDF for customer..."
   },
+  "walletOtp": {
+    "title": "Confirm with a code",
+    "send": "Send me a code",
+    "sendMember": "Send code to the customer's mobile",
+    "sent": "We sent a 6-digit code by SMS to {{phone}}. It works for {{minutes}} minutes.",
+    "sentMember": "A 6-digit code was sent by SMS to the customer's mobile {{phone}}. Ask them to read it out.",
+    "label": "6-digit code",
+    "resend": "Send a new code",
+    "resendIn": "Send a new code in {{s}}s",
+    "needed": "Send the code and enter it to use the wallet.",
+    "split": "Wallet covers {{wallet}}, remaining {{rest}} by cash on delivery.",
+    "splitNone": "Wallet covers {{wallet}}. Nothing is left to pay on delivery.",
+    "buyProducts": "🛒 Buy products",
+    "buyHint": "Spend your wallet balance on products. You confirm each spend with a code sent by SMS."
+  },
   "errors": {
     "APP_KEY_INVALID": "This app version is not recognised. Please update.",
     "COMPANY_SUSPENDED": "Service is temporarily unavailable.",
@@ -854,7 +869,16 @@
     "SCHEME_FULL": "This scheme is full.",
     "PAYMENT_NOT_COLLECTED": "Tick \"payment collected\" after you receive the first payment.",
     "ACCOUNT_EXISTS": "This number already has an account. Confirm to add Smart Buy to it.",
-    "FEE_CHANGED": "The scheme amount changed. Check the first payment and try again."
+    "FEE_CHANGED": "The scheme amount changed. Check the first payment and try again.",
+    "WALLET_OTP_REQUIRED": "Enter the 6-digit code sent by SMS.",
+    "WALLET_OTP_INVALID": "That code is not right. Check the SMS and try again.",
+    "WALLET_OTP_EXPIRED": "That code has expired. Ask for a new code.",
+    "WALLET_OTP_LOCKED": "Too many wrong tries. Ask for a new code.",
+    "WALLET_OTP_TOO_SOON": "Please wait a little before asking for another code.",
+    "WALLET_OTP_LIMIT": "Too many codes were requested. Try again in an hour.",
+    "NO_PHONE": "There is no mobile number to send the code to.",
+    "SMS_BLOCKED": "Text messages to this number are blocked. Ask the shop for help.",
+    "SMS_UNAVAILABLE": "The code could not be sent right now, so the wallet cannot be used. Pay on delivery instead, or try again later."
   },
   "track": {
     "orderN": "Order #{{n}}",

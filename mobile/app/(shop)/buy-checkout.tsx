@@ -15,6 +15,7 @@ import { formatQty, formatRs } from '@/lib/money';
 import { errorMessage } from '@/lib/errors';
 import { toAppError } from '@/api/client';
 import { agentApi } from '@/api/endpoints';
+import { WalletOtpBox, splitKey, walletCodeReady } from '@/features/shop/WalletOtpBox';
 import { useProxyOrder, useProxyQuote } from '@/features/agent/hooks';
 import { useServerActionGuard } from '@/features/common/hooks';
 
@@ -32,6 +33,8 @@ export default function BuyCheckoutScreen() {
   const idemKey = useRef(uuid());
   const [useWallet, setUseWallet] = useState(false);
   const [walletText, setWalletText] = useState('');
+  const [walletCode, setWalletCode] = useState('');
+  const [otpBox, setOtpBox] = useState(0);
   const [otherAddress, setOtherAddress] = useState(false);
   const [line1, setLine1] = useState('');
   const [city, setCity] = useState('');
@@ -72,6 +75,7 @@ export default function BuyCheckoutScreen() {
           body: {
             items, branch_id: quote.data.branch_id, expected_total: quote.data.total,
             wallet_amount: walletAmount > 0 ? walletAmount : undefined,
+            wallet_otp: walletAmount > 0 ? walletCode : undefined,
             notes: notes.trim() || undefined,
             address: otherAddress ? { recipient_name: session.customer_name, phone: phone.trim(), line1: line1.trim(), city: city.trim() } : undefined,
           },
@@ -91,6 +95,7 @@ export default function BuyCheckoutScreen() {
           return;
         }
         if (err.code === 'PRICE_CHANGED' || err.code === 'OUT_OF_STOCK' || err.code === 'WALLET_INSUFFICIENT') void quote.refetch();
+        if (err.code === 'WALLET_OTP_EXPIRED' || err.code === 'WALLET_OTP_LOCKED') { setWalletCode(''); setOtpBox((n) => n + 1); }
         showToast(errorMessage(e, t));
       }
     });
@@ -137,6 +142,7 @@ export default function BuyCheckoutScreen() {
           ) : null}
         </View>
       ) : null}
+      {walletAmount > 0 ? <WalletOtpBox key={otpBox} forMember request={() => agentApi.proxyWalletOtp(session.session_id)} code={walletCode} onCode={setWalletCode} /> : null}
 
       <Field label={t('buyFor.notes')} value={notes} onChangeText={(v) => { setNotes(v); idemKey.current = uuid(); }} maxLength={300} />
 
@@ -157,6 +163,11 @@ export default function BuyCheckoutScreen() {
             {row(t('checkout.sumTotal'), formatRs(total), true)}
             {walletAmount > 0 ? row(t('buyFor.fromWallet'), `−${formatRs(walletAmount, { decimals: 2 })}`) : null}
             {row(t('buyFor.payOnDelivery'), formatRs(Math.max(0, total - walletAmount), { decimals: 2 }), true)}
+            {walletAmount > 0 ? (
+              <Text size={12} weight={700} color="success" style={{ marginTop: 2 }}>
+                {t(splitKey(total - walletAmount), { wallet: formatRs(walletAmount, { decimals: 2 }), rest: formatRs(Math.max(0, total - walletAmount), { decimals: 2 }) })}
+              </Text>
+            ) : null}
           </>
         )}
       </Card>
@@ -167,7 +178,7 @@ export default function BuyCheckoutScreen() {
           label={`${t('buyFor.placeOrder')} ➔`}
           variant="checkout"
           loading={place.isPending}
-          disabled={!quote.data || !quote.data.can_order || !addressOk}
+          disabled={!quote.data || !quote.data.can_order || !addressOk || (walletAmount > 0 && !walletCodeReady(walletCode))}
           onPress={submit}
           style={{ flex: 1 }}
         />

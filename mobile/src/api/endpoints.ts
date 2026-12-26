@@ -70,6 +70,7 @@ import type {
   OpenSchemesResponse,
   StatementResponse,
   WalletResponse,
+  WalletOtpResponse,
   WalletTransactionsResponse,
 } from '@contracts/smartbuy';
 import type {
@@ -202,6 +203,8 @@ export const smartbuyApi = {
   statement: (schemeId: string) => get<StatementResponse>(`/smartbuy/me/schemes/${encodeURIComponent(schemeId)}/statement`),
   draws: (schemeId: string) => get<DrawsResponse>(`/smartbuy/me/schemes/${encodeURIComponent(schemeId)}/draws`),
   wallet: () => get<WalletResponse>('/wallet'),
+  // v1.1 B: texts a 6-digit code to the customer's own mobile; it must come back as `wallet_otp` on the order that spends the wallet
+  walletSpendOtp: () => post<WalletOtpResponse>('/wallet/spend-otp', {}),
   walletTransactions: () => get<WalletTransactionsResponse>('/wallet/transactions'),
   joinRequests: (cursor?: string) => get<JoinRequestsResponse>('/smartbuy/join-requests', { cursor }),
   agentLookup: (code: string) => get<AgentLookupResponse>('/smartbuy/agents/lookup', { code }),
@@ -246,6 +249,7 @@ export const agentApi = {
   proxyQuote: (sessionId: string, body: QuoteRequest) => post<QuoteResponse>(`/agent/proxy/${encodeURIComponent(sessionId)}/quote`, body),
   proxyOrder: (sessionId: string, body: ProxyOrderRequest, idempotencyKey: string) =>
     post<CreateOrderResponse>(`/agent/proxy/${encodeURIComponent(sessionId)}/orders`, body, { 'Idempotency-Key': idempotencyKey }),
+  proxyWalletOtp: (sessionId: string) => post<WalletOtpResponse>(`/agent/proxy/${encodeURIComponent(sessionId)}/wallet-otp`, {}),
   proxyEnd: async (sessionId: string) => { await c().delete(`/agent/proxy/${encodeURIComponent(sessionId)}`); },
   memberProxyOrders: (memberId: string) => get<ProxyOrdersResponse>(`/agent/members/${encodeURIComponent(memberId)}/proxy-orders`),
   commission: (month?: string) => get<CommissionResponse>('/agent/commission', { month }),
