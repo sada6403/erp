@@ -33,10 +33,10 @@ export async function requestWalletOtp(company: AppCompany, o: { customerId: str
   const last = (await company.tp.query<Row>(
     `SELECT TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age FROM wallet_spend_otps WHERE customer_id = ? ORDER BY created_at DESC LIMIT 1`, [o.customerId])).rows[0]
   if (last && Number(last.age) < OTP_RESEND_SECONDS) {
-    fail(429, 'OTP_TOO_SOON', `Please wait ${OTP_RESEND_SECONDS - Number(last.age)} seconds before asking for another code.`, { retry_after_seconds: OTP_RESEND_SECONDS - Number(last.age) })
+    fail(429, 'WALLET_OTP_TOO_SOON', `Please wait ${OTP_RESEND_SECONDS - Number(last.age)} seconds before asking for another code.`, { retry_after_seconds: OTP_RESEND_SECONDS - Number(last.age) })
   }
   const hour = Number((await company.tp.query<Row>(`SELECT COUNT(*) n FROM wallet_spend_otps WHERE customer_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)`, [o.customerId])).rows[0]?.n) || 0
-  if (hour >= OTP_PER_HOUR) fail(429, 'OTP_LIMIT', 'Too many codes were requested. Try again in an hour.')
+  if (hour >= OTP_PER_HOUR) fail(429, 'WALLET_OTP_LIMIT', 'Too many codes were requested. Try again in an hour.')
 
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
   const id = randomUUID()
@@ -58,20 +58,20 @@ export async function requestWalletOtp(company: AppCompany, o: { customerId: str
 
 /**
  * Checks the code the person typed. Wrong tries are counted (and kept even if the caller later rolls back). Returns the row id, which the
- * order transaction then consumes with `consumeWalletOtp`. Answers 400 OTP_REQUIRED / OTP_INVALID / OTP_EXPIRED / OTP_LOCKED.
+ * order transaction then consumes with `consumeWalletOtp`. Answers 400 WALLET_OTP_REQUIRED / WALLET_OTP_INVALID / WALLET_OTP_EXPIRED / WALLET_OTP_LOCKED.
  */
 export async function checkWalletOtp(company: AppCompany, customerId: string, input: unknown): Promise<string> {
-  if (typeof input !== 'string' || !/^\d{6}$/.test(input.trim())) fail(400, 'OTP_REQUIRED', 'Enter the 6-digit code sent to the customer by SMS.')
+  if (typeof input !== 'string' || !/^\d{6}$/.test(input.trim())) fail(400, 'WALLET_OTP_REQUIRED', 'Enter the 6-digit code sent to the customer by SMS.')
   const code = input.trim()
   const r = (await company.tp.query<Row>(
     `SELECT id, code_hash, attempts, (expires_at < NOW()) AS expired FROM wallet_spend_otps WHERE customer_id = ? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1`, [customerId])).rows[0]
-  if (!r) fail(400, 'OTP_INVALID', 'That code is not valid. Ask for a new code.')
-  if (Number(r.expired) === 1) fail(400, 'OTP_EXPIRED', 'This code has expired. Ask for a new code.')
-  if (Number(r.attempts) >= OTP_MAX_ATTEMPTS) fail(400, 'OTP_LOCKED', 'Too many wrong tries. Ask for a new code.')
+  if (!r) fail(400, 'WALLET_OTP_INVALID', 'That code is not valid. Ask for a new code.')
+  if (Number(r.expired) === 1) fail(400, 'WALLET_OTP_EXPIRED', 'This code has expired. Ask for a new code.')
+  if (Number(r.attempts) >= OTP_MAX_ATTEMPTS) fail(400, 'WALLET_OTP_LOCKED', 'Too many wrong tries. Ask for a new code.')
   if (r.code_hash !== walletOtpHash(String(r.id), code)) {
     await company.tp.query(`UPDATE wallet_spend_otps SET attempts = attempts + 1 WHERE id = ?`, [String(r.id)])
     const left = OTP_MAX_ATTEMPTS - Number(r.attempts) - 1
-    fail(400, left > 0 ? 'OTP_INVALID' : 'OTP_LOCKED', left > 0 ? `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Too many wrong tries. Ask for a new code.', { attempts_left: Math.max(0, left) })
+    fail(400, left > 0 ? 'WALLET_OTP_INVALID' : 'WALLET_OTP_LOCKED', left > 0 ? `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Too many wrong tries. Ask for a new code.', { attempts_left: Math.max(0, left) })
   }
   return String(r.id)
 }

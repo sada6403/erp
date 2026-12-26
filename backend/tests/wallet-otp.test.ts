@@ -66,7 +66,7 @@ test('WO-01 asking for a code texts it to the customer\'s own mobile; only the n
   assert.equal(stored.length, 1)
   assert.match(stored[0].code_hash, /^[0-9a-f]{64}$/) // a hash, never the code
   const again = await call('POST', '/wallet/spend-otp', { token: tok, body: {} })
-  assert.equal(again.status, 429); assert.equal(again.json.error.code, 'OTP_TOO_SOON')
+  assert.equal(again.status, 429); assert.equal(again.json.error.code, 'WALLET_OTP_TOO_SOON')
   assert.equal((await call('POST', '/wallet/spend-otp', { body: {} })).status, 401)
   assert.equal((await call('POST', '/wallet/spend-otp', { token: tok, body: { phone: '0770000000' } })).status, 400) // the number is never taken from the client
   await clear()
@@ -86,26 +86,26 @@ test('WO-02 only a customer can ask here; and if the SMS cannot go, no code exis
 test('WO-03 paying with the wallet needs the code; wrong tries are counted and lock the code at three', async () => {
   await clear()
   const none = await place({ wallet_amount: 100 })
-  assert.equal(none.status, 400); assert.equal(none.json.error.code, 'OTP_REQUIRED')
+  assert.equal(none.status, 400); assert.equal(none.json.error.code, 'WALLET_OTP_REQUIRED')
   const noRow = await place({ wallet_amount: 100, wallet_otp: '123456' })
-  assert.equal(noRow.status, 400); assert.equal(noRow.json.error.code, 'OTP_INVALID') // no code was ever issued
+  assert.equal(noRow.status, 400); assert.equal(noRow.json.error.code, 'WALLET_OTP_INVALID') // no code was ever issued
   const id = await plant('123456')
   const w1 = await place({ wallet_amount: 100, wallet_otp: '000000' })
-  assert.equal(w1.status, 400); assert.equal(w1.json.error.code, 'OTP_INVALID'); assert.match(w1.json.error.message, /2 tries left/)
-  assert.equal((await place({ wallet_amount: 100, wallet_otp: '111111' })).json.error.code, 'OTP_INVALID')
+  assert.equal(w1.status, 400); assert.equal(w1.json.error.code, 'WALLET_OTP_INVALID'); assert.match(w1.json.error.message, /2 tries left/)
+  assert.equal((await place({ wallet_amount: 100, wallet_otp: '111111' })).json.error.code, 'WALLET_OTP_INVALID')
   const w3 = await place({ wallet_amount: 100, wallet_otp: '222222' })
-  assert.equal(w3.json.error.code, 'OTP_LOCKED')
+  assert.equal(w3.json.error.code, 'WALLET_OTP_LOCKED')
   const right = await place({ wallet_amount: 100, wallet_otp: '123456' }) // right code, but the code is burnt
-  assert.equal(right.status, 400); assert.equal(right.json.error.code, 'OTP_LOCKED')
+  assert.equal(right.status, 400); assert.equal(right.json.error.code, 'WALLET_OTP_LOCKED')
   assert.equal(Number((await rows(`SELECT attempts FROM wallet_spend_otps WHERE id = ?`, [id]))[0].attempts), 3)
-  assert.equal((await place({ wallet_amount: 100, wallet_otp: '12ab56' })).json.error.code, 'OTP_REQUIRED') // not 6 digits
+  assert.equal((await place({ wallet_amount: 100, wallet_otp: '12ab56' })).json.error.code, 'WALLET_OTP_REQUIRED') // not 6 digits
   await clear()
 })
 
 test('WO-04 an expired code is refused', async () => {
   await plant('654321', { expired: true })
   const r = await place({ wallet_amount: 100, wallet_otp: '654321' })
-  assert.equal(r.status, 400); assert.equal(r.json.error.code, 'OTP_EXPIRED')
+  assert.equal(r.status, 400); assert.equal(r.json.error.code, 'WALLET_OTP_EXPIRED')
   await clear()
 })
 
@@ -119,7 +119,7 @@ test('WO-05 the right code spends the wallet once; the same code cannot pay a se
   assert.equal(r.json.wallet_amount, 100)
   assert.ok((await rows(`SELECT used_at FROM wallet_spend_otps WHERE id = ?`, [id]))[0].used_at)
   const reuse = await place({ wallet_amount: 100, wallet_otp: '246810' })
-  assert.equal(reuse.status, 400); assert.equal(reuse.json.error.code, 'OTP_INVALID')
+  assert.equal(reuse.status, 400); assert.equal(reuse.json.error.code, 'WALLET_OTP_INVALID')
   assert.equal((await rows(`SELECT used_at FROM wallet_spend_otps WHERE id = ?`, [theirs]))[0].used_at, null, 'another customer\'s code is untouched')
   await conn.query(`DELETE FROM wallet_spend_otps WHERE id = ?`, [theirs])
 })

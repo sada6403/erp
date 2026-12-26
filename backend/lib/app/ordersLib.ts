@@ -302,7 +302,7 @@ export async function createOrder(
         fail(400, 'VALIDATION', 'The wallet can pay for products only, not the delivery fee', { max_wallet_amount: subtotal })
       }
       if (otpRow && !(await consumeWalletOtp(conn as unknown as { query: (s: string, v?: unknown[]) => Promise<{ rows: unknown[] }> }, otpRow))) {
-        await conn.query('ROLLBACK'); fail(400, 'OTP_INVALID', 'That code was already used or has expired. Ask for a new code.')
+        await conn.query('ROLLBACK'); fail(400, 'WALLET_OTP_INVALID', 'That code was already used or has expired. Ask for a new code.')
       }
       walletTxnId = randomUUID()
       try {

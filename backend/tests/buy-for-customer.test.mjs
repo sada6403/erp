@@ -345,7 +345,7 @@ test('BF-12 two orders at once that each fit the wallet but not together: exactl
   assert.equal(lost.length, 2)
   for (const r of won) ids.orders.push(r.json.id)
   // a code authorises one spend, so a loser either found the code already used or the money already reserved
-  assert.ok(lost.every(r => ['WALLET_INSUFFICIENT', 'OTP_INVALID'].includes(r.json.error.code)))
+  assert.ok(lost.every(r => ['WALLET_INSUFFICIENT', 'WALLET_OTP_INVALID'].includes(r.json.error.code)))
   const total = (await holds(fx.main.customer)).reduce((s, h) => s + Number(h.amount), 0)
   assert.ok(total <= 1000, `reserved ${total} of 1000`)
 })
