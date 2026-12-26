@@ -804,6 +804,7 @@
     "bluetooth": "Print via Bluetooth",
     "bluetoothSoon": "Bluetooth printing arrives in the next update.",
     "printNoModule": "Bluetooth printing is not set up on this phone yet. Use Share as PDF.",
+    "printBtOff": "Bluetooth is off. Turn it on, pair the printer in Bluetooth settings, then print again.",
     "printNoPermission": "Allow Bluetooth access to print, or use Share as PDF.",
     "printNoPaired": "No paired printer found. Pair the thermal printer in Bluetooth settings.",
     "printFailed": "Could not print. Check the printer is on and in range.",

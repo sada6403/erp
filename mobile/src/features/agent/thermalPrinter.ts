@@ -7,12 +7,14 @@ import { receiptToEscPos } from './escpos';
 export interface BtPrinter { name: string; address: string; isPrinter?: boolean }
 /** thrown by a transport when the phone's Bluetooth permission was refused */
 export class PrinterPermissionError extends Error { constructor() { super('bluetooth permission denied'); this.name = 'PrinterPermissionError'; } }
+/** thrown by a transport when Bluetooth is switched off on the phone */
+export class PrinterBluetoothOffError extends Error { constructor() { super('bluetooth is off'); this.name = 'PrinterBluetoothOffError'; } }
 export interface PrinterTransport {
   /** printers already paired in the phone's Bluetooth settings */
   paired(): Promise<BtPrinter[]>
   send(address: string, bytes: Uint8Array): Promise<void>
 }
-export type PrintOutcome = 'printed' | 'no_module' | 'no_printer' | 'no_permission' | 'failed';
+export type PrintOutcome = 'printed' | 'no_module' | 'no_printer' | 'no_permission' | 'bt_off' | 'failed';
 const MAX_TRIES = 3;
 
 let transport: PrinterTransport | null = null;
@@ -40,11 +42,12 @@ export async function printReceiptText(text: string): Promise<PrintOutcome> {
         return 'printed';
       } catch (e) {
         if (e instanceof PrinterPermissionError) return 'no_permission';
+        if (e instanceof PrinterBluetoothOffError) return 'bt_off'; // the same for every device
         // try the next paired device
       }
     }
     return 'failed';
   } catch (e) {
-    return e instanceof PrinterPermissionError ? 'no_permission' : 'failed';
+    return e instanceof PrinterPermissionError ? 'no_permission' : e instanceof PrinterBluetoothOffError ? 'bt_off' : 'failed';
   }
 }

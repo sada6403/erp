@@ -229,6 +229,10 @@ export function ReceiptWindow({ text, onClose, onPrinted }: { text: string; onCl
   const s = useStyles();
   const showToast = useUiStore((st) => st.showToast);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  // The receipt sits in a Modal, which draws above the app's toast layer: results are also shown inside the window.
+  const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const say = (text: string, ok: boolean) => { setNote({ text, ok }); showToast(text); };
   useEffect(() => {
     const list = timers.current;
     return () => list.forEach(clearTimeout);
@@ -247,11 +251,12 @@ export function ReceiptWindow({ text, onClose, onPrinted }: { text: string; onCl
       return;
     }
     // Real build: ESC/POS bytes to the paired Bluetooth thermal printer. Without a printer module the PDF share below still works.
-    const r = await printReceiptText(text);
+    setBusy(true); setNote(null);
+    const r = await printReceiptText(text).finally(() => setBusy(false));
     if (r === 'printed') {
       onPrinted?.();
-      showToast(`✓ ${t('bill.printed')}`);
-    } else showToast(t(r === 'no_module' ? 'bill.printNoModule' : r === 'no_printer' ? 'bill.printNoPaired' : r === 'no_permission' ? 'bill.printNoPermission' : 'bill.printFailed'));
+      say(`✓ ${t('bill.printed')}`, true);
+    } else say(t(r === 'no_module' ? 'bill.printNoModule' : r === 'no_printer' ? 'bill.printNoPaired' : r === 'no_permission' ? 'bill.printNoPermission' : r === 'bt_off' ? 'bill.printBtOff' : 'bill.printFailed'), false);
   };
   const whatsapp = async () => {
     showToast(`💬 ${t('bill.waOpening')}`);
@@ -259,7 +264,7 @@ export function ReceiptWindow({ text, onClose, onPrinted }: { text: string; onCl
       const { uri } = await Print.printToFileAsync({ html: textToHtml(text), width: 226 });
       if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: 'application/pdf' });
     } catch {
-      showToast(t('errors.UNKNOWN'));
+      say(t('errors.UNKNOWN'), false);
     }
   };
 
@@ -280,8 +285,11 @@ export function ReceiptWindow({ text, onClose, onPrinted }: { text: string; onCl
           {text}
         </Text>
       </ScrollView>
+      {note ? (
+        <Text size={12} weight={700} color={note.ok ? 'success' : 'error'} accessibilityLiveRegion="polite" style={{ marginTop: 10 }}>{note.text}</Text>
+      ) : null}
       <View style={s.actions}>
-        <Button label={t('bill.print')} icon={'🖨️'} variant="primarySm" onPress={print} style={{ flex: 1 }} />
+        <Button label={t('bill.print')} icon={'🖨️'} variant="primarySm" onPress={print} loading={busy} style={{ flex: 1 }} />
         <Button label={t('bill.whatsapp')} icon={'💬'} variant="whatsapp" onPress={whatsapp} style={{ flex: 1 }} />
       </View>
       {!MOCK_FEATURES && !isPrinterAvailable() ? (

@@ -4,7 +4,7 @@ import { buildMembershipReceiptText, RECEIPT_WIDTH } from '@/features/agent/rece
 import { receiptToEscPos, toAscii } from '@/features/agent/escpos';
 import { PermissionsAndroid } from 'react-native';
 import { createBtTransport, registerBluetoothPrinter, toBase64 } from '@/features/agent/btTransport';
-import { isPrinterAvailable, orderPrinters, PrinterPermissionError, printReceiptText, registerPrinterTransport } from '@/features/agent/thermalPrinter';
+import { isPrinterAvailable, orderPrinters, PrinterBluetoothOffError, PrinterPermissionError, printReceiptText, registerPrinterTransport } from '@/features/agent/thermalPrinter';
 import en from '@/i18n/en.json';
 import ta from '@/i18n/ta.json';
 import si from '@/i18n/si.json';
@@ -76,6 +76,19 @@ describe('Bluetooth printer module', () => {
     registerPrinterTransport({ paired: async () => { throw new PrinterPermissionError(); }, send: async () => undefined });
     expect(await printReceiptText('x')).toBe('no_permission');
   });
+  it('reports Bluetooth switched off, and does not try every device for it', async () => {
+    let calls = 0;
+    registerPrinterTransport({ paired: async () => [{ name: 'A', address: 'A' }, { name: 'B', address: 'B' }], send: async () => { calls += 1; throw new PrinterBluetoothOffError(); } });
+    expect(await printReceiptText('x')).toBe('bt_off');
+    expect(calls).toBe(1);
+    registerPrinterTransport({ paired: async () => { throw new PrinterBluetoothOffError(); }, send: async () => undefined });
+    expect(await printReceiptText('x')).toBe('bt_off');
+  });
+  it('a native BLUETOOTH_OFF error maps to the bt_off outcome', async () => {
+    const native = { pairedDevices: async () => { throw Object.assign(new Error('off'), { code: 'BLUETOOTH_OFF' }); }, send: async () => undefined };
+    registerPrinterTransport(createBtTransport(native, 28));
+    expect(await printReceiptText('x')).toBe('bt_off');
+  });
   it('base64 of the ESC/POS bytes matches the platform encoder', () => {
     for (const len of [0, 1, 2, 3, 4, 5, 255]) {
       const b = Uint8Array.from({ length: len }, (_, i) => (i * 37 + 11) & 255);
@@ -115,7 +128,7 @@ describe('wording', () => {
       expect(l.errors.PAYMENT_NOT_COLLECTED).toBeTruthy(); expect(l.errors.FEE_CHANGED).toBeTruthy(); expect(l.errors.ACCOUNT_EXISTS).toBeTruthy();
       for (const k of ['existsTitle', 'existsBody', 'existsConfirm', 'existsCancel']) expect(l.reg[k]).toBeTruthy();
       for (const k of ['title', 'tickFirst', 'collected', 'submit', 'doneTitle', 'receipt', 'notes']) expect(l.reg[k]).toBeTruthy();
-      for (const k of ['printNoModule', 'printNoPaired', 'printNoPermission', 'printFailed']) expect(l.bill[k]).toBeTruthy();
+      for (const k of ['printNoModule', 'printNoPaired', 'printNoPermission', 'printBtOff', 'printFailed']) expect(l.bill[k]).toBeTruthy();
     }
     expect((en as any).reg.collected).toContain('{{amount}}');
   });

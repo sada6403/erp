@@ -1,7 +1,7 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import { BtPrinter } from '../../../modules/bt-printer';
 import type { BtPrinterNative } from '../../../modules/bt-printer';
-import { PrinterPermissionError, registerPrinterTransport, type PrinterTransport } from './thermalPrinter';
+import { PrinterBluetoothOffError, PrinterPermissionError, registerPrinterTransport, type PrinterTransport } from './thermalPrinter';
 
 const CONNECT = 'android.permission.BLUETOOTH_CONNECT' as const;
 
@@ -28,7 +28,9 @@ export function createBtTransport(native: BtPrinterNative, sdk: number | string 
   const wrap = async <T>(run: () => Promise<T>): Promise<T> => {
     await ensurePermission(sdk);
     try { return await run(); } catch (e) {
-      if ((e as { code?: string })?.code === 'NO_PERMISSION') throw new PrinterPermissionError();
+      const code = (e as { code?: string })?.code;
+      if (code === 'NO_PERMISSION') throw new PrinterPermissionError();
+      if (code === 'BLUETOOTH_OFF' || code === 'NO_BLUETOOTH') throw new PrinterBluetoothOffError();
       throw e;
     }
   };
