@@ -1,0 +1,129 @@
+# v1.1 release handover (prepared 2026-12-26, nothing here has been run on production)
+
+Branch `release/v1.1`. Audience: Moni (owner) and the main developer. **Every step below is a production
+action and needs Moni's go in chat first.** No secret values appear in this file; secrets are only named.
+
+## 0. What ships
+
+| Part | Version | Where it comes from |
+|---|---|---|
+| Desktop POS | 2.12.0 (`package.json`) | `npm run build:win` -> `release/Enterprise POS ERP Setup 2.12.0.exe` (+ `.blockmap`, `latest.yml`) |
+| Backend (Next.js + MySQL) | tip of `release/v1.1` | `docker compose up -d --build` from `backend/` (or the pm2 `pos-backend` flow in PRODUCTION_RUNBOOK section 3) |
+| Mobile app | 1.1.0, versionCode 9 (`mobile/app.config.ts`, production only) | signed AAB from EAS (section 6) |
+
+New cloud tables/columns are additive and are created on the first API hit per company by
+`ensureTenantCompatibility` (`backend/lib/appSchema.ts`). Nothing to run by hand:
+`smartbuy_nic_verifiers`, `agent_proxy_sessions`, `agent_proxy_attempts`, `smartbuy_wallet_reviews`,
+`smartbuy_wallet_holds`, `wallet_spend_otps`, `sms_settings`, `sms_templates`, `sms_log`, `sms_suppressions`,
+`delivery_verification`, `app_role_features`, `app_user_feature_overrides`, `staff_profiles`,
+`smartbuy_registrations` (+ `cycle_no`, `contribution_id`), and on `customer_orders`:
+`placed_by_agent_id`, `on_behalf_of_customer_id`, `wallet_transaction_id`.
+
+## 1. Environment variables (set BEFORE the backend deploy; never print them)
+
+| Variable | Why | Notes |
+|---|---|---|
+| `APP_NIC_PEPPER` | key for the NIC check used by "Buy for customer" | set once, never change (changing it makes stored NIC verifiers unreadable). Falls back to a key derived from `JWT_SECRET` if unset. |
+| `SMS_TOKEN_KEY` | encrypts the SMS API token and queued message bodies at rest | **set it before any `JWT_SECRET` rotation**, otherwise stored SMS values can no longer be read. Falls back to a `JWT_SECRET`-derived key. |
+| `EMAIL_MODE=production` | the default restricted mode suppresses mail | already required by the 2026-11 email work. |
+| `BACKUP_ENCRYPTION_KEY` | 64 hex chars, backup encryption | already required (PRODUCTION_RUNBOOK). |
+| `APP_PUSH_ENABLED`, `EXPO_ACCESS_TOKEN` | push sending | leave OFF until step 8 (arm the scheduler). |
+| `CRON_SECRET` | guards `/cron/*` routes | do not rotate or print. |
+
+Do not set `SMS_DISABLE_DRAIN` in production (test-only switch that stops the queue from sending).
+
+## 2. Order of work (each line needs Moni's go)
+
+1. **Backup + restore test** (PRODUCTION_RUNBOOK section 1).
+2. **Env keys** from section 1 on the VPS (`APP_NIC_PEPPER`, `SMS_TOKEN_KEY`, confirm `EMAIL_MODE`, `BACKUP_ENCRYPTION_KEY`). Pipe any config read through `scripts/mask-secrets.mjs`.
+3. **POS desktop first** (branch PCs): section 4. The new POS screens read the cloud, but they only call routes that exist after the backend deploy, and old backends ignore the new POS calls, so POS-first is safe and the app-visible change comes with step 4.
+4. **Backend deploy** (merge `release/v1.1` to `main`; only `main` auto-deploys on a push to `backend/`): section 5. Check: `/api/health`, one POS sync, `GET /api/app/v1/status` with the real App Key, pm2 logs quiet for 5 minutes.
+5. **Text.lk token + enable SMS events** in the POS (Admin -> App Control -> SMS): enter the token (stored encrypted, only the last 4 characters are ever shown), set the sender ID, press **Test send to your own number**, then switch the gateway on and enable the events in section 7. Until then the app says "login SMS could not be sent, ask the office" and nothing is texted.
+6. **Admin alert numbers** (Online Store settings in the POS): the phone numbers that get the new-order text and the POS bell. Leave blank to keep alerts off.
+7. **Smart Buy first payments**: nothing to switch on. Existing schemes use their own first-period amount.
+8. **Arm the scheduler** (stop-and-ask item): push scheduler (`APP_PUSH_ENABLED`, FCM/Expo credentials) and the `/cron/sms-reminders` cron. Do not arm both on the same day as the deploy.
+9. **Signed Play build** (section 6), internal testing track, then production.
+
+## 3. Rollback
+
+- Backend: redeploy the previous image / `git revert` the merge; the schema changes are additive, so the old code keeps working.
+- POS: republish the previous installer **and** `latest.yml` to BOTH update directories (section 4).
+- App: do not promote the Play release; keep 1.0.x live.
+
+## 4. Desktop POS 2.12.0
+
+Build (already done locally, not published):
+
+```
+cd <repo root>
+npm ci
+npm run build:win          # tsc electron + vite build + electron-builder --win
+```
+
+Output: `release/Enterprise POS ERP Setup 2.12.0.exe`, its `.blockmap`, and `release/latest.yml`.
+
+Built locally on 2026-12-26 from `release/v1.1` (not signed with a code-signing certificate, same as earlier releases; not published):
+size 96,491,854 bytes, SHA-256 `4588c28d0188a83f156e7d68d5e1a5c080da5dec0dda9d7b994cf3509afe79db`.
+Copies are in `Claude outputs/v1.1-release-2026-12-26/` in the main checkout (untracked). Rebuild from the final merged commit before publishing if anything changes after this build.
+
+Publish (Moni's go only). The updater polls the IP form of the URL, the human download page uses the domain,
+so **both** directories must be updated (see memory note "VPS dual update dirs"):
+
+```
+/var/www/updates          # https://updates.nfplantation.com/
+/var/www/html/updates     # http://<vps-ip>/updates/  (what the Electron updater actually polls)
+```
+
+Use the existing privileged publisher script (`scripts/` shell publisher, Unix line endings) rather than copying by hand.
+Check on one branch PC: it shows 2.12.0 after restart, a counter sale works, one app order converts to an invoice.
+
+## 5. Backend deploy
+
+```
+ssh nfvps
+cd <backend dir>
+git pull origin main             # after the merge; only main auto-deploys
+docker compose up -d --build     # or the pm2 reload of pos-backend as in PRODUCTION_RUNBOOK section 3
+curl -s https://posadmin.nfplantation.com/api/health -H "x-api-key: <sync key>"   # key from the secret store, never pasted into logs
+```
+
+## 6. Signed production mobile build (vc9 / 1.1.0). Needs Moni's keystore and passwords
+
+`mobile/eas.json` profile `production`: `app-bundle`, `ANDROID_PACKAGE=nfgroups.naturefarming.app`,
+`credentialsSource: remote` (the Play upload key lives in EAS credentials; the local copy is
+`C:\secure\nf-keys\nf-upload-NEW.jks`, alias `nf-upload`; compare fingerprints with
+`mobile/scripts/compare-upload-key.ps1` before uploading). Environment `production` in EAS must hold
+`API_BASE_URL`, `APP_KEY`, `GOOGLE_SERVICES_FILE` (the script refuses placeholders).
+
+```
+cd mobile
+.\scripts\build-production.ps1      # checks EAS env vars, runs tsc + jest, then: eas build --platform android --profile production
+```
+
+Equivalent manual command: `npx eas-cli@latest build --platform android --profile production`.
+`versionCode` is 9 in `app.config.ts`; it must be bumped by hand for every further Play upload.
+After the build: check the AAB size, install with `bundletool`, log in with a reviewer account, place a TEST order.
+
+**Play Console declarations for this release:** Bluetooth printing is new. The manifest declares
+`BLUETOOTH_CONNECT` (runtime permission, asked when an agent first taps Print; confirmed on the device) and the
+legacy `BLUETOOTH` for Android 11 and older. `BLUETOOTH_SCAN`, `BLUETOOTH_ADVERTISE` and `BLUETOOTH_ADMIN` are removed:
+the app prints only to a printer the user already paired in phone settings. Declare "nearby devices" for the
+receipt printer in the permissions form. `npm run check:play-manifest` passes on the merged manifest.
+
+## 7. SMS events to enable (POS -> App Control -> SMS), in this order
+
+1. `customer_invite` (login text when an agent registers a customer)
+2. `membership_receipt` (first-payment receipt text; always sent after the invite)
+3. `wallet_spend_otp` (6-digit code, 5 minutes, trilingual; without it the wallet cannot be used and the customer is told to pay on delivery)
+4. `order_admin_alert` (new app order text to the admin alert numbers and the agent)
+5. `wallet_credited` (optional)
+
+Keep marketing/reminder events off until the scheduler step. Customers can opt out of reminders and news
+in the app (Settings -> Notification settings); transactional texts (codes, bills, order updates) are always sent.
+
+## 8. Known open items (not blockers for the deploy unless stated)
+
+- First contributions collected at registration skip Agent Cash, so there is no `agent_remittances` record for them (they are visible read-only in "Collected by agents").
+- Masked-NIC retention rule, PR #2 login changes, ONL-1001 numbering, cron secret rotation, M3 agent gaps, branch-order fix, desktop version placeholder, Tamil/Sinhala native-speaker review, the removed POS "Smart Buy membership fee" setting.
+- Integration suites `sales-force`, `agent-collections` and `tk-pos-to-app` only run against a staging seed and were not run.
+- `tests/sync-tz.test.mjs` is a known failure (timezone cursor test).
