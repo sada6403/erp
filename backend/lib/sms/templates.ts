@@ -30,6 +30,8 @@ export const SMS_EVENTS: SmsEventDef[] = [
 
   { key: 'order_placed', group: 'Orders', label: 'Order placed', category: 'transactional', vars: ['order', 'amount'],
     defaults: T('Order {order} received. Total Rs {amount}.', 'ஆர்டர் {order} பெறப்பட்டது. மொத்தம் ரூ {amount}.', 'ඇණවුම {order} ලැබුණි. මුළු රු {amount}.') },
+  { key: 'order_admin_alert', group: 'Orders', label: 'New order (to the shop admin)', category: 'transactional', vars: ['order', 'customer', 'items', 'amount', 'address'],
+    defaults: T('New order {order} from {customer}: {items}. Total Rs {amount}. Deliver to {address}.', 'புதிய ஆர்டர் {order} - {customer}: {items}. மொத்தம் ரூ {amount}. முகவரி: {address}.', 'නව ඇණවුම {order} - {customer}: {items}. මුළු රු {amount}. ලිපිනය: {address}.') },
   { key: 'order_confirmed', group: 'Orders', label: 'Order confirmed', category: 'transactional', vars: ['order'],
     defaults: T('Order {order} is confirmed.', 'ஆர்டர் {order} உறுதிசெய்யப்பட்டது.', 'ඇණවුම {order} තහවුරු කර ඇත.') },
   { key: 'order_packed', group: 'Orders', label: 'Order packed / ready', category: 'transactional', vars: ['order'],

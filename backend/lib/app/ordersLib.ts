@@ -20,6 +20,7 @@ import { ORDER_EVENT, smsOrderEvent } from '../sms/hooks'
 import type { Q as SmsQ } from '../sms/smsService'
 import { unitInfo } from './units'
 import { enqueueNotification } from './notify'
+import { notifyStaffOfOrder } from './orderAlertLib'
 import { checkWalletOtp, consumeWalletOtp } from './walletOtpLib'
 import type { EmailType } from './emailTemplates'
 
@@ -401,6 +402,7 @@ export async function createOrder(
       [randomUUID(), user.userId, idemKey, hash, JSON.stringify(dto)])
     await conn.query('COMMIT')
     await smsOrderEvent(company.tp as unknown as SmsQ, orderId, 'order_placed')
+    await notifyStaffOfOrder(company, orderId)
     return { status: 201, body: dto }
   } catch (e) {
     try { await conn.query('ROLLBACK') } catch { /* already rolled back */ }

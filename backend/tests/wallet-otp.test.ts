@@ -2,14 +2,14 @@
 // no code needed when the wallet is not used, and no code at all if the SMS cannot be sent. FAKE people and numbers; a throw-away tenant.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise'
 import { saveSettings, saveTemplate, type Q } from '../lib/sms/smsService'
-import { otpHash } from './_walletOtp.mjs'
 
 const seed = JSON.parse(readFileSync(process.env.SEED_FILE as string, 'utf8'))
 const V1 = `${seed.base_url}/api/app/v1`
+const otpHash = (id: string, code: string) => createHash('sha256').update(`${createHmac('sha256', process.env.JWT_SECRET || 'change-me-in-production').update('wallet-otp').digest('hex')}:${id}:${code}`).digest('hex')
 let conn: Connection, q: Q, tok = '', customerId = '', phone = ''
 const orders: string[] = []
 const rows = async (sql: string, v: unknown[] = []) => (await conn.query<RowDataPacket[]>(sql, v))[0]
