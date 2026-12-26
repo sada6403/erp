@@ -907,7 +907,7 @@
   },
   "reg": {
     "title": "Add Smart Buy customer",
-    "sub": "Enter the customer's details and your meeting notes. The registration is complete only after you collect the scheme's first payment.",
+    "sub": "Enter the customer's details and your meeting notes, then tap Confirm. A First payment bill opens: the registration is created only when you complete that bill.",
     "add": "Register & collect first payment",
     "needFields": "Enter the customer's name and mobile number.",
     "existsTitle": "This number already has an account",
@@ -921,7 +921,7 @@
     "fee": "First payment ({{period}})",
     "collected": "I collected {{amount}} in cash from the customer",
     "noFee": "This scheme has no first payment to collect.",
-    "submit": "Complete registration",
+    "submit": "Confirm",
     "doneTitle": "Registration complete",
     "userId": "User ID",
     "smsSent": "The login and the payment receipt were sent to the customer by SMS.",
@@ -930,7 +930,15 @@
     "receipt": "Receipt",
     "another": "Register another customer",
     "periodWeek": "week 1",
-    "periodMonth": "month 1"
+    "periodMonth": "month 1",
+    "billAfter": "The first payment is taken on the next page, on the bill.",
+    "billTitle": "First payment",
+    "billSub": "Receive the cash from the customer, then complete the bill. Nothing is saved before that.",
+    "billCycle": "Cycle 1 ({{period}})",
+    "billTotal": "Total",
+    "billNote": "Nothing is created until you complete this bill. Receive {{amount}} in cash, then tap the button below.",
+    "billComplete": "Payment received - complete bill ({{amount}})",
+    "billBack": "Back to details"
   },
   "joinReq": {
     "title": "Add Smart Buy member",

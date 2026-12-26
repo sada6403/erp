@@ -3,6 +3,7 @@
 //   - on completion: customer + member + app login + registration row (collected by that agent, meeting notes), then TWO texts in order
 //     (customer_invite with user id + temporary password, then membership_receipt = the contribution receipt); the first contribution is a chit_contributions
 //     row (cycle 1, CONFIRMED at once, collected by that agent); a retry never repeats them
+//   - the flow: Confirm only CHECKS and returns the First payment bill (nothing is created); completing the bill (payment_collected) is the registration, in one transaction
 //   - the receipt carries the right content and never the password
 //   - managers / admin see registrations, fees and notes only inside their own scope (no cross-branch leak)
 // FAKE people, fake numbers, fake money only. The tenant is a throw-away test tenant; what is created here is removed afterwards.
@@ -13,7 +14,7 @@ import { readFileSync } from 'node:fs'
 import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise'
 import { commitImport } from '../lib/app/staffImportLib'
 import { hashPassword } from '../lib/app/security'
-import { ownReceipt, registerMember } from '../lib/app/memberRegLib'
+import { ownReceipt, previewRegistration, registerMember } from '../lib/app/memberRegLib'
 import { buildReport, resolveRange } from '../lib/app/staffReportLib'
 import { processDue, saveSettings, saveTemplate, type Q } from '../lib/sms/smsService'
 import { decryptSecret } from '../lib/sms/tokenVault'
@@ -104,6 +105,7 @@ before(async () => {
   tokens.foA2 = await appUser(ids.foA2, '0771230904')
   tokens.foK = await appUser(ids.foK, '0771230906')
 })
+
 after(async () => {
   setTimeout(() => process.exit(process.exitCode ?? 0), 1500).unref()
   const regs = await rows(`SELECT id, customer_id, member_id, app_user_id FROM smartbuy_registrations`)
@@ -321,4 +323,79 @@ test('MR-08 nothing to collect, no gate: a scheme whose first contribution is 0 
   assert.equal(Number(reg.fee_amount), 0); assert.equal(Number(reg.payment_collected), 0); assert.equal(reg.collected_by_agent_id, null); assert.equal(reg.contribution_id, null)
   assert.equal((await rows(`SELECT 1 FROM sms_log WHERE event_key = 'membership_receipt' AND dedupe_key LIKE ?`, [`%reg:${r.id}`])).length, 0)
   assert.equal((await rows(`SELECT 1 FROM chit_contributions WHERE member_id = ?`, [r.member_id])).length, 0)
+})
+// ---- the First payment bill flow: Confirm checks (creates nothing), completing the bill registers ----
+const allRows = async () => ({ ...(await counts()),
+  contributions: (await rows(`SELECT COUNT(*) n FROM chit_contributions`))[0].n as number, collections: (await rows(`SELECT COUNT(*) n FROM app_collections`))[0].n as number,
+  receipts: (await rows(`SELECT COUNT(*) n FROM smartbuy_registrations WHERE receipt_number IS NOT NULL`))[0].n as number })
+
+test('MR-09 Confirm opens the First payment bill and creates NOTHING; the bill shows the scheme, cycle 1 and the scheme amount', async () => {
+  const before = await allRows()
+  const b = body({ scheme_id: scheme2, fee_amount: 2000, full_name: 'Fake Bill Customer' })
+  const { payment_collected: _omit, ...check } = b as any
+  const pv = await previewRegistration(company, ctxOf(ids.foA1), check)
+  assert.equal(pv.preview, true); assert.equal(pv.cycle_no, 1); assert.equal(pv.amount, 2000); assert.equal(pv.scheme_id, scheme2); assert.ok(pv.scheme_name)
+  assert.equal(pv.customer_name, 'Fake Bill Customer'); assert.ok(pv.agent_code); assert.equal(pv.already_completed, false)
+  assert.deepEqual(await allRows(), before, 'no customer, member, login, registration, contribution, receipt number or text')
+  // the same over HTTP, agents only, no payment flag needed
+  const http = await call('POST', '/agent/registrations/check', { token: tokens.foA1, body: check })
+  assert.equal(http.status, 200, JSON.stringify(http.json)); assert.equal(http.json.amount, 2000); assert.equal(http.json.cycle_no, 1)
+  await assert.rejects(previewRegistration(company, { ...ctxOf(ids.foA1), agentId: null } as AppUserCtx, check), (e: any) => e.status === 403) // not an agent
+  assert.equal((await call('POST', '/agent/registrations/check', { body: check })).status, 401)
+  assert.deepEqual(await allRows(), before)
+  // the bill is checked like the registration: stale amount, unknown scheme, unknown fields and a wrong NIC are refused, still nothing created
+  await assert.rejects(previewRegistration(company, ctxOf(ids.foA1), { ...check, fee_amount: 1000 }), (e: any) => e.status === 409 && e.code === 'FEE_CHANGED')
+  await assert.rejects(previewRegistration(company, ctxOf(ids.foA1), { ...check, scheme_id: randomUUID() }), (e: any) => e.status === 404)
+  await assert.rejects(previewRegistration(company, ctxOf(ids.foA1), { ...check, nic_number: '123' }), (e: any) => e.status === 400)
+  await assert.rejects(previewRegistration(company, ctxOf(ids.foA1), { ...check, role: 'admin' }), (e: any) => e.status === 400)
+  assert.deepEqual(await allRows(), before)
+})
+
+test('MR-10 nothing exists until the bill is completed; completing it creates everything once: member, login, cycle 1 APPROVED, two texts; a retry repeats nothing', async () => {
+  const b = body({ scheme_id: scheme2, fee_amount: 2000, full_name: 'Fake Bill Two', phone: `0773${String(Date.now()).slice(-6)}` }) as any
+  const { payment_collected: _o, ...check } = b
+  const before = await allRows()
+  // the agent opens the bill, then abandons it (even several times): no abandoned member
+  await previewRegistration(company, ctxOf(ids.foA1), check); await previewRegistration(company, ctxOf(ids.foA1), check)
+  assert.deepEqual(await allRows(), before, 'an abandoned bill leaves nothing behind')
+  // completing the bill without the payment confirmation is refused by the server, still nothing
+  await assert.rejects(registerMember(company, ctxOf(ids.foA1), { ...check }), (e: any) => e.status === 400 && e.code === 'PAYMENT_NOT_COLLECTED')
+  assert.deepEqual(await allRows(), before)
+  // complete the bill: one transaction
+  const done = await registerMember(company, ctxOf(ids.foA1), { ...check, payment_collected: true })
+  const after = await allRows()
+  assert.equal(done.created, true); assert.equal(after.customers, before.customers + 1); assert.equal(after.members, before.members + 1); assert.equal(after.users, before.users + 1)
+  assert.equal(after.regs, before.regs + 1); assert.equal(after.contributions, before.contributions + 1); assert.equal(after.collections, before.collections + 1); assert.equal(after.sms, before.sms + 2)
+  const c = (await rows(`SELECT * FROM chit_contributions WHERE id = ?`, [done.id]))[0]
+  assert.equal(c.status, 'approved'); assert.equal(Number(c.cycle_no), 1); assert.equal(Number(c.amount), 2000)
+  assert.equal(Number((await rows(`SELECT contributions_paid FROM chit_members WHERE id = ?`, [done.member_id]))[0].contributions_paid), 2000)
+  const sms = await rows(`SELECT event_key FROM sms_log WHERE dedupe_key LIKE ?`, [`%reg:${done.id}`]) // the log keeps no send sequence (uuid ids); the code awaits the login text before the receipt text
+  assert.deepEqual(sms.map(r => r.event_key).sort(), ['customer_invite', 'membership_receipt'], 'the login text and the bill / receipt text, once each')
+  // the bill is printable / shareable: the receipt is the one the app prints on the Bluetooth thermal printer and shares as a PDF
+  assert.equal(done.receipt.fee_amount, 2000); assert.equal(done.receipt.cycle_no, 1); assert.match(done.receipt.receipt_number, /^MF-\d{5}$/)
+  // retry of the same completion (dropped connection / double tap): same registration, no second row or text
+  const again = await registerMember(company, ctxOf(ids.foA1), { ...check, payment_collected: true })
+  assert.equal(again.created, false); assert.equal(again.id, done.id)
+  assert.deepEqual(await allRows(), after, 'a retry creates and sends nothing more')
+  // opening the bill again for a finished attempt says so
+  assert.equal((await previewRegistration(company, ctxOf(ids.foA1), check)).already_completed, true)
+})
+
+test('MR-11 the existing-number confirmation happens at Confirm, before the bill; the check never touches the account', async () => {
+  const PH11 = `0774${String(Date.now()).slice(-6)}`
+  const uid = randomUUID(); made.users.push(uid)
+  await conn.query(`INSERT INTO app_users (id, phone, name, password_hash, must_change_password, roles, status, created_by_source) VALUES (?,?,?,?,0,?, 'active', 'test')`, [uid, PH11, 'Has Account', await hashPassword('Keep@1234'), JSON.stringify(['customer'])])
+  const b = body({ scheme_id: scheme2, fee_amount: 2000, phone: PH11 }) as any
+  const { payment_collected: _o, ...check } = b
+  const before = await allRows()
+  const refused: any = await previewRegistration(company, ctxOf(ids.foA1), check).then(() => null, (e: any) => e)
+  assert.ok(refused && refused.status === 409 && refused.code === 'ACCOUNT_EXISTS')
+  for (const leak of ['Has Account', PH11]) assert.ok(!JSON.stringify({ m: refused.message }).includes(leak))
+  const ok = await previewRegistration(company, ctxOf(ids.foA1), { ...check, confirm_existing_account: true })
+  assert.equal(ok.preview, true)
+  assert.deepEqual(await allRows(), before, 'confirming only opens the bill')
+  assert.deepEqual(JSON.parse((await rows(`SELECT roles FROM app_users WHERE id = ?`, [uid]))[0].roles), ['customer'], 'roles unchanged until the bill is completed')
+  const done = await registerMember(company, ctxOf(ids.foA1), { ...check, confirm_existing_account: true, payment_collected: true })
+  assert.equal(done.login_created, false); assert.deepEqual(JSON.parse((await rows(`SELECT roles FROM app_users WHERE id = ?`, [uid]))[0].roles).sort(), ['customer', 'smartbuy'])
+  assert.equal((await rows(`SELECT 1 FROM sms_log WHERE event_key = 'customer_invite' AND dedupe_key LIKE ?`, [`%reg:${done.id}`])).length, 0, 'no login text for an existing account')
 })

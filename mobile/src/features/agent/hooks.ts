@@ -59,7 +59,12 @@ export function useMemberDraws(id: string | undefined) {
   return useQuery({ queryKey: qk.agent.memberDraws(id ?? ''), queryFn: () => agentApi.memberDraws(id as string), enabled });
 }
 
-/** M7: complete a registration. The caller passes the same client_event_id on a retry, so a dropped connection never registers twice. */
+/** M7 step 1: check the form and get the First payment bill. Creates nothing on the server. */
+export function useRegisterCheck() {
+  return useMutation({ mutationFn: (body: Omit<RegisterMemberRequest, 'payment_collected'>) => agentApi.registerCheck(body) });
+}
+
+/** M7 step 2: complete the bill = the registration.  The caller passes the same client_event_id on a retry, so a dropped connection never registers twice. */
 export function useRegisterMember() {
   const qc = useQueryClient();
   return useMutation({

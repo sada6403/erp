@@ -95,11 +95,9 @@ export async function ownRegistrations(company: AppCompany, user: AppUserCtx, li
   return rows.map(r => ({ id: String(r.id), created_at: toIso(r.created_at), full_name: String(r.full_name), scheme_name: String(r.scheme_name ?? ''), fee_amount: round2(Number(r.fee_amount) || 0), receipt_number: String(r.receipt_number), member_no: r.member_no ? String(r.member_no) : null }))
 }
 
-export async function registerMember(company: AppCompany, user: AppUserCtx, f: Record<string, unknown>): Promise<RegistrationResultDto> {
-  if (!user.agentId) fail(403, 'FORBIDDEN', 'Not allowed for this account')
-  if (!(await getModules(company)).smartbuy) fail(403, 'MODULE_DISABLED', 'Smart Buy is not available.')
+/** The checked fields of a registration request (shared by the check step and the real registration). Throws 400 VALIDATION on a bad field. */
+function parseRegistration(f: Record<string, unknown>) {
   only(f, REGISTRATION_FIELDS)
-  const agentId = user.agentId
   const eventId = reqStr(f.client_event_id, 'client_event_id', 8, 64)
   const schemeId = reqStr(f.scheme_id, 'scheme_id', 1, 191)
   const fullName = reqStr(f.full_name, 'full_name', 2, 255)
@@ -114,6 +112,15 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
   if (f.confirm_existing_account !== undefined && typeof f.confirm_existing_account !== 'boolean') fail(400, 'VALIDATION', 'confirm_existing_account must be true or false')
   const confirmExisting = f.confirm_existing_account === true
   if (f.fee_amount !== undefined && (typeof f.fee_amount !== 'number' || !Number.isFinite(f.fee_amount))) fail(400, 'VALIDATION', 'fee_amount must be a number')
+
+  return { eventId, schemeId, fullName, phone, nicRaw, nicCanon, address, notes, confirmExisting }
+}
+
+export async function registerMember(company: AppCompany, user: AppUserCtx, f: Record<string, unknown>): Promise<RegistrationResultDto> {
+  if (!user.agentId) fail(403, 'FORBIDDEN', 'Not allowed for this account')
+  if (!(await getModules(company)).smartbuy) fail(403, 'MODULE_DISABLED', 'Smart Buy is not available.')
+  const agentId = user.agentId
+  const { eventId, schemeId, fullName, phone, nicCanon, address, notes, confirmExisting } = parseRegistration(f)
 
   // a retry of the same registration returns the same result and sends nothing again
   const prior = (await company.tp.query<Row>(`SELECT id FROM smartbuy_registrations WHERE agent_id = ? AND client_event_id = ? LIMIT 1`, [agentId, eventId])).rows[0]
@@ -233,6 +240,58 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
     : 'no_fee'
   const r = (await receiptOf(company, regId))!
   return { id: regId, created: true, member_id: memberId, customer_id: customerId, member_no: memberNo, login_created: loginCreated, invite_sms: String(invite), receipt_sms: String(receiptSms), receipt: r.dto }
+}
+
+export interface RegistrationBillPreviewDto {
+  /** nothing was created: this is the bill the agent will complete */
+  preview: true
+  scheme_id: string
+  scheme_name: string
+  frequency: string
+  cycle_no: number
+  /** the scheme's first-period contribution (Rs) */
+  amount: number
+  customer_name: string
+  phone: string
+  company_name: string
+  branch_name: string | null
+  agent_name: string
+  agent_code: string
+  /** this attempt was already completed (a retry): the bill is already issued */
+  already_completed: boolean
+}
+
+/**
+ * Step 1 of M7: the agent has filled the form and tapped Confirm. Everything the registration checks is checked here (fields, scheme open and not full,
+ * fee unchanged, NIC and member duplicates, "this number already has an account" confirmation) but NOTHING is written: no customer, member, login, row
+ * or SMS, and no receipt number is used. It returns the first-payment bill to show. The real, one-transaction registration happens only when the agent
+ * completes that bill (registerMember with payment_collected: true).
+ */
+export async function previewRegistration(company: AppCompany, user: AppUserCtx, f: Record<string, unknown>): Promise<RegistrationBillPreviewDto> {
+  if (!user.agentId) fail(403, 'FORBIDDEN', 'Not allowed for this account')
+  if (!(await getModules(company)).smartbuy) fail(403, 'MODULE_DISABLED', 'Smart Buy is not available.')
+  const agentId = user.agentId
+  const { eventId, schemeId, fullName, phone, nicCanon, confirmExisting } = parseRegistration(f)
+  const agent = (await company.tp.query<Row>(`SELECT a.id, a.name, a.code, b.name AS branch_name FROM agents a LEFT JOIN branches b ON b.id = a.branch_id WHERE a.id = ? AND COALESCE(a.status,'active') = 'active' LIMIT 1`, [agentId])).rows[0]
+  if (!agent) fail(403, 'FORBIDDEN', 'Not allowed for this account')
+  const sch = (await company.tp.query<Row>(`SELECT * FROM chit_schemes WHERE id = ? LIMIT 1`, [schemeId])).rows[0]
+  const dto = (already: boolean): RegistrationBillPreviewDto => ({
+    preview: true, scheme_id: schemeId, scheme_name: String(sch?.name ?? ''), frequency: String(sch?.frequency ?? 'monthly') === 'weekly' ? 'weekly' : 'monthly', cycle_no: 1,
+    amount: round2(Number(sch?.contribution_amount) || 0), customer_name: fullName, phone, company_name: company.name, branch_name: agent.branch_name ? String(agent.branch_name) : null,
+    agent_name: String(agent.name ?? ''), agent_code: String(agent.code ?? ''), already_completed: already })
+  if ((await company.tp.query<Row>(`SELECT id FROM smartbuy_registrations WHERE agent_id = ? AND client_event_id = ? LIMIT 1`, [agentId, eventId])).rows[0]) return dto(true)
+  if (!sch || !['active', 'pending'].includes(String(sch.status))) fail(404, 'NOT_FOUND', 'This scheme is not open for joining.')
+  const fee = round2(Number(sch.contribution_amount) || 0)
+  if (fee > 0 && round2(Number(f.fee_amount)) !== fee) fail(409, 'FEE_CHANGED', `The first contribution of this scheme is Rs ${money(fee)}. Check the amount and try again.`)
+  const closed = registrationError(sch)
+  if (closed) fail(409, 'CONFLICT', closed)
+  const cnt = Number((await company.tp.query<Row>(`SELECT COUNT(*) n FROM chit_members WHERE scheme_id = ? AND status <> 'withdrawn'`, [schemeId])).rows[0].n)
+  if (cnt >= capacityOf(sch)) fail(409, 'SCHEME_FULL', 'This scheme is full.')
+  if (nicCanon && (await company.tp.query(`SELECT 1 FROM smartbuy_registrations WHERE nic_hmac = ? LIMIT 1`, [nicHmac(nicCanon)])).rows[0]) fail(409, 'ALREADY_MEMBER', 'This NIC was already registered.')
+  const ex = (await company.tp.query<Row>(`SELECT id FROM customers WHERE phone = ? ORDER BY created_at LIMIT 1`, [phone])).rows[0]
+  if (ex && (await company.tp.query(`SELECT 1 FROM chit_members WHERE scheme_id = ? AND customer_id = ? AND status <> 'withdrawn' LIMIT 1`, [schemeId, String(ex.id)])).rows[0]) fail(409, 'ALREADY_MEMBER', 'This person is already a member of the scheme.')
+  if (!confirmExisting && (await company.tp.query(`SELECT 1 FROM app_users WHERE phone = ? AND deleted_at IS NULL LIMIT 1`, [phone])).rows[0]) fail(409, 'ACCOUNT_EXISTS', 'This number already has an account. Confirm to add Smart Buy to it.')
+  return dto(false)
 }
 
 async function replay(company: AppCompany, id: string): Promise<RegistrationResultDto> {

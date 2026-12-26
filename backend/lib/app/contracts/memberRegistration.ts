@@ -9,13 +9,31 @@ export interface RegisterMemberRequest {
   address?: string | null
   /** meeting notes about the customer (stored per customer, shown to the agent's managers) */
   notes?: string | null
-  /** the agent confirms the first contribution was collected in cash. Without true nothing is created. */
+  /** sent true only by the "First payment" bill when the agent completes it (the cash is received there). Without true nothing is created. */
   payment_collected: boolean
   /** the scheme's first-period contribution the agent was shown; the server refuses (409 FEE_CHANGED) if the scheme amount changed meanwhile */
   fee_amount: number
   /** set true only after the agent confirmed "this number already has an account - add Smart Buy to it".
    *  Without it a number that has an app account is refused with 409 ACCOUNT_EXISTS (nothing created or changed). */
   confirm_existing_account?: boolean
+}
+/** POST /agent/registrations/check: the same body as the registration (payment_collected not needed). Creates nothing; answers with the bill to show. */
+export interface RegistrationBillPreview {
+  preview: true
+  scheme_id: string
+  scheme_name: string
+  frequency: string
+  cycle_no: number
+  /** the scheme's first-period contribution (Rs): the one bill line */
+  amount: number
+  customer_name: string
+  phone: string
+  company_name: string
+  branch_name: string | null
+  agent_name: string
+  agent_code: string
+  /** a retry of an attempt that was already completed: the bill exists */
+  already_completed: boolean
 }
 export interface RegistrationReceipt {
   receipt_number: string
