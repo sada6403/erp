@@ -323,6 +323,8 @@ test('MR-08 nothing to collect, no gate: a scheme whose first contribution is 0 
   assert.equal(Number(reg.fee_amount), 0); assert.equal(Number(reg.payment_collected), 0); assert.equal(reg.collected_by_agent_id, null); assert.equal(reg.contribution_id, null)
   assert.equal((await rows(`SELECT 1 FROM sms_log WHERE event_key = 'membership_receipt' AND dedupe_key LIKE ?`, [`%reg:${r.id}`])).length, 0)
   assert.equal((await rows(`SELECT 1 FROM chit_contributions WHERE member_id = ?`, [r.member_id])).length, 0)
+  // the receipt still names the registering agent although nobody collected cash (it was blank before)
+  assert.ok(r.receipt.agent_name); assert.ok(r.receipt.agent_code); assert.equal(r.receipt.fee_amount, 0)
 })
 // ---- the First payment bill flow: Confirm checks (creates nothing), completing the bill registers ----
 const allRows = async () => ({ ...(await counts()),

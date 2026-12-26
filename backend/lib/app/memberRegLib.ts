@@ -63,7 +63,7 @@ async function receiptOf(company: AppCompany, id: string): Promise<{ dto: Regist
   const r = (await company.tp.query<Row>(
     `SELECT g.*, s.name AS scheme_name, s.frequency AS frequency, b.name AS branch_name, a.name AS agent_name, a.code AS agent_code, u.member_no
        FROM smartbuy_registrations g LEFT JOIN chit_schemes s ON s.id = g.scheme_id LEFT JOIN branches b ON b.id = g.branch_id
-       LEFT JOIN agents a ON a.id = g.collected_by_agent_id LEFT JOIN app_users u ON u.id = g.app_user_id WHERE g.id = ? LIMIT 1`, [id])).rows[0]
+       LEFT JOIN agents a ON a.id = COALESCE(g.collected_by_agent_id, g.agent_id) LEFT JOIN app_users u ON u.id = g.app_user_id WHERE g.id = ? LIMIT 1`, [id])).rows[0]
   if (!r) return null
   return {
     row: r,

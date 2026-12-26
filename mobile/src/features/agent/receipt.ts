@@ -114,7 +114,8 @@ export function buildMembershipReceiptText(r: RegistrationReceipt, company?: { t
   out.push(...wrapName(r.scheme_name, 22).map((l, i) => `${i === 0 ? 'Scheme    : ' : '            '}${l}`));
   out.push(`Period    : Cycle ${r.cycle_no || 1} (${r.frequency === 'weekly' ? 'weekly' : 'monthly'})`);
   out.push(`Agent     : ${r.agent_name} (${r.agent_code})`, DASH);
-  out.push(amountRow('First contribution', rs(r.fee_amount)), amountRow('Paid in cash', rs(r.fee_amount)), EQ, center('PAID - CASH RECEIVED'));
+  if (r.fee_amount > 0) out.push(amountRow('First contribution', rs(r.fee_amount)), amountRow('Paid in cash', rs(r.fee_amount)), EQ, center('PAID - CASH RECEIVED'));
+  else out.push(amountRow('First contribution', rs(0)), EQ, center('NO FIRST PAYMENT DUE'));
   out.push(...wrapName(`Thank you for choosing ${r.company_name || 'us'}!`, RECEIPT_WIDTH).map((l) => center(l)), EQ);
   return out.join('\n');
 }

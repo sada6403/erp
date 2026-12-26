@@ -22,6 +22,12 @@ describe('first contribution receipt', () => {
     expect(text).toContain('2026-12-25  03:35 PM'); // Sri Lanka time, whatever the phone's timezone is
     expect(Math.max(...text.split('\n').map((l) => l.length))).toBeLessThanOrEqual(RECEIPT_WIDTH);
   });
+  it('a zero-amount scheme prints no "paid in cash" line and says no first payment is due', () => {
+    const text = buildMembershipReceiptText(receipt({ fee_amount: 0 }));
+    expect(text).toContain('NO FIRST PAYMENT DUE');
+    expect(text).not.toContain('PAID - CASH RECEIVED');
+    expect(text).not.toContain('Paid in cash');
+  });
   it('never contains a password, and leaves the user id out when the customer already had an account without one', () => {
     expect(buildMembershipReceiptText(receipt())).not.toMatch(/password/i);
     expect(buildMembershipReceiptText(receipt({ member_no: null }))).not.toContain('User ID');
