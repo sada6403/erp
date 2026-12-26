@@ -1,5 +1,4 @@
-// M7: agent registers a Smart Buy customer and collects the membership fee. Type-only.
-export interface RegistrationConfigResponse { membership_fee: number; currency: 'LKR' }
+// M7: agent registers a Smart Buy customer and collects the scheme's first-period contribution. Type-only.
 export interface RegisterMemberRequest {
   /** UUID made once per registration attempt: a retry returns the same registration and sends no second text */
   client_event_id: string
@@ -10,9 +9,9 @@ export interface RegisterMemberRequest {
   address?: string | null
   /** meeting notes about the customer (stored per customer, shown to the agent's managers) */
   notes?: string | null
-  /** the agent confirms the fee was collected in cash. Without true nothing is created. */
+  /** the agent confirms the first contribution was collected in cash. Without true nothing is created. */
   payment_collected: boolean
-  /** the fee the agent was shown; the server refuses (409 FEE_CHANGED) if the POS fee changed meanwhile */
+  /** the scheme's first-period contribution the agent was shown; the server refuses (409 FEE_CHANGED) if the scheme amount changed meanwhile */
   fee_amount: number
   /** set true only after the agent confirmed "this number already has an account - add Smart Buy to it".
    *  Without it a number that has an app account is refused with 409 ACCOUNT_EXISTS (nothing created or changed). */
@@ -26,7 +25,10 @@ export interface RegistrationReceipt {
   customer_name: string
   member_no: string | null
   scheme_name: string
+  /** the first-period contribution collected (Rs) */
   fee_amount: number
+  cycle_no: number
+  frequency: string
   agent_name: string
   agent_code: string
   collected_by: string

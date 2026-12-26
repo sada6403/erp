@@ -34,7 +34,7 @@ describe('staff report export', () => {
     const wb = XLSX.read(buildWorkbook(report(), new Date('2026-12-25T10:00:00Z'), regs), { type: 'buffer' })
     expect(wb.SheetNames).toEqual(['Summary', 'By Branch', 'Staff', 'Smart Buy registrations'])
     const sheet = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets['Smart Buy registrations'], { header: 1 })
-    expect(sheet[0]).toEqual(['Date', 'Agent', 'Branch', 'Customer', 'Mobile', 'Scheme', 'Fee (Rs)', 'Receipt', 'Meeting notes'])
+    expect(sheet[0]).toEqual(['Date', 'Agent', 'Branch', 'Customer', 'Mobile', 'Scheme', 'First payment (Rs)', 'Receipt', 'Meeting notes'])
     expect(sheet[1]).toEqual(['2026-12-02 09:30', 'Test <Officer> (MAIN-01)', 'Main', 'Fake Customer', '077****123', 'Gold', 1000, 'MF-00001', 'Met at the market & wants monthly'])
     expect(sheet[2]).toEqual(expect.arrayContaining(['Total (1)', 1000]))
     const head = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets.Staff, { header: 1 })[0]

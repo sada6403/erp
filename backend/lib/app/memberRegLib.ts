@@ -1,13 +1,15 @@
-// M7: an agent registers a Smart Buy customer in the field and collects the membership fee in cash.
+// M7: an agent registers a Smart Buy customer in the field and collects the scheme's FIRST-period contribution in cash
+// (contribution_amount of the chosen scheme: one month of a monthly plan, one week of a weekly plan). There is no separate membership fee.
 //
 // One request does everything or nothing. The agent's tick "payment collected" is a server rule, not a button state: without it nothing is
 // created (no customer, member, login, row or SMS). On success, in ONE transaction: the customer (or the POS customer with the same
 // mobile), the Smart Buy member, the app login (user id + temporary password, forced change) and the registration row (fee, collecting
-// agent, receipt number, meeting notes). After the commit two texts are queued through the SMS service: the login, then the fee receipt.
+// agent, receipt number, meeting notes) and the member's first contribution (cycle 1, collected by the agent, waiting for the branch to verify like any
+// other cash collection). After the commit two texts are queued through the SMS service: the login, then the contribution receipt.
 import { randomUUID } from 'crypto'
 import type { AppCompany, AppUserCtx } from './context'
 import { fail, only, optStr, reqStr, round2, toIso } from './http'
-import { getModules, getSettings } from './settings'
+import { getModules } from './settings'
 import { generateTempPassword, hashPassword, maskPhone, normalizePhone } from './security'
 import { canonicalNic, nicHmac } from './nicVerify'
 import { capacityOf, registrationError } from './joinLib'
@@ -19,13 +21,7 @@ type Row = Record<string, unknown>
 export const REGISTRATION_FIELDS = ['client_event_id', 'scheme_id', 'full_name', 'phone', 'nic_number', 'address', 'notes', 'payment_collected', 'fee_amount', 'confirm_existing_account']
 export const NOTES_MAX = 2000
 const TEMP_DAYS = 7
-const FEE_MAX = 1_000_000
 
-/** The membership fee (Rs) set in the POS. A missing / bad value falls back to the default 1000; 0 means "no fee". */
-export async function membershipFee(company: AppCompany): Promise<number> {
-  const v = Number((await getSettings(company)).smartbuy_membership_fee)
-  return Number.isFinite(v) && v >= 0 && v <= FEE_MAX ? round2(v) : 1000
-}
 
 export interface RegistrationReceiptDto {
   receipt_number: string
@@ -36,7 +32,11 @@ export interface RegistrationReceiptDto {
   /** the user id the customer signs in with (never the password) */
   member_no: string | null
   scheme_name: string
+  /** the first-period contribution of the scheme (Rs) */
   fee_amount: number
+  /** which cycle this payment is for (always 1 at registration) and how often the scheme collects */
+  cycle_no: number
+  frequency: string
   agent_name: string
   agent_code: string
   /** the fee was collected in cash by this agent */
@@ -61,7 +61,7 @@ const money = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 
 
 async function receiptOf(company: AppCompany, id: string): Promise<{ dto: RegistrationReceiptDto; row: Row } | null> {
   const r = (await company.tp.query<Row>(
-    `SELECT g.*, s.name AS scheme_name, b.name AS branch_name, a.name AS agent_name, a.code AS agent_code, u.member_no
+    `SELECT g.*, s.name AS scheme_name, s.frequency AS frequency, b.name AS branch_name, a.name AS agent_name, a.code AS agent_code, u.member_no
        FROM smartbuy_registrations g LEFT JOIN chit_schemes s ON s.id = g.scheme_id LEFT JOIN branches b ON b.id = g.branch_id
        LEFT JOIN agents a ON a.id = g.collected_by_agent_id LEFT JOIN app_users u ON u.id = g.app_user_id WHERE g.id = ? LIMIT 1`, [id])).rows[0]
   if (!r) return null
@@ -70,7 +70,7 @@ async function receiptOf(company: AppCompany, id: string): Promise<{ dto: Regist
     dto: {
       receipt_number: String(r.receipt_number), issued_at: toIso(r.collected_at ?? r.created_at) ?? '', company_name: company.name,
       branch_name: r.branch_name ? String(r.branch_name) : null, customer_name: String(r.full_name), member_no: r.member_no ? String(r.member_no) : null,
-      scheme_name: String(r.scheme_name ?? ''), fee_amount: round2(Number(r.fee_amount) || 0),
+      scheme_name: String(r.scheme_name ?? ''), fee_amount: round2(Number(r.fee_amount) || 0), cycle_no: Number(r.cycle_no) || 1, frequency: String(r.frequency ?? 'monthly'),
       agent_name: String(r.agent_name ?? ''), agent_code: String(r.agent_code ?? ''), collected_by: String(r.agent_name ?? ''),
     },
   }
@@ -119,10 +119,13 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
   const prior = (await company.tp.query<Row>(`SELECT id FROM smartbuy_registrations WHERE agent_id = ? AND client_event_id = ? LIMIT 1`, [agentId, eventId])).rows[0]
   if (prior) return replay(company, String(prior.id))
 
-  const fee = await membershipFee(company)
-  // THE GATE: nothing below runs unless the agent confirms the cash was collected (when there is a fee to collect)
-  if (fee > 0 && f.payment_collected !== true) fail(400, 'PAYMENT_NOT_COLLECTED', 'Tick "payment collected" after you receive the membership fee. The registration is not complete until then.')
-  if (fee > 0 && round2(Number(f.fee_amount)) !== fee) fail(409, 'FEE_CHANGED', `The membership fee is Rs ${money(fee)}. Check the amount and try again.`)
+  // the amount comes from the scheme (never from the client): its first-period contribution
+  const pre = (await company.tp.query<Row>(`SELECT contribution_amount FROM chit_schemes WHERE id = ? LIMIT 1`, [schemeId])).rows[0]
+  if (!pre) fail(404, 'NOT_FOUND', 'This scheme is not open for joining.')
+  const fee = round2(Number(pre.contribution_amount) || 0)
+  // THE GATE: nothing below runs unless the agent confirms the cash was collected (when there is something to collect)
+  if (fee > 0 && f.payment_collected !== true) fail(400, 'PAYMENT_NOT_COLLECTED', 'Tick "payment collected" after you receive the first contribution. The registration is not complete until then.')
+  if (fee > 0 && round2(Number(f.fee_amount)) !== fee) fail(409, 'FEE_CHANGED', `The first contribution of this scheme is Rs ${money(fee)}. Check the amount and try again.`)
 
   const nicKey = nicCanon ? nicHmac(nicCanon) : null
   if (nicKey) {
@@ -142,6 +145,7 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
     const sch = (await conn.query<Row>(`SELECT * FROM chit_schemes WHERE id = ? FOR UPDATE`, [schemeId])).rows[0]
     if (!sch || !['active', 'pending'].includes(String(sch.status))) { await conn.query('ROLLBACK'); fail(404, 'NOT_FOUND', 'This scheme is not open for joining.') }
     schemeName = String(sch.name ?? '')
+    if (round2(Number(sch.contribution_amount) || 0) !== fee) { await conn.query('ROLLBACK'); fail(409, 'FEE_CHANGED', 'The scheme amount just changed. Check the amount and try again.') }
     const closed = registrationError(sch)
     if (closed) { await conn.query('ROLLBACK'); fail(409, 'CONFLICT', closed) }
     const cnt = (await conn.query<Row>(`SELECT COUNT(*) n, COALESCE(MAX(join_order),0) m FROM chit_members WHERE scheme_id = ? AND status <> 'withdrawn'`, [schemeId])).rows[0]
@@ -190,8 +194,18 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
     const receipt = await nextReceiptNumber(company)
     await conn.query(
       `INSERT INTO smartbuy_registrations (id, client_event_id, agent_id, branch_id, customer_id, member_id, scheme_id, app_user_id, full_name, phone, nic_hmac, notes,
-         fee_amount, payment_collected, collected_by_agent_id, collected_at, receipt_number, login_created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?)`,
-      [regId, eventId, agentId, branchId, customerId, memberId, schemeId, userId, fullName, phone, nicKey, notes, fee, fee > 0 ? 1 : 0, fee > 0 ? agentId : null, receipt, loginCreated ? 1 : 0])
+         fee_amount, payment_collected, collected_by_agent_id, collected_at, receipt_number, login_created, cycle_no, contribution_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?,?,?)`,
+      [regId, eventId, agentId, branchId, customerId, memberId, schemeId, userId, fullName, phone, nicKey, notes, fee, fee > 0 ? 1 : 0, fee > 0 ? agentId : null, receipt, loginCreated ? 1 : 0, 1, fee > 0 ? regId : null])
+    if (fee > 0) {
+      // the first contribution (cycle 1): same shape as every cash collection by an agent, so the branch verifies it, it counts toward the agent's
+      // cash in hand and it shows in the member's contributions. Its id is the registration id (one payment per registration, replay-safe).
+      await conn.query(
+        `INSERT INTO chit_contributions (id, scheme_id, member_id, cycle_no, contribution_type, amount, method, receipt_number, status, collected_by_agent_id,
+            branch_id, commission_amount, credit_applied, late_fee_applied, notes, paid_at)
+         VALUES (?,?,?,1,'cycle',?,'cash',?,'pending_verification',?,?,0,0,0,'First contribution collected at registration',NOW())`,
+        [regId, schemeId, memberId, fee, receipt, agentId, branchId])
+      await conn.query(`INSERT INTO app_collections (contribution_id, agent_id, member_id, receipt_number, receipt_seq) VALUES (?,?,?,?,NULL)`, [regId, agentId, memberId, receipt])
+    }
     await conn.query('COMMIT')
   } catch (e) {
     try { await conn.query('ROLLBACK') } catch { /* already rolled back */ }

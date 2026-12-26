@@ -639,4 +639,7 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
        INDEX idx_sb_reg_nic (nic_hmac),
        INDEX idx_sb_reg_updated (updated_at)
      )`,
+  // the first-period contribution taken at registration (the chit_contributions row has the registration id)
+  `ALTER TABLE smartbuy_registrations ADD COLUMN cycle_no INT NULL`,
+  `ALTER TABLE smartbuy_registrations ADD COLUMN contribution_id VARCHAR(191) NULL`,
 ]

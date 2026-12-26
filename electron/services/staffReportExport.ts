@@ -49,7 +49,7 @@ export interface RegistrationLine {
   scheme_name: string; fee_amount: number; receipt_number: string; notes: string | null
 }
 export function registrationTable(regs: RegistrationLine[]): { head: string[]; rows: Array<Array<number | string>>; total: Array<number | string> } {
-  const head = ['Date', 'Agent', 'Branch', 'Customer', 'Mobile', 'Scheme', 'Fee (Rs)', 'Receipt', 'Meeting notes']
+  const head = ['Date', 'Agent', 'Branch', 'Customer', 'Mobile', 'Scheme', 'First payment (Rs)', 'Receipt', 'Meeting notes']
   const rows = regs.map(r => [(r.created_at ?? '').slice(0, 16).replace('T', ' '), `${r.agent_name}${r.agent_code ? ` (${r.agent_code})` : ''}`, r.branch_name ?? '', r.customer_name, r.phone_masked ?? '', r.scheme_name, r.fee_amount, r.receipt_number, r.notes ?? ''])
   return { head, rows, total: ['', `Total (${regs.length})`, '', '', '', '', regs.reduce((s, r) => s + r.fee_amount, 0), '', ''] }
 }

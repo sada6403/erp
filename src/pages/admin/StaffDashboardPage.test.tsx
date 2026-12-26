@@ -40,7 +40,7 @@ describe('Staff dashboard', () => {
     render(<StaffDashboardPage />)
     const regs = within(await screen.findByRole('table', { name: 'Smart Buy registrations' }))
     expect(regs.getByText('Fake Customer')).toBeInTheDocument(); expect(regs.getByText('Met at the market')).toBeInTheDocument(); expect(regs.getByText('MF-00001')).toBeInTheDocument()
-    expect(screen.getByText('Smart Buy sign-ups')).toBeInTheDocument(); expect(screen.getByText('Fees Rs 2,000.00')).toBeInTheDocument()
+    expect(screen.getByText('Smart Buy sign-ups')).toBeInTheDocument(); expect(screen.getByText('First payments Rs 2,000.00')).toBeInTheDocument()
     expect(api.staffReport.registrations).toHaveBeenCalledWith({ range: 'month', group_by: 'staff' })
     cleanup()
     api.staffReport.registrations.mockRejectedValue(new Error('older cloud'))

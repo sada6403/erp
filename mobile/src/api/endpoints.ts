@@ -3,7 +3,7 @@ import type { AxiosInstance } from 'axios';
 import type { OkResponse } from '@contracts/common';
 import type { CollectionsTodayResponse, CreateCollectionRequest, CreateCollectionResponse, ReceiptDto } from '@contracts/collections';
 import type { StatusResponse, WatermarkResponse } from '@contracts/status';
-import type { RegisterMemberRequest, RegisterMemberResponse, RegistrationConfigResponse, RegistrationReceipt, StaffRegistrationsResponse } from '@contracts/memberRegistration';
+import type { RegisterMemberRequest, RegisterMemberResponse, RegistrationReceipt, StaffRegistrationsResponse } from '@contracts/memberRegistration';
 import type { CompanyProfileResponse } from '@contracts/company';
 import type {
   ChangePasswordRequest,
@@ -230,7 +230,6 @@ export const collectionsApi = {
 
 export const agentApi = {
   // M7: register a Smart Buy customer in the field and take the membership fee (one call; idempotent on client_event_id)
-  registrationConfig: () => get<RegistrationConfigResponse>('/agent/registrations/config'),
   registerMember: (body: RegisterMemberRequest) => post<RegisterMemberResponse>('/agent/registrations', body),
   registrationReceipt: (id: string) => get<RegistrationReceipt>(`/agent/registrations/${encodeURIComponent(id)}/receipt`),
   dashboard: () => get<AgentDashboardResponse>('/agent/dashboard'),

@@ -8,7 +8,7 @@ import { Screen } from '@/components/Shell';
 import { Text } from '@/components/Text';
 import { Card, ErrorState, Field, SkeletonList } from '@/components/ui';
 import { ReceiptModal } from '@/features/agent/components';
-import { useRegisterMember, useRegistrationConfig } from '@/features/agent/hooks';
+import { useRegisterMember } from '@/features/agent/hooks';
 import { isValidMobile, isValidNic } from '@/features/agent/joinValidation';
 import { buildMembershipReceiptText } from '@/features/agent/receipt';
 import { useCompany } from '@/features/common/hooks';
@@ -22,8 +22,9 @@ import { radii, useTheme } from '@/theme';
 
 /**
  * M7: the agent adds a Smart Buy customer in the field. Details + meeting notes, then the agent confirms the membership fee was collected in
- * cash. The registration completes ONLY with that tick (the server refuses without it): it creates the member and the app login and texts the
- * customer the login and the fee receipt. The agent prints the receipt on a Bluetooth thermal printer or shares it as a PDF.
+ * cash (the first contribution of the scheme the agent picks: one month of a monthly plan, one week of a weekly plan, taken from the POS scheme).
+ * The registration completes ONLY with that tick (the server refuses without it): it creates the member and the app login, records the first
+ * contribution and texts the customer the login and the payment receipt. The agent prints the receipt on a Bluetooth thermal printer or shares it as a PDF.
  */
 export default function RegisterCustomerScreen() {
   const { t } = useTranslation();
@@ -31,7 +32,6 @@ export default function RegisterCustomerScreen() {
   const router = useRouter();
   const showToast = useUiStore((s) => s.showToast);
   const company = useCompany();
-  const config = useRegistrationConfig();
   const schemes = useOpenSchemes();
   const register = useRegisterMember();
   const [schemeId, setSchemeId] = useState<string | null>(null);
@@ -48,13 +48,16 @@ export default function RegisterCustomerScreen() {
   const [confirmExisting, setConfirmExisting] = useState<'ask' | 'yes' | null>(null);
   const items = schemes.data?.items ?? [];
   const chosen = schemeId ?? items[0]?.id ?? null;
-  const fee = config.data?.membership_fee ?? 0;
+  const scheme = items.find((s) => s.id === chosen);
+  const fee = scheme?.contribution_amount ?? 0; // the first-period contribution of the chosen scheme (the server re-checks it on submit)
+  const period = t(scheme?.frequency === 'weekly' ? 'reg.periodWeek' : 'reg.periodMonth');
 
   const send = async (confirmed = false) => {
     if (name.trim().length < 2 || !phone.trim()) return showToast(t('reg.needFields'));
     if (!isValidMobile(phone)) return showToast(t('joinReq.badPhone'));
     if (nic.trim() && !isValidNic(nic)) return showToast(t('joinReq.badNic'));
     if (!chosen) return showToast(t('joinReq.noSchemes'));
+    if (!scheme) return showToast(t('joinReq.noSchemes'));
     if (fee > 0 && !collected) return showToast(t('reg.tickFirst'));
     try {
       const res = await register.mutateAsync({
@@ -96,12 +99,12 @@ export default function RegisterCustomerScreen() {
   }
 
   return (
-    <Screen onRefresh={() => { void config.refetch(); void schemes.refetch(); }} refreshing={config.isRefetching}>
+    <Screen onRefresh={() => { void schemes.refetch(); }} refreshing={schemes.isRefetching}>
       <View>
         <Text size={18} weight={800}>{t('reg.title')}</Text>
         <Text size={12} color="textMuted" style={{ marginTop: 3 }}>{t('reg.sub')}</Text>
       </View>
-      {config.isError ? <ErrorState onRetry={() => config.refetch()} /> : (
+      {schemes.isError ? <ErrorState onRetry={() => schemes.refetch()} /> : (
         <Card radius={16} padding={16}>
           <Text size={11} weight={700} color="textMuted" style={{ marginBottom: 6 }}>{t('joinReq.scheme')}</Text>
           {schemes.isLoading ? <SkeletonList rows={2} height={44} /> : items.length === 0 ? (
@@ -126,8 +129,8 @@ export default function RegisterCustomerScreen() {
           <Field label={t('reg.notes')} value={notes} onChangeText={setNotes} maxLength={2000} multiline numberOfLines={4} hint={t('reg.notesHint')} />
 
           <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.surfaceBorder, paddingTop: 12, marginTop: 4 }}>
-            <Text size={12} color="textMuted">{t('reg.fee')}</Text>
-            <Text size={20} weight={800}>{config.isLoading ? '…' : formatRs(fee, { decimals: 0 })}</Text>
+            <Text size={12} color="textMuted">{t('reg.fee', { period })}</Text>
+            <Text size={20} weight={800}>{schemes.isLoading ? '…' : formatRs(fee, { decimals: 0 })}</Text>
             {fee > 0 ? (
               <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: collected }} accessibilityLabel={t('reg.collected', { amount: formatRs(fee, { decimals: 0 }) })}
                 onPress={() => setCollected((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, marginTop: 8 }}>

@@ -11,13 +11,14 @@ import si from '@/i18n/si.json';
 
 const receipt = (over: Partial<RegistrationReceipt> = {}): RegistrationReceipt => ({
   receipt_number: 'MF-00007', issued_at: '2026-12-25T10:05:00.000Z', company_name: 'Fake Shop', branch_name: 'Colombo Main', customer_name: 'Fake Customer',
-  member_no: 'NP-12', scheme_name: 'Gold Saver', fee_amount: 1000, agent_name: 'Fake Agent', agent_code: 'MAIN-01', collected_by: 'Fake Agent', ...over,
+  member_no: 'NP-12', scheme_name: 'Gold Saver', fee_amount: 2000, cycle_no: 1, frequency: 'monthly', agent_name: 'Fake Agent', agent_code: 'MAIN-01', collected_by: 'Fake Agent', ...over,
 });
 
-describe('membership fee receipt', () => {
-  it('shows company, branch, receipt no, customer, user id, scheme, agent, the fee, and fits 58mm paper', () => {
+describe('first contribution receipt', () => {
+  it('shows company, branch, receipt no, customer, user id, scheme, agent, the first contribution (cycle and period), and fits 58mm paper', () => {
     const text = buildMembershipReceiptText(receipt(), { phone: '0112345678', tin: 'TIN-1' });
-    for (const s of ['FAKE SHOP', 'Colombo Main', 'Tel: 0112345678', 'Reg: TIN-1', 'MEMBERSHIP FEE RECEIPT', 'MF-00007', 'Fake Customer', 'User ID   : NP-12', 'Gold Saver', 'Fake Agent (MAIN-01)', 'Membership fee', 'Rs  1,000', 'PAID - CASH RECEIVED']) expect(text).toContain(s);
+    for (const s of ['FAKE SHOP', 'Colombo Main', 'Tel: 0112345678', 'Reg: TIN-1', 'FIRST CONTRIBUTION RECEIPT', 'MF-00007', 'Fake Customer', 'User ID   : NP-12', 'Gold Saver', 'Fake Agent (MAIN-01)', 'Cycle 1 (monthly)', 'First contribution', 'Rs  2,000', 'PAID - CASH RECEIVED']) expect(text).toContain(s);
+    expect(buildMembershipReceiptText(receipt({ cycle_no: 1, frequency: 'weekly', fee_amount: 500 }))).toContain('Cycle 1 (weekly)');
     expect(text).toContain('2026-12-25  03:35 PM'); // Sri Lanka time, whatever the phone's timezone is
     expect(Math.max(...text.split('\n').map((l) => l.length))).toBeLessThanOrEqual(RECEIPT_WIDTH);
   });

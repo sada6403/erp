@@ -1,7 +1,8 @@
-// M7: an agent registers a Smart Buy customer and collects the membership fee.
-//   - the fee is a POS setting (default 1000); the payment tick is a SERVER gate (no tick = nothing created, nothing texted)
+// M7: an agent registers a Smart Buy customer and collects the scheme's FIRST-period contribution.
+//   - the amount is the chosen scheme's contribution_amount (no separate fee); the payment tick is a SERVER gate (no tick = nothing created, nothing texted)
 //   - on completion: customer + member + app login + registration row (collected by that agent, meeting notes), then TWO texts in order
-//     (customer_invite with user id + temporary password, then membership_receipt); a retry never repeats them
+//     (customer_invite with user id + temporary password, then membership_receipt = the contribution receipt); the first contribution is a chit_contributions
+//     row (cycle 1, pending verification, collected by that agent); a retry never repeats them
 //   - the receipt carries the right content and never the password
 //   - managers / admin see registrations, fees and notes only inside their own scope (no cross-branch leak)
 // FAKE people, fake numbers, fake money only. The tenant is a throw-away test tenant; what is created here is removed afterwards.
@@ -12,7 +13,7 @@ import { readFileSync } from 'node:fs'
 import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise'
 import { commitImport } from '../lib/app/staffImportLib'
 import { hashPassword } from '../lib/app/security'
-import { membershipFee, ownReceipt, registerMember } from '../lib/app/memberRegLib'
+import { ownReceipt, registerMember } from '../lib/app/memberRegLib'
 import { buildReport, resolveRange } from '../lib/app/staffReportLib'
 import { processDue, saveSettings, saveTemplate, type Q } from '../lib/sms/smsService'
 import { decryptSecret } from '../lib/sms/tokenVault'
@@ -24,6 +25,7 @@ const seed = JSON.parse(readFileSync(process.env.SEED_FILE as string, 'utf8'))
 const V1 = `${seed.base_url}/api/app/v1`
 const PW = 'Test@1234'
 let conn: Connection, q: Q, company: never
+let scheme2 = '', schemeFree = '' // 24,000 over 12 months = 2,000 first month; a scheme with nothing to collect
 const rows = async (sql: string, v: unknown[] = []) => (await conn.query<RowDataPacket[]>(sql, v))[0]
 const ip = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`
 async function call(method: string, p: string, o: { token?: string; body?: unknown; pos?: boolean; appKey?: string } = {}) {
@@ -62,7 +64,6 @@ async function appUser(agentId: string, phone: string) {
   assert.equal(login.status, 200, JSON.stringify(login.json))
   return login.json.tokens.access_token as string
 }
-const setFee = async (v: string) => { await conn.query(`INSERT INTO app_settings (id, setting_key, value) VALUES ('smartbuy_membership_fee','smartbuy_membership_fee',?) ON DUPLICATE KEY UPDATE value = VALUES(value)`, [v]) }
 const counts = async () => ({
   customers: (await rows(`SELECT COUNT(*) n FROM customers`))[0].n as number, members: (await rows(`SELECT COUNT(*) n FROM chit_members`))[0].n as number,
   users: (await rows(`SELECT COUNT(*) n FROM app_users`))[0].n as number, regs: (await rows(`SELECT COUNT(*) n FROM smartbuy_registrations`))[0].n as number,
@@ -82,7 +83,7 @@ before(async () => {
     return { query: async (sql: string, v?: unknown[]) => ({ rows: (await c.query(sql, v))[0] as unknown[] }), release: () => { void c.end() } }
   } }) } as never
   await call('GET', '/admin/app-features', { pos: true }) // makes sure the cloud tables exist
-  await call('GET', '/agent/registrations/config', { token: 'x' }) // first touch of the schema (401 is fine)
+  await call('GET', '/agent/registrations', { token: 'x' }) // first touch of the schema (401 is fine)
   A = (await rows(`SELECT id FROM branches WHERE name = 'Colombo Main'`))[0].id
   K = (await rows(`SELECT id FROM branches WHERE name = 'Kandy'`))[0].id
   const c = await commitImport(company, 'Test Admin', Object.values(PEOPLE))
@@ -91,6 +92,9 @@ before(async () => {
   scheme = randomUUID()
   await conn.query(`INSERT INTO chit_schemes (id, scheme_number, name, branch_id, member_count, cycle_count, frequency, contribution_amount, chit_value, start_date, late_payment_days, status) VALUES (?,?,?,?,50,5,'monthly',1000,5000,'2026-01-01',5,'active')`,
     [scheme, `M7-${scheme.slice(0, 6)}`, 'M7 Scheme', A])
+  scheme2 = randomUUID(); schemeFree = randomUUID()
+  await conn.query(`INSERT INTO chit_schemes (id, scheme_number, name, branch_id, member_count, cycle_count, frequency, contribution_amount, chit_value, start_date, late_payment_days, status) VALUES (?,?,?,?,50,12,'monthly',2000,24000,'2026-01-01',5,'active')`, [scheme2, `M7-${scheme2.slice(0, 6)}`, 'M7 24k plan', A])
+  await conn.query(`INSERT INTO chit_schemes (id, scheme_number, name, branch_id, member_count, cycle_count, frequency, contribution_amount, chit_value, start_date, late_payment_days, status) VALUES (?,?,?,?,50,5,'weekly',0,0,'2026-01-01',5,'active')`, [schemeFree, `M7-${schemeFree.slice(0, 6)}`, 'M7 Free plan', A])
   await saveSettings(q, { provider: 'textlk', enabled: true, sender_id: 'TKShop', token: 'tk_live_0123456789abcd', unit_cost: 1.5, low_balance_units: 10 }, 'test')
   await saveTemplate(q, 'customer_invite', { enabled: true }, 'test')
   await saveTemplate(q, 'membership_receipt', { enabled: true }, 'test')
@@ -110,8 +114,10 @@ after(async () => {
   await del(`DELETE FROM app_users WHERE id IN (?)`, [...made.users, ...regs.map(r => r.app_user_id)])
   await del(`DELETE FROM customers WHERE id IN (?)`, regs.map(r => r.customer_id))
   await conn.query(`DELETE FROM smartbuy_registrations`)
-  await conn.query(`DELETE FROM chit_members WHERE scheme_id = ?`, [scheme])
-  await conn.query(`DELETE FROM chit_schemes WHERE id = ?`, [scheme])
+  await conn.query(`DELETE FROM app_collections WHERE contribution_id IN (SELECT id FROM chit_contributions WHERE scheme_id IN (?,?,?))`, [scheme, scheme2, schemeFree])
+  await conn.query(`DELETE FROM chit_contributions WHERE scheme_id IN (?,?,?)`, [scheme, scheme2, schemeFree])
+  await conn.query(`DELETE FROM chit_members WHERE scheme_id IN (?,?,?)`, [scheme, scheme2, schemeFree])
+  await conn.query(`DELETE FROM chit_schemes WHERE id IN (?,?,?)`, [scheme, scheme2, schemeFree])
   await conn.query(`DELETE FROM sms_log WHERE event_key IN ('customer_invite','membership_receipt')`)
   await conn.query(`DELETE FROM app_settings WHERE setting_key = 'smartbuy_membership_fee'`)
   await conn.query(`DELETE FROM audit_logs WHERE action IN ('smartbuy_member_registered','staff_import_row','staff_import_committed')`)
@@ -122,18 +128,24 @@ after(async () => {
   await conn.end()
 })
 
-test('MR-01 the membership fee is a POS setting: default Rs 1000, changeable, a bad value falls back to 1000, and a stale fee on the form is refused', async () => {
-  assert.equal(await membershipFee(company), 1000)
-  assert.equal((await call('GET', '/agent/registrations/config', { token: tokens.foA1 })).json.membership_fee, 1000)
-  await setFee('1500'); assert.equal((await call('GET', '/agent/registrations/config', { token: tokens.foA1 })).json.membership_fee, 1500)
-  await setFee('abc'); assert.equal(await membershipFee(company), 1000)
-  await setFee('-5'); assert.equal(await membershipFee(company), 1000)
-  await setFee('1500')
+test('MR-01 the amount is the chosen scheme\'s first-period contribution (24,000 over 12 months = 2,000), not a fixed fee; a wrong or stale amount is refused', async () => {
   const before = await counts()
-  // the form still shows 1000: refused, nothing created
-  await assert.rejects(registerMember(company, ctxOf(ids.foA1), body({ fee_amount: 1000 })), (e: any) => e.status === 409 && e.code === 'FEE_CHANGED')
-  assert.deepEqual(await counts(), before)
-  await setFee('1000')
+  // the form must show the scheme's own amount: 1000 is wrong for the 2,000 plan
+  await assert.rejects(registerMember(company, ctxOf(ids.foA1), body({ scheme_id: scheme2, fee_amount: 1000 })), (e: any) => e.status === 409 && e.code === 'FEE_CHANGED' && /2,000/.test(e.message))
+  await assert.rejects(registerMember(company, ctxOf(ids.foA1), body({ scheme_id: scheme2, fee_amount: undefined })), (e: any) => e.status === 409 && e.code === 'FEE_CHANGED')
+  await assert.rejects(registerMember(company, ctxOf(ids.foA1), body({ scheme_id: randomUUID() })), (e: any) => e.status === 404)
+  assert.deepEqual(await counts(), before, 'nothing was created')
+  // the correct amount registers, and the receipt/contribution carry 2,000 (not 1000)
+  const ok = await registerMember(company, ctxOf(ids.foA1), body({ scheme_id: scheme2, fee_amount: 2000, full_name: 'Fake Customer Plan' }))
+  assert.equal(ok.receipt.fee_amount, 2000); assert.equal(ok.receipt.cycle_no, 1); assert.equal(ok.receipt.frequency, 'monthly')
+  const c = (await rows(`SELECT * FROM chit_contributions WHERE id = ?`, [ok.id]))[0]
+  assert.equal(Number(c.amount), 2000); assert.equal(c.scheme_id, scheme2)
+  // the scheme amount changed while the form was open: refused, nothing more is created
+  await conn.query(`UPDATE chit_schemes SET contribution_amount = 2500 WHERE id = ?`, [scheme2])
+  const mid = await counts()
+  await assert.rejects(registerMember(company, ctxOf(ids.foA1), body({ scheme_id: scheme2, fee_amount: 2000 })), (e: any) => e.status === 409 && e.code === 'FEE_CHANGED')
+  assert.deepEqual(await counts(), mid)
+  await conn.query(`UPDATE chit_schemes SET contribution_amount = 2000 WHERE id = ?`, [scheme2])
 })
 
 test('MR-02 the payment tick gate: without payment_collected: true nothing is created and nothing is texted', async () => {
@@ -158,9 +170,14 @@ test('MR-03 a ticked registration creates the member, the login and the row (col
   assert.equal(res.invite_sms, 'queued'); assert.equal(res.receipt_sms, 'queued')
   const reg = (await rows(`SELECT * FROM smartbuy_registrations WHERE id = ?`, [regA1]))[0]
   assert.equal(reg.agent_id, ids.foA1); assert.equal(reg.collected_by_agent_id, ids.foA1); assert.equal(Number(reg.payment_collected), 1)
-  assert.equal(Number(reg.fee_amount), 1000); assert.equal(reg.branch_id, A); assert.equal(reg.notes, 'Prefers weekend visits. Has a small shop.')
+  assert.equal(Number(reg.fee_amount), 1000); assert.equal(Number(reg.cycle_no), 1); assert.equal(reg.contribution_id, regA1); assert.equal(reg.branch_id, A); assert.equal(reg.notes, 'Prefers weekend visits. Has a small shop.')
   assert.match(String(reg.receipt_number), /^MF-\d{5}$/); assert.ok(reg.collected_at)
   assert.ok(reg.nic_hmac && !JSON.stringify(reg).includes('199912345671'), 'the NIC is kept as a hash only')
+  // the first contribution: cycle 1, cash, collected by THIS agent, waiting for the branch to verify, in the agent's collection list
+  const con = (await rows(`SELECT * FROM chit_contributions WHERE id = ?`, [regA1]))[0]
+  assert.equal(con.member_id, res.member_id); assert.equal(con.scheme_id, scheme); assert.equal(Number(con.cycle_no), 1); assert.equal(Number(con.amount), 1000)
+  assert.equal(con.method, 'cash'); assert.equal(con.status, 'pending_verification'); assert.equal(con.collected_by_agent_id, ids.foA1); assert.equal(con.receipt_number, reg.receipt_number)
+  assert.equal((await rows(`SELECT 1 FROM app_collections WHERE contribution_id = ? AND agent_id = ?`, [regA1, ids.foA1])).length, 1)
   const mem = (await rows(`SELECT * FROM chit_members WHERE id = ?`, [res.member_id]))[0]
   assert.equal(mem.agent_id, ids.foA1); assert.equal(mem.scheme_id, scheme); assert.equal(mem.status, 'active'); assert.equal(mem.enrolled_branch_id, A)
   const user = (await rows(`SELECT * FROM app_users WHERE id = ?`, [reg.app_user_id]))[0]
@@ -175,10 +192,10 @@ test('MR-03 a ticked registration creates the member, the login and the row (col
   assert.ok(invite.includes(`User ID: ${noA1}`)); pwA1 = /password: (\S+)/.exec(invite)![1]; assert.ok(pwA1.length >= 8)
   sent.length = 0
   await processDue(q, { provider: fake })
-  const mine = sent.filter(s => /NP-|MF-/.test(s.message))
+  const mine = sent.filter(s => s.message.includes(noA1) || s.message.includes(String(reg.receipt_number)))
   assert.equal(mine.length, 2)
   assert.ok(mine[0].message.includes(`User ID: ${noA1}`), 'the login text goes first')
-  assert.ok(mine[1].message.includes('Rs 1,000.00') && mine[1].message.includes(String(reg.receipt_number)) && mine[1].message.includes('M7 Scheme'), 'then the fee receipt text')
+  assert.ok(mine[1].message.includes('first contribution Rs 1,000.00') && mine[1].message.includes(String(reg.receipt_number)) && mine[1].message.includes('M7 Scheme'), 'then the contribution receipt text')
   assert.ok(!mine[1].message.includes(pwA1), 'the receipt text never carries the password')
   // the password is nowhere at rest: not in the log after sending, not in the audit log, not in the row
   const everything = JSON.stringify([await rows(`SELECT * FROM sms_log`), await rows(`SELECT * FROM audit_logs WHERE action = 'smartbuy_member_registered'`), reg, user])
@@ -199,6 +216,7 @@ test('MR-04 a retry (same client_event_id, also two at once) returns the same re
   assert.equal((await rows(`SELECT 1 FROM smartbuy_registrations WHERE client_event_id = ?`, [b.client_event_id])).length, 1)
   assert.equal((await rows(`SELECT 1 FROM sms_log WHERE dedupe_key LIKE ?`, [`%reg:${again.id}`])).length, 2, 'still exactly two texts')
   assert.equal((await rows(`SELECT 1 FROM chit_members WHERE customer_id = ?`, [again.customer_id])).length, 1)
+  assert.equal((await rows(`SELECT 1 FROM chit_contributions WHERE member_id = ?`, [again.member_id])).length, 1, 'one first contribution, however many taps')
 })
 
 test('MR-05 duplicates: the same person twice in a scheme and the same NIC twice are refused; an existing app account keeps its password', async () => {
@@ -237,7 +255,7 @@ test('MR-05 duplicates: the same person twice in a scheme and the same NIC twice
 test('MR-06 receipt content: company, branch, receipt no, customer, user id, scheme, fee, collecting agent; no password; only the agent who made it can fetch it', async () => {
   const dto = await ownReceipt(company, ctxOf(ids.foA1), regA1)
   assert.equal(dto.company_name, 'Test Shop'); assert.equal(dto.branch_name, 'Colombo Main'); assert.equal(dto.customer_name, 'Fake Customer One')
-  assert.equal(dto.member_no, noA1); assert.equal(dto.scheme_name, 'M7 Scheme'); assert.equal(dto.fee_amount, 1000)
+  assert.equal(dto.member_no, noA1); assert.equal(dto.scheme_name, 'M7 Scheme'); assert.equal(dto.fee_amount, 1000); assert.equal(dto.cycle_no, 1); assert.equal(dto.frequency, 'monthly')
   assert.equal(dto.agent_name, 'Test Officer A1'); assert.equal(dto.collected_by, 'Test Officer A1'); assert.match(dto.receipt_number, /^MF-\d{5}$/); assert.ok(dto.issued_at)
   assert.ok(!JSON.stringify(dto).includes(pwA1))
   const http = await call('GET', `/agent/registrations/${regA1}/receipt`, { token: tokens.foA1 })
@@ -294,12 +312,11 @@ test('MR-07 dashboards: onboarded count and fees per agent, scope-enforced (offi
   assert.equal((await call('GET', '/admin/staff/registrations', { appKey: 'x' })).status, 401)
 })
 
-test('MR-08 no fee, no gate: with the fee set to 0 the registration needs no tick and no receipt text; the login text still goes', async () => {
-  await setFee('0')
-  const r = await registerMember(company, ctxOf(ids.foA1), body({ payment_collected: false, fee_amount: 0, full_name: 'Fake Customer Free' }))
+test('MR-08 nothing to collect, no gate: a scheme whose first contribution is 0 needs no tick and sends no receipt text; the login text still goes', async () => {
+  const r = await registerMember(company, ctxOf(ids.foA1), body({ scheme_id: schemeFree, payment_collected: false, fee_amount: 0, full_name: 'Fake Customer Free' }))
   assert.equal(r.created, true); assert.equal(r.receipt_sms, 'no_fee'); assert.equal(r.invite_sms, 'queued')
-  const reg = (await rows(`SELECT fee_amount, payment_collected, collected_by_agent_id FROM smartbuy_registrations WHERE id = ?`, [r.id]))[0]
-  assert.equal(Number(reg.fee_amount), 0); assert.equal(Number(reg.payment_collected), 0); assert.equal(reg.collected_by_agent_id, null)
+  const reg = (await rows(`SELECT fee_amount, payment_collected, collected_by_agent_id, contribution_id FROM smartbuy_registrations WHERE id = ?`, [r.id]))[0]
+  assert.equal(Number(reg.fee_amount), 0); assert.equal(Number(reg.payment_collected), 0); assert.equal(reg.collected_by_agent_id, null); assert.equal(reg.contribution_id, null)
   assert.equal((await rows(`SELECT 1 FROM sms_log WHERE event_key = 'membership_receipt' AND dedupe_key LIKE ?`, [`%reg:${r.id}`])).length, 0)
-  await setFee('1000')
+  assert.equal((await rows(`SELECT 1 FROM chit_contributions WHERE member_id = ?`, [r.member_id])).length, 0)
 })

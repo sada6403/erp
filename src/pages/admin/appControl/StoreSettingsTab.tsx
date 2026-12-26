@@ -52,9 +52,6 @@ export default function StoreSettingsTab() {
         <p className="text-xs text-slate-500 mt-1">Older versions are asked to update. Used only until a version is saved under App Versions; after that, App Versions decides.</p></div>
       <div><label className="text-xs text-slate-400">App download link (used in invites)</label>
         <input className="input mt-1" placeholder="https://" value={s.download_link} onChange={e => set('download_link', e.target.value)} /></div>
-      <div><label className="text-xs text-slate-400" htmlFor="store-member-fee">Smart Buy membership fee (Rs.)</label>
-        <input id="store-member-fee" className="input mt-1" type="number" min={0} value={s.smartbuy_membership_fee ?? '1000'} onChange={e => set('smartbuy_membership_fee', e.target.value)} />
-        <p className="text-xs text-slate-500 mt-1">Collected in cash by the agent when they register a Smart Buy customer in the app. 0 means no fee.</p></div>
       <div><label className="text-xs text-slate-400" htmlFor="store-eta">Delivery date on new orders (days)</label>
         <input id="store-eta" className="input mt-1" type="number" min={0} max={90} value={s.estimated_delivery_days} onChange={e => set('estimated_delivery_days', e.target.value)} />
         <p className="text-xs text-slate-500 mt-1">The expected date shown at checkout and on the order. 0 or blank shows no date.</p></div>

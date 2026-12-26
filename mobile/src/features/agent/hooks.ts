@@ -59,12 +59,6 @@ export function useMemberDraws(id: string | undefined) {
   return useQuery({ queryKey: qk.agent.memberDraws(id ?? ''), queryFn: () => agentApi.memberDraws(id as string), enabled });
 }
 
-/** M7: the membership fee set in the POS (read before the form is shown; the server re-checks it on submit). */
-export function useRegistrationConfig() {
-  const enabled = useSessionStore(selectHasRole('agent'));
-  return useQuery({ queryKey: qk.agent.registrationConfig, queryFn: () => agentApi.registrationConfig(), enabled, staleTime: 5 * 60_000 });
-}
-
 /** M7: complete a registration. The caller passes the same client_event_id on a retry, so a dropped connection never registers twice. */
 export function useRegisterMember() {
   const qc = useQueryClient();

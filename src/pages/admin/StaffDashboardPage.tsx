@@ -87,7 +87,7 @@ export default function StaffDashboardPage() {
         <Card label="Sales" value={`Rs ${money(t.sales_amount)}`} sub={`${t.invoices} bills · ${t.orders} orders`} />
         <Card label="Collected" value={`Rs ${money(t.collections)}`} sub={t.collections_waiting ? `Rs ${money(t.collections_waiting)} waiting approval` : undefined} />
         <Card label="Achieved vs target" value={`Rs ${money(t.achieved)}`} sub={t.target ? `Target Rs ${money(t.target)}${t.achievement_pct != null ? ` · ${t.achievement_pct}%` : ''}` : 'No target set'} />
-        <Card label="Smart Buy sign-ups" value={String(t.sb_registered ?? 0)} sub={`Fees Rs ${money(t.sb_fees ?? 0)}`} />
+        <Card label="Smart Buy sign-ups" value={String(t.sb_registered ?? 0)} sub={`First payments Rs ${money(t.sb_fees ?? 0)}`} />
         <Card label="Overdue members" value={String(t.overdue)} sub="as of now" />
         <Card label="People" value={String(t.people)} sub={`${t.members} members · ${t.new_members} new`} />
       </div>
@@ -117,7 +117,7 @@ export default function StaffDashboardPage() {
       <div className="card overflow-x-auto">
         <div className="px-3 pt-3 text-sm font-medium">Smart Buy customers registered by agents</div>
         <table className="w-full text-sm" aria-label="Smart Buy registrations">
-          <thead><tr className="table-header"><th className="table-cell text-left">Date</th><th className="table-cell text-left">Agent</th><th className="table-cell text-left">Customer</th><th className="table-cell text-left">Scheme</th><th className="table-cell text-right">Fee</th><th className="table-cell text-left">Receipt</th><th className="table-cell text-left">Meeting notes</th></tr></thead>
+          <thead><tr className="table-header"><th className="table-cell text-left">Date</th><th className="table-cell text-left">Agent</th><th className="table-cell text-left">Customer</th><th className="table-cell text-left">Scheme</th><th className="table-cell text-right">First payment</th><th className="table-cell text-left">Receipt</th><th className="table-cell text-left">Meeting notes</th></tr></thead>
           <tbody>{regs.map(r => <tr key={r.id}>
             <td className="table-cell text-xs">{(r.created_at ?? '').slice(0, 10)}</td>
             <td className="table-cell">{r.agent_name}<div className="text-xs text-slate-500">{r.branch_name ?? ''}</div></td>
