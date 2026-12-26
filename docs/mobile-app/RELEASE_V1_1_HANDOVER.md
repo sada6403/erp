@@ -40,9 +40,10 @@ Do not set `SMS_DISABLE_DRAIN` in production (test-only switch that stops the qu
 4. **Backend deploy** (merge `release/v1.1` to `main`; only `main` auto-deploys on a push to `backend/`): section 5. Check: `/api/health`, one POS sync, `GET /api/app/v1/status` with the real App Key, pm2 logs quiet for 5 minutes.
 5. **Text.lk token + enable SMS events** in the POS (Admin -> App Control -> SMS): enter the token (stored encrypted, only the last 4 characters are ever shown), set the sender ID, press **Test send to your own number**, then switch the gateway on and enable the events in section 7. Until then the app says "login SMS could not be sent, ask the office" and nothing is texted.
 6. **Admin alert numbers** (Online Store settings in the POS): the phone numbers that get the new-order text and the POS bell. Leave blank to keep alerts off.
-7. **Smart Buy first payments**: nothing to switch on. Existing schemes use their own first-period amount.
-8. **Arm the scheduler** (stop-and-ask item): push scheduler (`APP_PUSH_ENABLED`, FCM/Expo credentials) and the `/cron/sms-reminders` cron. Do not arm both on the same day as the deploy.
-9. **Signed Play build** (section 6), internal testing track, then production.
+7. **SMS languages** (POS -> App Control -> SMS -> "Languages in every SMS"): default is English + Tamil, which keeps each text to 3-4 SMS units. Sinhala is a tick-box; turning it on needs no rebuild (the Sinhala template fields are kept). The unit/cost estimate follows the setting.
+8. **Smart Buy first payments**: nothing to switch on. Existing schemes use their own first-period amount.
+9. **Arm the scheduler** (stop-and-ask item): push scheduler (`APP_PUSH_ENABLED`, FCM/Expo credentials) and the `/cron/sms-reminders` cron. Do not arm both on the same day as the deploy.
+10. **Signed Play build** (section 6), internal testing track, then production.
 
 ## 3. Rollback
 
@@ -63,7 +64,7 @@ npm run build:win          # tsc electron + vite build + electron-builder --win
 Output: `release/Enterprise POS ERP Setup 2.12.0.exe`, its `.blockmap`, and `release/latest.yml`.
 
 Built locally on 2026-12-26 from `release/v1.1` (not signed with a code-signing certificate, same as earlier releases; not published):
-size 96,491,854 bytes, SHA-256 `4588c28d0188a83f156e7d68d5e1a5c080da5dec0dda9d7b994cf3509afe79db`.
+size 96,386,916 bytes, SHA-256 `dc3be4647f38a34282dfb8174c3093f68a3426774ca8cc12c44c4d094cf2330b` (rebuilt from commit `d0bf812`).
 Copies are in `Claude outputs/v1.1-release-2026-12-26/` in the main checkout (untracked). Rebuild from the final merged commit before publishing if anything changes after this build.
 
 Publish (Moni's go only). The updater polls the IP form of the URL, the human download page uses the domain,
@@ -110,11 +111,25 @@ legacy `BLUETOOTH` for Android 11 and older. `BLUETOOTH_SCAN`, `BLUETOOTH_ADVERT
 the app prints only to a printer the user already paired in phone settings. Declare "nearby devices" for the
 receipt printer in the permissions form. `npm run check:play-manifest` passes on the merged manifest.
 
+Exact commands for the signed build (run by Moni on the machine that holds the keystore; never paste passwords here):
+
+```
+cd "<repo>\mobile"
+git checkout release/v1.1 && git pull          # or the merged main commit
+npx eas-cli@latest login                        # once
+npx eas-cli@latest env:list production          # API_BASE_URL, APP_KEY, GOOGLE_SERVICES_FILE must exist
+.\scripts\compare-upload-key.ps1                # fingerprint of C:\secure\nf-keys\nf-upload-NEW.jks (alias nf-upload) must match Play's upload key
+.\scripts\build-production.ps1                  # tsc + jest + eas build --platform android --profile production (versionCode 9, 1.1.0)
+npm run check:play-manifest                      # after a local prebuild, if you build locally instead of on EAS
+```
+
+The Bluetooth printer module (`mobile/modules/bt-printer/android`) is now tracked in git (it was ignored before, so a clean EAS build had no printer support). A fresh checkout builds it without extra steps.
+
 ## 7. SMS events to enable (POS -> App Control -> SMS), in this order
 
 1. `customer_invite` (login text when an agent registers a customer)
 2. `membership_receipt` (first-payment receipt text; always sent after the invite)
-3. `wallet_spend_otp` (6-digit code, 5 minutes, trilingual; without it the wallet cannot be used and the customer is told to pay on delivery)
+3. `wallet_spend_otp` (6-digit code, 5 minutes, English + Tamil by default; without it the wallet cannot be used and the customer is told to pay on delivery)
 4. `order_admin_alert` (new app order text to the admin alert numbers and the agent)
 5. `wallet_credited` (optional)
 
@@ -126,4 +141,6 @@ in the app (Settings -> Notification settings); transactional texts (codes, bill
 - First contributions collected at registration skip Agent Cash, so there is no `agent_remittances` record for them (they are visible read-only in "Collected by agents").
 - Masked-NIC retention rule, PR #2 login changes, ONL-1001 numbering, cron secret rotation, M3 agent gaps, branch-order fix, desktop version placeholder, Tamil/Sinhala native-speaker review, the removed POS "Smart Buy membership fee" setting.
 - Integration suites `sales-force`, `agent-collections` and `tk-pos-to-app` only run against a staging seed and were not run.
+- Printing to a physical Bluetooth printer is not verified: the code path was exercised on a real phone (permission prompt, Bluetooth-off message, out-of-range message) but no printer was in range. Test one receipt print on the first real device before announcing it.
+- After a token refresh, an error on the retried request used to sign the user out; fixed in `d0bf812` (regression test in `mobile/__tests__/apiClient.test.ts`). Re-verify on the final APK that a wrong/expired wallet code shows its message instead of the login screen.
 - `tests/sync-tz.test.mjs` is a known failure (timezone cursor test).
