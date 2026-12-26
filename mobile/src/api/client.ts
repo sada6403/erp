@@ -147,14 +147,12 @@ export function createApiClient(opts: ApiClientOptions): AxiosInstance {
 
       if (!canRefresh || !config) throw appError;
 
+      let fresh: StoredTokens;
       try {
         refreshing ??= refreshTokens().finally(() => {
           refreshing = null;
         });
-        const fresh = await refreshing;
-        config._retried = true;
-        config.headers.set('Authorization', `Bearer ${fresh.accessToken}`);
-        return await instance.request(config);
+        fresh = await refreshing;
       } catch (refreshErr) {
         const e = toAppError(refreshErr);
         // A dead phone line must not log the user out; only a rejected refresh token does.
@@ -165,6 +163,11 @@ export function createApiClient(opts: ApiClientOptions): AxiosInstance {
         }
         throw e;
       }
+      // The retry is OUTSIDE the try above: when the refresh worked, whatever the retried request answers (a 400 "code expired", a 404, a 409...)
+      // is that request's own error and must never sign the user out. (Before, every error of the retried request ended the session.)
+      config._retried = true;
+      config.headers.set('Authorization', `Bearer ${fresh.accessToken}`);
+      return await instance.request(config);
     },
   );
 

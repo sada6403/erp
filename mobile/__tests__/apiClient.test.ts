@@ -65,6 +65,19 @@ describe('api client', () => {
     expect(calls.filter((c) => c.includes('/auth/refresh'))).toHaveLength(1);
   });
 
+  it('a normal error from the RETRIED request (400 code expired, 404, 409) does not sign the user out', async () => {
+    for (const [status, code] of [[400, 'WALLET_OTP_EXPIRED'], [404, 'NOT_FOUND'], [409, 'SCHEME_FULL'], [500, 'INTERNAL']] as const) {
+      const { client, tokens, onSessionExpired } = setup((c) => {
+        if (c.url === '/auth/refresh') return ok(c, { access_token: 'new-a', refresh_token: 'new-r', expires_in: 900, user: {} });
+        if (c.headers.get('Authorization') === 'Bearer new-a') return fail(c, status, code);
+        return fail(c, 401, 'TOKEN_EXPIRED');
+      });
+      await expect(client.post('/orders', {})).rejects.toMatchObject({ status, code });
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      expect(tokens.current).toEqual({ accessToken: 'new-a', refreshToken: 'new-r' }); // still signed in, with the rotated tokens
+    }
+  });
+
   it('signs the user out when the refresh token itself is rejected', async () => {
     const { client, tokens, onSessionExpired } = setup((c) => (c.url === '/auth/refresh' ? fail(c, 401, 'UNAUTHORIZED') : fail(c, 401, 'TOKEN_EXPIRED')));
     await expect(client.get('/orders')).rejects.toBeInstanceOf(AppApiError);
