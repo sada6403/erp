@@ -75,6 +75,8 @@ export const SMS_EVENTS: SmsEventDef[] = [
 
   { key: 'wallet_credited', group: 'Wallet', label: 'Wallet credited (refund / prize)', category: 'transactional', vars: ['amount', 'balance'],
     defaults: T('Rs {amount} added to your wallet. Balance Rs {balance}.', 'ரூ {amount} வாலட்டில் சேர்க்கப்பட்டது. இருப்பு ரூ {balance}.', 'පසුම්බියට රු {amount} එක් විය. ශේෂය රු {balance}.') },
+  { key: 'wallet_spend_otp', group: 'Wallet', label: 'Wallet spending code (OTP)', category: 'transactional', vars: ['code', 'minutes'],
+    defaults: T('Your wallet code is {code}. Valid {minutes} min. Share it only to spend your wallet balance.', 'உங்கள் வாலட் குறியீடு {code}. {minutes} நிமிடம் செல்லும். வாலட்டைப் பயன்படுத்த மட்டும் பகிருங்கள்.', 'ඔබේ පසුම්බි කේතය {code}. මිනිත්තු {minutes}ක් වලංගුයි. පසුම්බිය භාවිතයට පමණක් කියන්න.') },
   { key: 'wallet_debited', group: 'Wallet', label: 'Wallet used on a purchase', category: 'transactional', vars: ['amount', 'balance'],
     defaults: T('Rs {amount} used from your wallet. Balance Rs {balance}.', 'வாலட்டிலிருந்து ரூ {amount} பயன்படுத்தப்பட்டது. இருப்பு ரூ {balance}.', 'පසුම්බියෙන් රු {amount} භාවිතා විය. ශේෂය රු {balance}.') },
   // Sent to the agent (staff), not a customer: operational, so always sent unless the number is blacklisted.

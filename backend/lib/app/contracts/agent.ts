@@ -269,6 +269,8 @@ export interface ProxyOrderRequest {
   items: Array<{ product_id: string; variant_id?: string | null; quantity: number }>
   branch_id?: string
   wallet_amount?: number
+  /** The 6-digit code sent to the MEMBER's mobile (POST /agent/proxy/:session/wallet-otp); the customer reads it out. Required when wallet_amount > 0. */
+  wallet_otp?: string
   notes?: string
   expected_total?: number
   /** Delivery address when it differs from the one on the customer's record. */

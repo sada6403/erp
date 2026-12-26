@@ -639,6 +639,18 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
        INDEX idx_sb_reg_nic (nic_hmac),
        INDEX idx_sb_reg_updated (updated_at)
      )`,
+  // v1.1 B: the 6-digit code that must be typed before the Smart Buy wallet can be spent (SMS event wallet_spend_otp). Cloud-only; only a keyed hash of the code.
+  `CREATE TABLE IF NOT EXISTS wallet_spend_otps (
+       id CHAR(36) NOT NULL PRIMARY KEY,
+       customer_id VARCHAR(191) NOT NULL,
+       requested_by_user_id VARCHAR(191) NULL,
+       code_hash CHAR(64) NOT NULL,
+       attempts INT NOT NULL DEFAULT 0,
+       expires_at DATETIME NOT NULL,
+       used_at DATETIME NULL,
+       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       INDEX idx_wallet_otp_customer (customer_id, created_at)
+     )`,
   // the first-period contribution taken at registration (the chit_contributions row has the registration id)
   `ALTER TABLE smartbuy_registrations ADD COLUMN cycle_no INT NULL`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN contribution_id VARCHAR(191) NULL`,

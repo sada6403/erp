@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import mysql from 'mysql2/promise'
+import { plantOtp } from './_walletOtp.mjs'
 
 const seedFile = process.env.SEED_FILE || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.seed-output.json')
 if (!existsSync(seedFile)) throw new Error('Run `npm test` (fresh tenant) or `npm run seed:app` first.')
@@ -64,7 +65,13 @@ const session = async (m, nic = NIC_NEW, phone = m.phone) => {
   assert.equal(r.status, 201, JSON.stringify(r.json))
   return r.json.session_id
 }
-const order = (sid, body, key = randomUUID(), token = agent) => call('POST', `/agent/proxy/${sid}/orders`, { token, body, headers: { 'idempotency-key': key } })
+const order = async (sid, body, key = randomUUID(), token = agent) => {
+  if (body.wallet_amount > 0 && body.wallet_otp === undefined) { // spending the wallet needs the member's code; plant a known one
+    const [s] = await q('SELECT customer_id FROM agent_proxy_sessions WHERE id = ?', [sid])
+    if (s) body = { ...body, wallet_otp: (await plantOtp(db, s.customer_id)).code }
+  }
+  return call('POST', `/agent/proxy/${sid}/orders`, { token, body, headers: { 'idempotency-key': key } })
+}
 const clearInbox = async () => {
   await db.query(`DELETE FROM app_notifications WHERE user_id = ? AND title IN ('Order placed for your customer','Order confirmed','Order cancelled')`, [agentUserId]).catch(() => {})
 }
@@ -97,6 +104,7 @@ after(async () => {
   await del('customer_order_items', 'order_id', orderIds)
   await del('customer_orders', 'id', orderIds)
   await db.query('DELETE FROM smartbuy_wallet_holds WHERE customer_id IN (?)', [ids.customers]).catch(() => {})
+  await db.query('DELETE FROM wallet_spend_otps WHERE customer_id IN (?)', [ids.customers.length ? ids.customers : ['-']]).catch(() => {})
   await del('smartbuy_wallet_transactions', 'wallet_id', ids.wallets)
   await del('smartbuy_wallet', 'id', ids.wallets)
   await del('smartbuy_nic_verifiers', 'request_id', ids.joins)
@@ -305,6 +313,7 @@ test('BF-11 the customer\'s own checkout can pay with the wallet too (products o
   const quote = await call('POST', '/checkout/quote', { token: customerTok, body: { items: body.items } })
   assert.equal(quote.json.wallet.eligible, true)
   assert.ok(quote.json.wallet.max_usable >= 300)
+  body.wallet_otp = (await plantOtp(db, anula)).code
   const tooMuch = await call('POST', '/orders', { token: customerTok, body: { ...body, wallet_amount: 301 }, headers: { 'idempotency-key': randomUUID() } })
   assert.equal(tooMuch.status, 400)
   const r = await call('POST', '/orders', { token: customerTok, body, headers: { 'idempotency-key': randomUUID() } })
@@ -321,7 +330,9 @@ test('BF-11 the customer\'s own checkout can pay with the wallet too (products o
   assert.equal(Number(back[0].h), Number(before[0].h))
   // a customer with no wallet cannot use one
   const other = await login(seed.logins.other_customer.identifier)
-  const none = await call('POST', '/orders', { token: other, body, headers: { 'idempotency-key': randomUUID() } })
+  const oi = seed.logins.other_customer.identifier
+  const [{ customer_id: otherCustomerId }] = await q('SELECT customer_id FROM app_users WHERE phone = ? OR member_no = ? OR email = ? LIMIT 1', [oi, oi, oi])
+  const none = await call('POST', '/orders', { token: other, body: { ...body, wallet_otp: (await plantOtp(db, otherCustomerId)).code }, headers: { 'idempotency-key': randomUUID() } })
   assert.equal(none.status, 409); assert.equal(none.json.error.code, 'WALLET_INSUFFICIENT')
 })
 
@@ -329,11 +340,12 @@ test('BF-12 two orders at once that each fit the wallet but not together: exactl
   const sid = await session(fx.main) // 600 is free here (1000, less the 400 order from BF-09)
   const body = pending({ wallet_amount: 400 })
   const results = await Promise.all([order(sid, body), order(sid, body), order(sid, body)])
-  const won = results.filter(r => r.status === 201), lost = results.filter(r => r.status === 409)
+  const won = results.filter(r => r.status === 201), lost = results.filter(r => r.status === 409 || r.status === 400)
   assert.equal(won.length, 1, JSON.stringify(results.map(r => r.status)))
   assert.equal(lost.length, 2)
   for (const r of won) ids.orders.push(r.json.id)
-  assert.ok(lost.every(r => r.json.error.code === 'WALLET_INSUFFICIENT'))
+  // a code authorises one spend, so a loser either found the code already used or the money already reserved
+  assert.ok(lost.every(r => ['WALLET_INSUFFICIENT', 'OTP_INVALID'].includes(r.json.error.code)))
   const total = (await holds(fx.main.customer)).reduce((s, h) => s + Number(h.amount), 0)
   assert.ok(total <= 1000, `reserved ${total} of 1000`)
 })
@@ -376,4 +388,15 @@ test('BF-13 an admin can enter the NIC of a counter-added member (no join reques
   // A NIC that came from the member's own join request is never overwritten from the POS.
   assert.equal((await adminNic(fx.main.customer, 'PUT', { nic: '198811112222' })).status, 409)
   assert.equal((await verify(fx.main, NIC_NEW, fx.main.phone)).status, 201)
+})
+
+test('BF-14 the agent asks for the wallet code through a verified session; it goes to the member, never the agent; no SMS = no code', async () => {
+  await q('DELETE FROM wallet_spend_otps WHERE customer_id = ?', [fx.main.customer]) // the earlier orders left planted codes
+  const sid = await session(fx.main)
+  const none = await call('POST', `/agent/proxy/${sid}/wallet-otp`, { token: agent, body: {} })
+  assert.equal(none.status, 503, JSON.stringify(none.json)) // the test tenant's text gateway is off: nothing can be sent, so nothing is issued
+  assert.equal(none.json.error.code, 'SMS_UNAVAILABLE')
+  assert.equal((await q('SELECT 1 FROM wallet_spend_otps WHERE customer_id = ? AND used_at IS NULL', [fx.main.customer])).length, 0)
+  assert.equal((await call('POST', `/agent/proxy/${randomUUID()}/wallet-otp`, { token: agent, body: {} })).status, 403) // an unknown session says nothing more
+  assert.equal((await call('POST', `/agent/proxy/${sid}/wallet-otp`, { token: customerTok, body: {} })).status, 403)
 })

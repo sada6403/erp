@@ -20,6 +20,7 @@ import { ORDER_EVENT, smsOrderEvent } from '../sms/hooks'
 import type { Q as SmsQ } from '../sms/smsService'
 import { unitInfo } from './units'
 import { enqueueNotification } from './notify'
+import { checkWalletOtp, consumeWalletOtp } from './walletOtpLib'
 import type { EmailType } from './emailTemplates'
 
 export const CANCELLABLE: OrderStatus[] = ['pending', 'confirmed', 'processing', 'preparing', 'ready_for_delivery']
@@ -232,7 +233,7 @@ export interface ProxyCtx {
 export async function createOrder(
   company: AppCompany, user: AppUserCtx, body: Record<string, unknown>, idemKey: string, origin: string, proxy: ProxyCtx | null = null
 ): Promise<{ status: number; body: OrderDto }> {
-  only(body, ['items', 'branch_id', 'address_id', 'address', 'payment_method', 'notes', 'payment_reference', 'expected_total', 'wallet_amount'])
+  only(body, ['items', 'branch_id', 'address_id', 'address', 'payment_method', 'notes', 'payment_reference', 'expected_total', 'wallet_amount', 'wallet_otp'])
   const settings = await getSettings(company)
   if (!flag(settings.ordering_enabled)) fail(403, 'ORDERING_DISABLED', settings.maintenance_message || 'Ordering is paused right now.')
   const pm = body.payment_method
@@ -257,6 +258,11 @@ export async function createOrder(
   const existing = await company.tp.query<Record<string, unknown>>(
     `SELECT request_hash, response_status, response_body FROM app_request_receipts WHERE user_id = ? AND scope = ? AND idempotency_key = ?`, receiptWhere)
   if (existing.rows[0]) return replay(existing.rows[0], hash)
+
+  // Spending the wallet needs the 6-digit code sent to the customer's mobile (checked here, burned inside the transaction below).
+  // A replayed request returned above and never needs it again.
+  const otpOwner = proxy ? proxy.customerId : user.customerId
+  const otpRow = walletAmount > 0 && otpOwner ? await checkWalletOtp(company, otpOwner, body.wallet_otp) : null
 
   const conn = await company.tp.connect()
   let orderId = ''
@@ -293,6 +299,9 @@ export async function createOrder(
       if (walletAmount > subtotal + 0.009) {
         await conn.query('ROLLBACK')
         fail(400, 'VALIDATION', 'The wallet can pay for products only, not the delivery fee', { max_wallet_amount: subtotal })
+      }
+      if (otpRow && !(await consumeWalletOtp(conn as unknown as { query: (s: string, v?: unknown[]) => Promise<{ rows: unknown[] }> }, otpRow))) {
+        await conn.query('ROLLBACK'); fail(400, 'OTP_INVALID', 'That code was already used or has expired. Ask for a new code.')
       }
       walletTxnId = randomUUID()
       try {

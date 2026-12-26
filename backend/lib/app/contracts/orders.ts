@@ -61,6 +61,8 @@ export interface CreateOrderRequest {
   expected_total?: number
   /** Smart Buy wallet money to spend on the products (the rest is paid by `payment_method`). Reserved now, taken when the shop invoices the order. */
   wallet_amount?: number
+  /** The 6-digit code sent by SMS to the customer's mobile (POST /wallet/spend-otp). Required whenever wallet_amount > 0. */
+  wallet_otp?: string
 }
 
 export type OrderStatus =

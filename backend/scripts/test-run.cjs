@@ -62,6 +62,9 @@ try {
   // M7: agent registers a Smart Buy customer + membership fee: payment gate, two SMS, receipt, fee setting, dashboard scope.
   const s8 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/member-reg-m7.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (s8.status ?? 1)
+  // v1.1 B: wallet spend needs a texted 6-digit code (expiry, tries, one spend per code, SMS off = no code).
+  const s9 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/wallet-otp.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (s9.status ?? 1)
   // Wipes the test tenant's business data, so it runs alone and last.
   const c = run(['--env-file=.env', '--test', 'tests/clear-data.test.mjs'])
   code = code || (c.status ?? 1)

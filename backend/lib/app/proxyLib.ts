@@ -107,7 +107,7 @@ function ctxOf(m: ProfileMember, user: AppUserCtx, agentName: string): ProxyCtx 
 export async function proxyCreateOrder(
   company: AppCompany, user: AppUserCtx, sessionId: string, body: Record<string, unknown>, idemKey: string, origin: string
 ): Promise<{ status: number; body: OrderDto }> {
-  only(body, ['items', 'branch_id', 'wallet_amount', 'notes', 'expected_total', 'address'])
+  only(body, ['items', 'branch_id', 'wallet_amount', 'wallet_otp', 'notes', 'expected_total', 'address'])
   const { m } = await requireProxySession(company, user, sessionId)
   const a = await company.tp.query<{ name: string }>(`SELECT name FROM agents WHERE id = ?`, [user.agentId])
   return createOrder(company, user, { ...body, payment_method: 'cod' }, idemKey, origin, ctxOf(m, user, a.rows[0]?.name ?? 'your agent'))
