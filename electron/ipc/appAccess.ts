@@ -230,7 +230,8 @@ export function registerAppAccessHandlers(ipcMain: IpcMain) {
   safeHandle(ipcMain, 'appAccess:features:get', async (_e, userId?: string) => {
     const { scope } = callerScope(userId ? 'features' : 'global') // the whole role grid is company-wide
     const sp = scopeParam(scope)
-    return getCloud().appFeatures('GET', userId ? `?user_id=${encodeURIComponent(String(userId))}${sp ? `&scope_branch_id=${encodeURIComponent(sp)}` : ''}` : '')
+    // the page reads { success, data } like every other appAccess call
+    return { success: true, data: await getCloud().appFeatures('GET', userId ? `?user_id=${encodeURIComponent(String(userId))}${sp ? `&scope_branch_id=${encodeURIComponent(sp)}` : ''}` : '') }
   })
 
   safeHandle(ipcMain, 'appAccess:features:setRole', async (_e, input: { role: string; feature: string; enabled: boolean }) => {
@@ -242,7 +243,7 @@ export function registerAppAccessHandlers(ipcMain: IpcMain) {
       action: input.enabled ? 'APP_FEATURE_ROLE_RESTORED' : 'APP_FEATURE_ROLE_RESTRICTED', tableName: 'app_features', recordId: `${input.role}:${input.feature}`,
       newValues: { enabled: input.enabled },
     })
-    return out
+    return { success: true, data: out }
   })
 
   safeHandle(ipcMain, 'appAccess:features:setUser', async (_e, input: { user_id: string; feature: string; restricted: boolean }) => {
@@ -255,7 +256,7 @@ export function registerAppAccessHandlers(ipcMain: IpcMain) {
       action: input.restricted ? 'APP_FEATURE_USER_RESTRICTED' : 'APP_FEATURE_USER_RESTORED', tableName: 'app_features', recordId: `${input.user_id}:${input.feature}`,
       newValues: { restricted: input.restricted, ...(scope.global ? {} : { scope_branch_id: scope.branchId }) },
     })
-    return out
+    return { success: true, data: out }
   })
 
   // NIC for a Smart Buy member who has none on file (added at the counter), so an agent can buy for them. The NIC goes to the

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SmsGatewayPage from './SmsGatewayPage'
 
 const settings = (over: Record<string, unknown> = {}) => ({
-  provider: 'textlk', providers: [{ key: 'textlk', label: 'Text.lk' }, { key: 'dryrun', label: 'Test mode (sends nothing)' }], enabled: false, sender_id: 'TKFRESH',
+  provider: 'textlk', providers: [{ id: 'textlk', label: 'Text.lk' }, { id: 'dryrun', label: 'Test mode (sends nothing)' }], enabled: false, sender_id: 'TKFRESH',
   token_set: true, token_masked: '••••••••3456', unit_cost: 4.5, low_balance_units: 100, balance: 250, balance_at: null, low_balance: false, updated_by: null,
   usage: { units_month: 12, cost_month: 54, queued: 0, failed_week: 1 }, ...over,
 })
@@ -45,6 +45,14 @@ describe('SmsGatewayPage', () => {
     await waitFor(() => expect(sms.saveSettings).toHaveBeenCalledTimes(2))
     expect(sms.saveSettings.mock.calls[1][0].token).toBe('tk_new_token_9999')
     expect(document.body.textContent).not.toContain('tk_new_token_9999')
+  })
+
+  it('the provider list uses the ids the server sends, and the saved provider is selected', async () => {
+    render(<SmsGatewayPage />)
+    await screen.findByTestId('token-mask')
+    const select = screen.getByDisplayValue('Text.lk') as HTMLSelectElement
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['textlk', 'dryrun'])
+    expect(select.value).toBe('textlk')
   })
 
   it('warns when the balance is low, and reports an unavailable balance without failing', async () => {

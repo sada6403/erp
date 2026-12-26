@@ -7,7 +7,7 @@ import toast from 'react-hot-toast'
 
 type Texts = { en: string; ta: string; si: string }
 interface Settings {
-  provider: string; providers: Array<{ key: string; label: string }>; enabled: boolean; sender_id: string; token_set: boolean; token_masked: string
+  provider: string; providers: Array<{ id: string; label: string }>; enabled: boolean; sender_id: string; token_set: boolean; token_masked: string
   unit_cost: number; low_balance_units: number; balance: number | null; balance_at: string | null; low_balance: boolean; updated_by: string | null
   usage: { units_month: number; cost_month: number; queued: number; failed_week: number }
 }
@@ -91,7 +91,7 @@ function SettingsPanel() {
     <div className="card p-4 grid gap-3 md:grid-cols-2">
       <label className="text-xs text-slate-400">Provider
         <select className="input mt-1" value={form.provider} onChange={e => setForm({ ...form, provider: e.target.value })}>
-          {s.providers.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
+          {s.providers.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
         </select></label>
       <label className="text-xs text-slate-400">Sender ID (as approved by Text.lk)
         <input className="input mt-1" value={form.sender_id} maxLength={15} onChange={e => setForm({ ...form, sender_id: e.target.value })} /></label>
