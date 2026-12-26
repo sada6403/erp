@@ -1,4 +1,5 @@
 // SMS Gateway & Notifications (Super Admin). Text.lk settings, per-event switches with ONE English+Tamil+Sinhala template each
+// (the shop chooses which languages go into each SMS: English + Tamil by default, Sinhala can be switched on)
 // (live unit + cost estimate while editing), the delivery log, blocked numbers and one-off announcements.
 // The API token is typed here, sent to the cloud once and never shown again (only a mask).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -8,7 +9,7 @@ import toast from 'react-hot-toast'
 type Texts = { en: string; ta: string; si: string }
 interface Settings {
   provider: string; providers: Array<{ id: string; label: string }>; enabled: boolean; sender_id: string; token_set: boolean; token_masked: string
-  unit_cost: number; low_balance_units: number; balance: number | null; balance_at: string | null; low_balance: boolean; updated_by: string | null
+  unit_cost: number; low_balance_units: number; languages?: Array<'en' | 'ta' | 'si'>; balance: number | null; balance_at: string | null; low_balance: boolean; updated_by: string | null
   usage: { units_month: number; cost_month: number; queued: number; failed_week: number }
 }
 interface Template {
@@ -53,7 +54,7 @@ function SettingsPanel() {
   const [s, setS] = useState<Settings | null>(null)
   const [token, setToken] = useState('')
   const [replacing, setReplacing] = useState(false)
-  const [form, setForm] = useState({ provider: 'textlk', sender_id: '', enabled: false, unit_cost: '0', low_balance_units: '0' })
+  const [form, setForm] = useState({ provider: 'textlk', sender_id: '', enabled: false, unit_cost: '0', low_balance_units: '0', languages: ['en', 'ta'] as string[] })
   const [phone, setPhone] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
@@ -61,12 +62,13 @@ function SettingsPanel() {
   const load = useCallback(async () => {
     const d = await call<Settings>(api().getSettings() as Promise<Res<Settings>>, 'Could not load SMS settings')
     if (!d) return
-    setS(d); setForm({ provider: d.provider, sender_id: d.sender_id || '', enabled: d.enabled, unit_cost: String(d.unit_cost), low_balance_units: String(d.low_balance_units) })
+    setS(d); setForm({ provider: d.provider, sender_id: d.sender_id || '', enabled: d.enabled, unit_cost: String(d.unit_cost), low_balance_units: String(d.low_balance_units), languages: d.languages?.length ? d.languages : ['en', 'ta'] })
     setReplacing(false); setToken('')
   }, [])
   useEffect(() => { load() }, [load])
 
   const save = async () => {
+    if (form.languages.length === 0) { toast.error('Choose at least one SMS language'); return }
     setBusy(true)
     const d = await call<Settings>(api().saveSettings({ ...form, unit_cost: Number(form.unit_cost), low_balance_units: Number(form.low_balance_units), token: replacing ? token : undefined }) as Promise<Res<Settings>>, 'Could not save')
     setBusy(false)
@@ -105,6 +107,12 @@ function SettingsPanel() {
         <input className="input mt-1" inputMode="decimal" value={form.unit_cost} onChange={e => setForm({ ...form, unit_cost: e.target.value })} /></label>
       <label className="text-xs text-slate-400">Warn when balance is below (units)
         <input className="input mt-1" inputMode="numeric" value={form.low_balance_units} onChange={e => setForm({ ...form, low_balance_units: e.target.value })} /></label>
+      <fieldset className="md:col-span-2 text-xs text-slate-400"><legend>Languages in every SMS</legend>
+        <div className="mt-1 flex flex-wrap gap-4 text-sm text-slate-200">
+          {LANGS.map(([k, label]) => <label key={k} className="flex items-center gap-2"><input type="checkbox" aria-label={`SMS language ${label}`} checked={form.languages.includes(k)}
+            onChange={e => setForm({ ...form, languages: e.target.checked ? [...form.languages, k] : form.languages.filter(x => x !== k) })} /> {label}</label>)}
+        </div>
+        <span className="block mt-1 text-slate-500">English + Tamil by default. Sinhala texts are kept for each event — tick Sinhala to include them again. Fewer languages = fewer SMS units.</span></fieldset>
       <label className="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" checked={form.enabled} onChange={e => setForm({ ...form, enabled: e.target.checked })} /> SMS is ON for this shop (turn off to stop every SMS)</label>
       <div className="md:col-span-2"><button className="btn-primary" disabled={busy} onClick={save}>Save</button></div>
     </div>
@@ -135,7 +143,7 @@ function EventsPanel() {
     if (d) setItems(prev => prev.map(x => (x.key === t.key ? { ...x, ...d.items[0] } : x)))
   }
   return <div className="space-y-5">
-    <p className="text-xs text-slate-500">Every SMS is ONE message: English, then Tamil, then Sinhala. Keep lines short — Tamil and Sinhala count 70 characters per unit (67 when the SMS has more than one part), English 160 (153). Everything is OFF until you switch it on.</p>
+    <p className="text-xs text-slate-500">Every SMS is ONE message in the languages ticked on the Gateway tab (English, then Tamil, then Sinhala if switched on). Keep lines short — Tamil and Sinhala count 70 characters per unit (67 when the SMS has more than one part), English 160 (153). Everything is OFF until you switch it on.</p>
     {groups.map(([g, ts]) => <div key={g} className="card p-3">
       <p className="text-sm font-medium mb-2">{g}</p>
       <div className="divide-y divide-slate-800">

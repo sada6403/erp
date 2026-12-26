@@ -652,6 +652,7 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
        INDEX idx_wallet_otp_customer (customer_id, created_at)
      )`,
   // the first-period contribution taken at registration (the chit_contributions row has the registration id)
+  `ALTER TABLE sms_settings ADD COLUMN languages VARCHAR(20) NOT NULL DEFAULT 'en,ta'`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN cycle_no INT NULL`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN contribution_id VARCHAR(191) NULL`,
 ]

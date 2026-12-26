@@ -3,7 +3,7 @@
 
 export type Json = Record<string, unknown>
 
-const SETTINGS_KEYS = ['provider', 'enabled', 'sender_id', 'token', 'clear_token', 'unit_cost', 'low_balance_units'] as const
+const SETTINGS_KEYS = ['provider', 'enabled', 'sender_id', 'token', 'clear_token', 'unit_cost', 'low_balance_units', 'languages'] as const
 
 /** Only known fields, trimmed. An empty token means "keep the current one". */
 export function cleanSettingsPatch(input: Json, updatedBy: string | null): Json {
@@ -13,6 +13,9 @@ export function cleanSettingsPatch(input: Json, updatedBy: string | null): Json 
     if (k === 'token') {
       const t = String(input.token ?? '').trim()
       if (t) out.token = t
+    } else if (k === 'languages') {
+      const l = (Array.isArray(input.languages) ? input.languages : []).map(x => String(x).trim().toLowerCase()).filter(x => ['en', 'ta', 'si'].includes(x))
+      if (l.length) out.languages = [...new Set(l)]
     } else if (k === 'enabled' || k === 'clear_token') out[k] = input[k] === true
     else if (k === 'unit_cost' || k === 'low_balance_units') out[k] = Number(input[k])
     else out[k] = String(input[k]).trim()

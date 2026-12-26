@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise'
-import { addSuppression, getSettings, listLog, listTemplates, phoneHash, processDue, publicSettings, refreshBalance, saveSettings, saveTemplate, sendSms, type Q } from '../lib/sms/smsService'
+import { addSuppression, estimateTexts, getSettings, listLog, listTemplates, phoneHash, processDue, publicSettings, refreshBalance, saveSettings, saveTemplate, sendSms, type Q } from '../lib/sms/smsService'
 import { issueDeliveryCode, verifyDeliveryCode } from '../lib/sms/deliveryCode'
 import { smsAfterSync, smsOrderEvent } from '../lib/sms/hooks'
 import { textlk, toIntl, type SmsProvider, type SendOutcome } from '../lib/sms/provider'
@@ -152,17 +152,42 @@ test('SE-09 the delivery log has event, masked number, units, provider message i
 })
 
 // ── three languages in one message ───────────────────────────────────────────────────
-test('SE-10 one SMS holds English, then Tamil, then Sinhala, with the variables filled, and its total units are stored', async () => {
+test('SE-10 by default one SMS holds English then Tamil (no Sinhala), with the variables filled, and its total units are stored', async () => {
   await queue({ key: 'tri', vars: { order: 'ONL-2001' } }); await work()
   assert.equal(sent.length, 1)
   const lines = sent[0].message.split('\n')
-  assert.equal(lines.length, 3)
+  assert.equal(lines.length, 2)
   assert.equal(lines[0], 'Order ONL-2001 is confirmed.')
-  assert.match(lines[1], /^ஆர்டர் ONL-2001 /); assert.match(lines[2], /^ඇණවුම ONL-2001 /)
+  assert.match(lines[1], /^ஆர்டர் ONL-2001 /)
+  assert.ok(!/[\u0D80-\u0DFF]/.test(sent[0].message), 'no Sinhala characters by default')
   const l = await logOf('order_confirmed:tri')
   assert.equal(l.encoding, 'ucs2'); assert.equal(l.units, countSms(sent[0].message).units)
-  assert.ok(l.units >= 2)
+  assert.ok(l.units >= 1)
   assert.equal(sent[0].senderId, 'TKShop'); assert.equal(sent[0].to, '94771234567'); assert.equal(sent[0].token, TOKEN)
+})
+test('SE-10b the languages in each SMS are a setting: Sinhala can be switched back on, the unit count follows, and at least one must stay', async () => {
+  assert.deepEqual((await getSettings(q)).languages, ['en', 'ta'], 'default is English + Tamil')
+  await queue({ key: 'two', vars: { order: 'ONL-3' } }); await work()
+  const twoUnits = countSms(sent[0].message).units
+  await saveSettings(q, { languages: ['en', 'ta', 'si'] }, 'a')
+  assert.deepEqual((await getSettings(q)).languages, ['en', 'ta', 'si'])
+  sent = []
+  await queue({ key: 'three', vars: { order: 'ONL-3' } }); await work()
+  assert.equal(sent[0].message.split('\n').length, 3); assert.match(sent[0].message, /ඇණවුම ONL-3/)
+  assert.ok(countSms(sent[0].message).units > twoUnits, 'Sinhala adds units')
+  assert.equal((await logOf('order_confirmed:three')).units, countSms(sent[0].message).units)
+  await saveSettings(q, { languages: ['en'] }, 'a')
+  sent = []; await queue({ key: 'one', vars: { order: 'ONL-3' } }); await work()
+  assert.equal(sent[0].message, 'Order ONL-3 is confirmed.')
+  const est = estimateTexts({ en: 'Order ready', ta: 'ஆர்டர் தயார்', si: 'ඇණවුම සූදානම්' }, 2, {}, ['en', 'ta'])
+  assert.ok(!est.text.includes('ඇණවුම') && est.text.includes('ஆர்டர்'))
+  await assert.rejects(() => saveSettings(q, { languages: [] }, 'a'), /at least one SMS language/)
+  await assert.rejects(() => saveSettings(q, { languages: ['xx'] }, 'a'), /at least one SMS language/)
+  // a template written only in a language that is switched off still sends something
+  await saveSettings(q, { languages: ['en', 'ta'] }, 'a')
+  await saveTemplate(q, 'bill_sent', { texts: { en: '', ta: '', si: 'බිල {bill}' } }, 'a')
+  sent = []; await sendSms(q, { event: 'bill_sent', phone: PHONE, vars: { bill: 'INV-1' }, key: 'siOnly' }); await work()
+  assert.equal(sent[0].message, 'බිල INV-1')
 })
 test('SE-11 an edited template is used; unknown variables and over-long lines are refused; a missing value goes out blank, not as {name}', async () => {
   await saveTemplate(q, 'order_confirmed', { texts: { en: 'Hi, {order} ok', ta: 'ஆர்டர் {order}', si: '' } }, 'a')

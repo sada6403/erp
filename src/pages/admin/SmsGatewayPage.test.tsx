@@ -47,6 +47,19 @@ describe('SmsGatewayPage', () => {
     expect(document.body.textContent).not.toContain('tk_new_token_9999')
   })
 
+  it('SMS languages default to English + Tamil, Sinhala can be ticked back on, and at least one must stay chosen', async () => {
+    render(<SmsGatewayPage />)
+    await screen.findByTestId('token-mask')
+    expect((screen.getByLabelText(/SMS language English/) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText(/SMS language .*Tamil/) as HTMLInputElement).checked).toBe(true)
+    const si = screen.getByLabelText(/SMS language .*Sinhala/) as HTMLInputElement
+    expect(si.checked).toBe(false)
+    fireEvent.click(si)
+    fireEvent.click(screen.getByText('Save'))
+    await waitFor(() => expect(sms.saveSettings).toHaveBeenCalled())
+    expect(sms.saveSettings.mock.calls[0][0].languages).toEqual(['en', 'ta', 'si'])
+  })
+
   it('the provider list uses the ids the server sends, and the saved provider is selected', async () => {
     render(<SmsGatewayPage />)
     await screen.findByTestId('token-mask')

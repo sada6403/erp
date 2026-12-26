@@ -1,12 +1,21 @@
 // SMS event catalogue and the three-language message. Pure (no imports).
 //
 // (Units are counted on the assembled text with countSms from ./units; kept separate so this file has no imports.)
-// There is NO per-customer language. Every SMS carries English, then Tamil, then Sinhala in ONE message, built from the three
-// template fields of the event. Any Tamil/Sinhala forces the whole message to UCS-2 (70 characters per unit), so keep each line short.
+// There is NO per-customer language. Every SMS carries the shop's chosen languages (default English + Tamil; Sinhala can be switched on in
+// the SMS settings) in ONE message, built from the three template fields of the event. Any Tamil/Sinhala forces the whole message to UCS-2 (70 characters per unit), so keep each line short.
 export type SmsCategory = 'transactional' | 'optout_honoured'
 export const LANGS = ['en', 'ta', 'si'] as const
 export type Lang = typeof LANGS[number]
 export type Texts = Record<Lang, string>
+/** Languages put in each SMS unless the shop setting says otherwise: Tamil + English. Sinhala templates are kept and can be switched back on in the SMS settings. */
+export const DEFAULT_SMS_LANGS: Lang[] = ['en', 'ta']
+/** Reads the stored setting ("en,ta" or an array); unknown or empty input gives the default. Order is always en, ta, si. */
+export function parseLangs(v: unknown): Lang[] {
+  const raw = Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(',') : []
+  const set = new Set(raw.map(x => x.trim().toLowerCase()))
+  const out = LANGS.filter(l => set.has(l))
+  return out.length ? out : [...DEFAULT_SMS_LANGS]
+}
 
 export interface SmsEventDef {
   key: string
@@ -123,7 +132,7 @@ export function unknownVars(text: string, allowed: string[]): string[] {
 export type Assembled = { text: string; parts: Partial<Texts>; missing: string[] }
 
 /** English, then Tamil, then Sinhala, one per line, in a single message. An empty language field is left out. */
-export function assemble(texts: Partial<Texts>, vars: Record<string, unknown>): Assembled {
+export function assemble(texts: Partial<Texts>, vars: Record<string, unknown>, langs: readonly Lang[] = DEFAULT_SMS_LANGS): Assembled {
   const parts: Partial<Texts> = {}
   const missing = new Set<string>()
   for (const l of LANGS) {
@@ -131,7 +140,10 @@ export function assemble(texts: Partial<Texts>, vars: Record<string, unknown>): 
     r.missing.forEach(m => missing.add(m))
     if (r.text) parts[l] = r.text
   }
-  const text = LANGS.map(l => parts[l]).filter(Boolean).join('\n')
+  const chosen = LANGS.filter(l => langs.includes(l))
+  let text = chosen.map(l => parts[l]).filter(Boolean).join('\n')
+  // A template written ONLY in a language that is switched off must still send something rather than silently nothing.
+  if (!text) text = LANGS.map(l => parts[l]).filter(Boolean).join('\n')
   return { text, parts, missing: [...missing] }
 }
 

@@ -74,7 +74,7 @@ test('SA-03 test send in test mode: spends nothing, reports units, is logged wit
   const r = await admin('POST', '/test', { phone: '0771234567' })
   assert.equal(r.status, 200)
   assert.equal(r.json.result, 'sent')
-  assert.ok(r.json.units >= 2)
+  assert.ok(r.json.units >= 1)
   const log = (await admin('GET', '/log?event=test')).json.items
   assert.equal(log.length >= 1, true)
   assert.equal(JSON.stringify(log).includes('0771234567'), false)
@@ -99,7 +99,13 @@ test('SA-04 templates: 29 events, default off; edit validates variables; estimat
   const e3 = (await admin('POST', '/estimate', { texts: { en: 'Order ready', ta: 'ஆர்டர் தயார்', si: 'ඇණවුම සූදානම්' } })).json
   assert.equal(e3.encoding, 'ucs2')
   assert.equal(e3.units, Math.ceil(e3.length / (e3.length <= 70 ? 70 : 67)))
-  assert.ok(e3.preview.includes('Order ready') && e3.preview.includes('ஆர்டர்') && e3.preview.includes('ඇණවුම'))
+  assert.ok(e3.preview.includes('Order ready') && e3.preview.includes('ஆர்டர்') && !e3.preview.includes('ඇණවුම'), 'default English + Tamil only')
+  const s = (await admin('PUT', '/settings', { languages: ['en', 'ta', 'si'] })).json
+  assert.deepEqual(s.languages, ['en', 'ta', 'si'])
+  const e4 = (await admin('POST', '/estimate', { texts: { en: 'Order ready', ta: 'ஆர்டர் தயார்', si: 'ඇණවුම සූදානම්' } })).json
+  assert.ok(e4.preview.includes('ඇණවුම') && e4.units >= e3.units)
+  assert.equal((await admin('PUT', '/settings', { languages: [] })).status, 400)
+  await admin('PUT', '/settings', { languages: ['en', 'ta'] })
 })
 
 test('SA-05 suppressions: blacklist and opt-out can be added, listed and removed; no full number comes back', async () => {

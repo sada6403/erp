@@ -1,6 +1,6 @@
 // The one SMS service every event calls: queue + retry + dedupe, blacklist / opt-out, delivery log, unit counting, balance.
 //
-//  sendSms()      validates, builds the 3-language text, writes ONE row to sms_log (unique dedupe_key => a retry of the same event is
+//  sendSms()      validates, builds the text in the shop's chosen languages (default English + Tamil), writes ONE row to sms_log (unique dedupe_key => a retry of the same event is
 //                 'duplicate', never a second SMS) and arms the background drain.
 //  processDue()   claims queued rows one by one ('queued' -> 'sending' is a single conditional UPDATE, so two workers can never send
 //                 the same row), calls the provider, and records sent / retry (backoff, 5 tries) / failed.
@@ -15,7 +15,7 @@ import { appSecretFor } from '../app/context'
 import { normalizePhone } from '../app/security'
 import { fail } from '../app/http'
 import { countSms, type SmsCount } from './units'
-import { assemble, categoryOf, EVENT_BY_KEY, SAMPLE_VARS, SMS_EVENTS, unknownVars, BROADCAST_EVENT, LANGS, type Texts } from './templates'
+import { assemble, categoryOf, EVENT_BY_KEY, SAMPLE_VARS, SMS_EVENTS, unknownVars, BROADCAST_EVENT, LANGS, parseLangs, type Lang, type Texts } from './templates'
 import { decryptSecret, encryptSecret, maskSecret, scrubSecret } from './tokenVault'
 import { getProvider, providerList, type SmsProvider } from './provider'
 
@@ -36,7 +36,7 @@ export const maskPhone = (local: string) => `${local.slice(0, 3)}****${local.sli
 // ── settings ─────────────────────────────────────────────────────────────────────────
 export type SmsSettings = {
   provider: string; enabled: boolean; senderId: string; hasToken: boolean; unitCost: number; lowBalanceUnits: number
-  lastBalance: number | null; lastBalanceAt: string | null; updatedBy: string | null
+  lastBalance: number | null; lastBalanceAt: string | null; updatedBy: string | null; languages: Lang[]
 }
 async function settingsRow(db: Q): Promise<Row | null> { return ((await db.query(`SELECT * FROM sms_settings WHERE id = 'default'`)).rows[0] as Row | undefined) ?? null }
 
@@ -47,7 +47,7 @@ export async function getSettings(db: Q): Promise<SmsSettings> {
     provider: String(r?.provider ?? 'textlk'), enabled: Number(r?.enabled ?? 0) === 1, senderId: String(r?.sender_id ?? ''),
     hasToken: Boolean(r?.token_enc && decryptSecret(String(r.token_enc))), unitCost: Number(r?.unit_cost ?? 0),
     lowBalanceUnits: Number(r?.low_balance_units ?? 100), lastBalance: r?.last_balance == null ? null : Number(r.last_balance),
-    lastBalanceAt: iso(r?.last_balance_at), updatedBy: r?.updated_by ? String(r.updated_by) : null,
+    lastBalanceAt: iso(r?.last_balance_at), updatedBy: r?.updated_by ? String(r.updated_by) : null, languages: parseLangs(r?.languages),
   }
 }
 async function tokenOf(db: Q): Promise<string | null> { return decryptSecret(String((await settingsRow(db))?.token_enc ?? '')) }
@@ -61,11 +61,11 @@ export async function publicSettings(db: Q) {
   return {
     provider: s.provider, providers: providerList(), enabled: s.enabled, sender_id: s.senderId, token_set: s.hasToken, token_masked: maskSecret(token),
     unit_cost: s.unitCost, low_balance_units: s.lowBalanceUnits, balance: s.lastBalance, balance_at: s.lastBalanceAt, low_balance: isLowBalance(s),
-    updated_by: s.updatedBy, usage: await usageSummary(db),
+    updated_by: s.updatedBy, languages: s.languages, usage: await usageSummary(db),
   }
 }
 
-export type SettingsPatch = { provider?: string; enabled?: boolean; sender_id?: string; token?: string | null; unit_cost?: number; low_balance_units?: number }
+export type SettingsPatch = { provider?: string; enabled?: boolean; sender_id?: string; token?: string | null; unit_cost?: number; low_balance_units?: number; languages?: string[] }
 export async function saveSettings(db: Q, p: SettingsPatch, by: string | null): Promise<void> {
   const cur = await getSettings(db)
   const provider = p.provider ?? cur.provider
@@ -76,6 +76,11 @@ export async function saveSettings(db: Q, p: SettingsPatch, by: string | null): 
   if (!Number.isFinite(unitCost) || unitCost < 0 || unitCost > 1000) fail(400, 'VALIDATION', 'Cost per unit must be 0 or more')
   const low = p.low_balance_units ?? cur.lowBalanceUnits
   if (!Number.isInteger(low) || low < 0 || low > 10_000_000) fail(400, 'VALIDATION', 'Low-balance warning must be a whole number')
+  if (p.languages !== undefined) {
+    const bad = p.languages.filter(l => !(LANGS as readonly string[]).includes(String(l).toLowerCase()))
+    if (bad.length || p.languages.length === 0) fail(400, 'VALIDATION', 'Choose at least one SMS language: English, Tamil or Sinhala')
+  }
+  const languages = p.languages !== undefined ? parseLangs(p.languages) : cur.languages
   let tokenEnc: string | null | undefined // undefined = keep, null = clear
   if (p.token !== undefined) {
     const t = p.token === null ? '' : String(p.token).trim()
@@ -86,17 +91,17 @@ export async function saveSettings(db: Q, p: SettingsPatch, by: string | null): 
   const enabled = p.enabled ?? cur.enabled
   if (enabled && provider !== 'dryrun' && (!willHaveToken || !sender)) fail(400, 'VALIDATION', 'Add the API token and the sender ID before switching SMS on')
   await db.query(
-    `INSERT INTO sms_settings (id, provider, enabled, sender_id, unit_cost, low_balance_units, updated_by${tokenEnc === undefined ? '' : ', token_enc'})
-     VALUES ('default', ?, ?, ?, ?, ?, ?${tokenEnc === undefined ? '' : ', ?'})
+    `INSERT INTO sms_settings (id, provider, enabled, sender_id, unit_cost, low_balance_units, languages, updated_by${tokenEnc === undefined ? '' : ', token_enc'})
+     VALUES ('default', ?, ?, ?, ?, ?, ?, ?${tokenEnc === undefined ? '' : ', ?'})
      ON DUPLICATE KEY UPDATE provider = VALUES(provider), enabled = VALUES(enabled), sender_id = VALUES(sender_id), unit_cost = VALUES(unit_cost),
-       low_balance_units = VALUES(low_balance_units), updated_by = VALUES(updated_by)${tokenEnc === undefined ? '' : ', token_enc = VALUES(token_enc)'}`,
-    [provider, enabled ? 1 : 0, sender || null, unitCost, low, by, ...(tokenEnc === undefined ? [] : [tokenEnc])])
+       low_balance_units = VALUES(low_balance_units), languages = VALUES(languages), updated_by = VALUES(updated_by)${tokenEnc === undefined ? '' : ', token_enc = VALUES(token_enc)'}`,
+    [provider, enabled ? 1 : 0, sender || null, unitCost, low, languages.join(','), by, ...(tokenEnc === undefined ? [] : [tokenEnc])])
 }
 
 // ── templates ────────────────────────────────────────────────────────────────────────
 export type Estimate = SmsCount & { cost: number }
-export function estimateTexts(texts: Partial<Texts>, unitCost: number, vars: Record<string, unknown> = SAMPLE_VARS): Estimate & { text: string } {
-  const a = assemble(texts, vars)
+export function estimateTexts(texts: Partial<Texts>, unitCost: number, vars: Record<string, unknown> = SAMPLE_VARS, langs?: readonly Lang[]): Estimate & { text: string } {
+  const a = assemble(texts, vars, langs)
   const c = countSms(a.text)
   return { ...c, cost: round4(c.units * unitCost), text: a.text }
 }
@@ -117,7 +122,7 @@ export async function listTemplates(db: Q) {
     const texts = textsOf(e, r)
     return {
       key: e.key, group: e.group, label: e.label, category: e.category, vars: e.vars, enabled: Number(r?.enabled ?? 0) === 1,
-      texts, defaults: e.defaults, customised: Boolean(r), estimate: estimateTexts(texts, s.unitCost),
+      texts, defaults: e.defaults, customised: Boolean(r), estimate: estimateTexts(texts, s.unitCost, SAMPLE_VARS, s.languages),
     }
   })
 }
@@ -192,7 +197,7 @@ export async function sendSms(db: Q, o: SendOpts): Promise<SendResult> {
   const local = o.phone ? normalizePhone(o.phone) : null
   if (!local) return 'invalid_phone'
   const hash = phoneHash(local)
-  const { text, missing } = assemble(texts, o.vars ?? {})
+  const { text, missing } = assemble(texts, o.vars ?? {}, s.languages)
   if (!text) return 'empty'
   if (missing.length) console.warn(`[sms] ${o.event}: no value for {${missing.join('}, {')}}`)
   const c = countSms(text)

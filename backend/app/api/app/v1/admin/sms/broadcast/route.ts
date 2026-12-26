@@ -20,7 +20,8 @@ export const POST = adminRoute(async ({ company, body }) => {
   only(t, ['en', 'ta', 'si'])
   const texts = { en: String(t.en ?? ''), ta: String(t.ta ?? ''), si: String(t.si ?? '') }
   if (/[{}]/.test(Object.values(texts).join(''))) fail(400, 'VALIDATION', 'A broadcast is the same text for everyone: remove the { } placeholders')
-  const text = assemble(texts, {}).text
+  const s = await getSettings(company.tp)
+  const text = assemble(texts, {}, s.languages).text
   if (!text) fail(400, 'VALIDATION', 'Write the message in at least one language')
   const audience = oneOf(b.audience, 'audience', AUDIENCES)
   const sql = audience === 'app_users'
@@ -39,7 +40,7 @@ export const POST = adminRoute(async ({ company, body }) => {
     else if (sup.includes('optout')) optedOut++
     else sendable.push(p)
   }
-  const c = countSms(text), s = await getSettings(company.tp)
+  const c = countSms(text)
   const summary = { audience, recipients: sendable.length, skipped_opted_out: optedOut, skipped_blacklisted: blocked, units_each: c.units, total_units: c.units * sendable.length, estimated_cost: Math.round(c.units * sendable.length * s.unitCost * 100) / 100, encoding: c.encoding }
   if (b.dry_run !== false || b.confirm !== true) return { ...summary, sent: false }
   if (!s.enabled) fail(400, 'VALIDATION', 'SMS is switched off')
