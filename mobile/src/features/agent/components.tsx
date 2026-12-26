@@ -251,7 +251,7 @@ export function ReceiptWindow({ text, onClose, onPrinted }: { text: string; onCl
     if (r === 'printed') {
       onPrinted?.();
       showToast(`✓ ${t('bill.printed')}`);
-    } else showToast(t(r === 'no_module' ? 'bill.printNoModule' : r === 'no_printer' ? 'bill.printNoPaired' : 'bill.printFailed'));
+    } else showToast(t(r === 'no_module' ? 'bill.printNoModule' : r === 'no_printer' ? 'bill.printNoPaired' : r === 'no_permission' ? 'bill.printNoPermission' : 'bill.printFailed'));
   };
   const whatsapp = async () => {
     showToast(`💬 ${t('bill.waOpening')}`);

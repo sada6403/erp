@@ -22,10 +22,12 @@ import { UpdateAvailableSheet } from '@/features/updates/UpdateSheet';
 import { BuyLaterSheet, PushBanner, ToastHost, UpdateSnackbar } from '@/components/Overlays';
 import { ProductSheetHost } from '@/features/shop/ProductSheet';
 import { ForceUpdateScreen } from '@/features/common/ForceUpdateScreen';
+import { registerBluetoothPrinter } from '@/features/agent/btTransport';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 initI18n();
 initSession();
+registerBluetoothPrinter();
 
 function Bootstrap() {
   const router = useRouter();

@@ -2,7 +2,9 @@
 import type { RegistrationReceipt } from '@contracts/memberRegistration';
 import { buildMembershipReceiptText, RECEIPT_WIDTH } from '@/features/agent/receipt';
 import { receiptToEscPos, toAscii } from '@/features/agent/escpos';
-import { isPrinterAvailable, printReceiptText, registerPrinterTransport } from '@/features/agent/thermalPrinter';
+import { PermissionsAndroid } from 'react-native';
+import { createBtTransport, registerBluetoothPrinter, toBase64 } from '@/features/agent/btTransport';
+import { isPrinterAvailable, orderPrinters, PrinterPermissionError, printReceiptText, registerPrinterTransport } from '@/features/agent/thermalPrinter';
 import en from '@/i18n/en.json';
 import ta from '@/i18n/ta.json';
 import si from '@/i18n/si.json';
@@ -54,12 +56,66 @@ describe('Bluetooth printing', () => {
   });
 });
 
+describe('Bluetooth printer module', () => {
+  afterEach(() => { registerPrinterTransport(null); jest.restoreAllMocks(); });
+  it('prefers the last used printer, then printer-class devices, headsets last; tries up to 3 devices', async () => {
+    const list = [{ name: 'Headset', address: 'H' }, { name: 'RPP02', address: 'P', isPrinter: true }, { name: 'Other', address: 'O' }];
+    expect(orderPrinters(list, null).map((x) => x.address)).toEqual(['P', 'H', 'O']);
+    expect(orderPrinters(list, 'O').map((x) => x.address)).toEqual(['O', 'P', 'H']);
+    const tried: string[] = [];
+    registerPrinterTransport({ paired: async () => list, send: async (to) => { tried.push(to); if (to === 'P') throw new Error('out of range'); } });
+    expect(await printReceiptText('x')).toBe('printed');
+    expect(tried).toEqual(['P', 'H']); // the printer failed, the next paired device was tried
+    tried.length = 0;
+    expect(await printReceiptText('x')).toBe('printed');
+    expect(tried).toEqual(['H']); // remembers what worked
+  });
+  it('reports a refused Bluetooth permission instead of a generic failure', async () => {
+    registerPrinterTransport({ paired: async () => [{ name: 'P', address: 'A' }], send: async () => { throw new PrinterPermissionError(); } });
+    expect(await printReceiptText('x')).toBe('no_permission');
+    registerPrinterTransport({ paired: async () => { throw new PrinterPermissionError(); }, send: async () => undefined });
+    expect(await printReceiptText('x')).toBe('no_permission');
+  });
+  it('base64 of the ESC/POS bytes matches the platform encoder', () => {
+    for (const len of [0, 1, 2, 3, 4, 5, 255]) {
+      const b = Uint8Array.from({ length: len }, (_, i) => (i * 37 + 11) & 255);
+      expect(toBase64(b)).toBe(Buffer.from(b).toString('base64'));
+    }
+  });
+  it('Android 12+ asks for BLUETOOTH_CONNECT when printing and stops cleanly if refused; older Android never asks', async () => {
+    const native = { pairedDevices: jest.fn(async () => [{ name: 'P', address: 'A', isPrinter: true }]), send: jest.fn(async () => undefined) };
+    const check = jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(false);
+    const request = jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue('denied');
+    const denied = createBtTransport(native, 33);
+    await expect(denied.paired()).rejects.toBeInstanceOf(PrinterPermissionError);
+    expect(request).toHaveBeenCalledWith('android.permission.BLUETOOTH_CONNECT');
+    expect(native.pairedDevices).not.toHaveBeenCalled();
+    request.mockResolvedValue('granted');
+    const ok = createBtTransport(native, 33);
+    expect(await ok.paired()).toHaveLength(1);
+    await ok.send('A', new Uint8Array([27, 64]));
+    expect(native.send).toHaveBeenCalledWith('A', toBase64(new Uint8Array([27, 64])));
+    request.mockClear(); check.mockClear();
+    await createBtTransport(native, 30).paired(); // Android 11: BLUETOOTH is an install-time permission
+    expect(check).not.toHaveBeenCalled(); expect(request).not.toHaveBeenCalled();
+  });
+  it('a native NO_PERMISSION error is reported as a permission problem', async () => {
+    const native = { pairedDevices: async () => { throw Object.assign(new Error('x'), { code: 'NO_PERMISSION' }); }, send: async () => undefined };
+    await expect(createBtTransport(native, 28).paired()).rejects.toBeInstanceOf(PrinterPermissionError);
+  });
+  it('the native module and transport are not registered off Android / without the module (PDF share only)', () => {
+    registerBluetoothPrinter();
+    expect(isPrinterAvailable()).toBe(false);
+  });
+});
+
 describe('wording', () => {
   it('the payment gate and fee-changed errors, the registration screen and the print messages exist in all three languages', () => {
     for (const l of [en, ta, si] as Array<Record<string, any>>) {
-      expect(l.errors.PAYMENT_NOT_COLLECTED).toBeTruthy(); expect(l.errors.FEE_CHANGED).toBeTruthy();
+      expect(l.errors.PAYMENT_NOT_COLLECTED).toBeTruthy(); expect(l.errors.FEE_CHANGED).toBeTruthy(); expect(l.errors.ACCOUNT_EXISTS).toBeTruthy();
+      for (const k of ['existsTitle', 'existsBody', 'existsConfirm', 'existsCancel']) expect(l.reg[k]).toBeTruthy();
       for (const k of ['title', 'tickFirst', 'collected', 'submit', 'doneTitle', 'receipt', 'notes']) expect(l.reg[k]).toBeTruthy();
-      for (const k of ['printNoModule', 'printNoPaired', 'printFailed']) expect(l.bill[k]).toBeTruthy();
+      for (const k of ['printNoModule', 'printNoPaired', 'printNoPermission', 'printFailed']) expect(l.bill[k]).toBeTruthy();
     }
     expect((en as any).reg.collected).toContain('{{amount}}');
   });

@@ -16,7 +16,7 @@ import { sendSms } from '../sms/smsService'
 import type { ReportRange, ReportScope } from './staffReportLib'
 
 type Row = Record<string, unknown>
-export const REGISTRATION_FIELDS = ['client_event_id', 'scheme_id', 'full_name', 'phone', 'nic_number', 'address', 'notes', 'payment_collected', 'fee_amount']
+export const REGISTRATION_FIELDS = ['client_event_id', 'scheme_id', 'full_name', 'phone', 'nic_number', 'address', 'notes', 'payment_collected', 'fee_amount', 'confirm_existing_account']
 export const NOTES_MAX = 2000
 const TEMP_DAYS = 7
 const FEE_MAX = 1_000_000
@@ -111,6 +111,8 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
   const address = optStr(f.address, 'address', 512)
   const notes = optStr(f.notes, 'notes', NOTES_MAX)
   if (f.payment_collected !== undefined && typeof f.payment_collected !== 'boolean') fail(400, 'VALIDATION', 'payment_collected must be true or false')
+  if (f.confirm_existing_account !== undefined && typeof f.confirm_existing_account !== 'boolean') fail(400, 'VALIDATION', 'confirm_existing_account must be true or false')
+  const confirmExisting = f.confirm_existing_account === true
   if (f.fee_amount !== undefined && (typeof f.fee_amount !== 'number' || !Number.isFinite(f.fee_amount))) fail(400, 'VALIDATION', 'fee_amount must be a number')
 
   // a retry of the same registration returns the same result and sends nothing again
@@ -162,6 +164,9 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
     // the app login. A mobile that already has an app account keeps its password: it only gains the Smart Buy role.
     const own = (await conn.query<Row>(`SELECT id, roles, member_no, customer_id FROM app_users WHERE phone = ? AND deleted_at IS NULL LIMIT 1`, [phone])).rows[0]
     if (own) {
+      // A number that already has an app account is never changed silently: the agent must confirm first (after the member / scheme checks above, so an
+      // "already a member" or "scheme full" answer wins). The refusal rolls everything back and says only that an account exists, never whose it is.
+      if (!confirmExisting) { await conn.query('ROLLBACK'); fail(409, 'ACCOUNT_EXISTS', 'This number already has an account. Confirm to add Smart Buy to it.') }
       userId = String(own.id); memberNo = own.member_no ? String(own.member_no) : null
       let roles: string[] = []
       try { roles = JSON.parse(String(own.roles || '[]')) } catch { roles = [] }
@@ -201,7 +206,7 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
   }
 
   await writeAudit(company, user.userId, 'smartbuy_member_registered', 'smartbuy_registrations', regId, null,
-    { agent_id: agentId, scheme_id: schemeId, fee_amount: fee, login_created: loginCreated }).catch(() => undefined) // never the phone, NIC or password
+    { agent_id: agentId, scheme_id: schemeId, fee_amount: fee, login_created: loginCreated, attached_existing_account: !loginCreated }).catch(() => undefined) // never the phone, NIC or password
 
   // two texts, in this order; each is keyed by the registration so a retry never sends them again
   const invite = loginCreated && memberNo

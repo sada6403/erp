@@ -1,9 +1,9 @@
-// Declares hardware features as NOT required so Play does not filter devices (e.g. tablets/TV without Wi-Fi hardware, landscape-only devices).
+// Declares hardware features as NOT required so Play does not filter devices (e.g. tablets/TV without Wi-Fi or Bluetooth hardware, landscape-only devices).
 // Play infers android.hardware.wifi (from the Wi-Fi state permission) and android.hardware.screen.portrait (from the portrait-only activity);
 // an explicit required="false" entry overrides the inference. tools:node="replace" also wins over any library manifest declaring them required.
 const { withAndroidManifest } = require('expo/config-plugins');
 
-const FEATURES = ['android.hardware.wifi', 'android.hardware.screen.portrait'];
+const FEATURES = ['android.hardware.wifi', 'android.hardware.screen.portrait', 'android.hardware.bluetooth']; // bluetooth: only used to print receipts, not needed to install
 
 module.exports = function withOptionalHardware(config) {
   return withAndroidManifest(config, (cfg) => {

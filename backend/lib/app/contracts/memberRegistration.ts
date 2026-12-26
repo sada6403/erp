@@ -14,6 +14,9 @@ export interface RegisterMemberRequest {
   payment_collected: boolean
   /** the fee the agent was shown; the server refuses (409 FEE_CHANGED) if the POS fee changed meanwhile */
   fee_amount: number
+  /** set true only after the agent confirmed "this number already has an account - add Smart Buy to it".
+   *  Without it a number that has an app account is refused with 409 ACCOUNT_EXISTS (nothing created or changed). */
+  confirm_existing_account?: boolean
 }
 export interface RegistrationReceipt {
   receipt_number: string

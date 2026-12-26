@@ -315,6 +315,8 @@ function runMigrations(): void {
       }
 
       for (const table of ['invoice_items', 'payments', 'credit_ledger']) {
+        // a fresh database has no such table yet (it is created further down): nothing to backfill, and no warning
+        if (!hasTable(table)) continue
         try {
           const rows = db.prepare(`
             SELECT * FROM ${table}

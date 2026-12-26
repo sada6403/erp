@@ -212,7 +212,21 @@ test('MR-05 duplicates: the same person twice in a scheme and the same NIC twice
   // a mobile that already has an app account: it gains the Smart Buy role, its password is NOT reset, no login text is sent
   const uid = randomUUID(); made.users.push(uid)
   await conn.query(`INSERT INTO app_users (id, phone, name, password_hash, must_change_password, roles, status, created_by_source) VALUES (?,?,?,?,0,?, 'active', 'test')`, [uid, '0772000556', 'Has Account', await hashPassword('Keep@1234'), JSON.stringify(['customer'])])
-  const r = await registerMember(company, ctxOf(ids.foA2), body({ phone: '0772000556', full_name: 'Has Account' }))
+  // 1) without the agent's explicit confirmation nothing happens, and the refusal does not say whose account it is
+  const beforeEx = await counts()
+  const refused: any = await registerMember(company, ctxOf(ids.foA2), body({ phone: '0772000556', full_name: 'Someone Else' })).then(() => null, (e: any) => e)
+  assert.ok(refused && refused.status === 409 && refused.code === 'ACCOUNT_EXISTS', 'unconfirmed -> 409 ACCOUNT_EXISTS')
+  for (const leak of ['Has Account', '0772000556', 'customer']) assert.ok(!JSON.stringify({ m: refused.message, c: refused.code }).includes(leak), `refusal must not reveal ${leak}`)
+  assert.deepEqual(await counts(), beforeEx, 'no customer, member, registration or sms was created')
+  assert.deepEqual(JSON.parse((await rows(`SELECT roles FROM app_users WHERE id = ?`, [uid]))[0].roles), ['customer'], 'roles unchanged')
+  await assert.rejects(registerMember(company, ctxOf(ids.foA2), body({ phone: '0772000556', confirm_existing_account: 'yes' as any })), (e: any) => e.status === 400)
+  await assert.rejects(registerMember(company, ctxOf(ids.foA2), body({ phone: '0772000556', confirm_existing_account: false })), (e: any) => e.status === 409 && e.code === 'ACCOUNT_EXISTS')
+  const http = await call('POST', '/agent/registrations', { token: tokens.foA2, body: body({ phone: '0772000556', full_name: 'Someone Else' }) })
+  assert.equal(http.status, 409); assert.equal(http.json.error.code, 'ACCOUNT_EXISTS')
+  assert.ok(!JSON.stringify(http.json).includes('Has Account'), 'HTTP refusal does not name the account')
+  assert.deepEqual(await counts(), beforeEx)
+  // 2) the agent confirms: only then the role is added
+  const r = await registerMember(company, ctxOf(ids.foA2), body({ phone: '0772000556', full_name: 'Has Account', confirm_existing_account: true }))
   assert.equal(r.login_created, false); assert.equal(r.invite_sms, 'login_exists'); assert.equal(r.receipt_sms, 'queued')
   const u = (await rows(`SELECT roles, password_hash FROM app_users WHERE id = ?`, [uid]))[0]
   assert.deepEqual(JSON.parse(u.roles).sort(), ['customer', 'smartbuy'])

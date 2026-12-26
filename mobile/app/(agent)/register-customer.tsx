@@ -13,6 +13,7 @@ import { isValidMobile, isValidNic } from '@/features/agent/joinValidation';
 import { buildMembershipReceiptText } from '@/features/agent/receipt';
 import { useCompany } from '@/features/common/hooks';
 import { useOpenSchemes } from '@/features/smartbuy/hooks';
+import { toAppError } from '@/api/client';
 import { errorMessage } from '@/lib/errors';
 import { formatRs } from '@/lib/money';
 import { uuid } from '@/store/outboxStore';
@@ -43,11 +44,13 @@ export default function RegisterCustomerScreen() {
   const [eventId, setEventId] = useState(() => uuid()); // one id per attempt: a retry after a dropped connection never registers twice
   const [done, setDone] = useState<RegisterMemberResponse | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
+  // the server found an app account on this number: the agent must confirm before Smart Buy is added to it (it never says whose account it is)
+  const [confirmExisting, setConfirmExisting] = useState<'ask' | 'yes' | null>(null);
   const items = schemes.data?.items ?? [];
   const chosen = schemeId ?? items[0]?.id ?? null;
   const fee = config.data?.membership_fee ?? 0;
 
-  const send = async () => {
+  const send = async (confirmed = false) => {
     if (name.trim().length < 2 || !phone.trim()) return showToast(t('reg.needFields'));
     if (!isValidMobile(phone)) return showToast(t('joinReq.badPhone'));
     if (nic.trim() && !isValidNic(nic)) return showToast(t('joinReq.badNic'));
@@ -58,15 +61,17 @@ export default function RegisterCustomerScreen() {
         client_event_id: eventId, scheme_id: chosen, full_name: name.trim(), phone: phone.trim(),
         nic_number: nic.trim() ? nic.trim().toUpperCase() : null, address: address.trim() || null, notes: notes.trim() || null,
         payment_collected: collected, fee_amount: fee,
+        ...(confirmed ? { confirm_existing_account: true } : {}),
       });
       setDone(res);
       setShowReceipt(true);
     } catch (e) {
+      if (toAppError(e).code === 'ACCOUNT_EXISTS') { setConfirmExisting('ask'); return; }
       showToast(errorMessage(e, t));
     }
   };
   const another = () => {
-    setDone(null); setName(''); setPhone(''); setNic(''); setAddress(''); setNotes(''); setCollected(false); setEventId(uuid());
+    setDone(null); setName(''); setPhone(''); setNic(''); setAddress(''); setNotes(''); setCollected(false); setEventId(uuid()); setConfirmExisting(null);
   };
 
   if (done) {
@@ -115,7 +120,7 @@ export default function RegisterCustomerScreen() {
             </View>
           )}
           <Field label={t('joinReq.name')} value={name} onChangeText={setName} maxLength={255} />
-          <Field label={t('joinReq.phone')} value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={16} />
+          <Field label={t('joinReq.phone')} value={phone} onChangeText={(v) => { setPhone(v); setConfirmExisting(null); }} keyboardType="phone-pad" maxLength={16} />
           <Field label={t('reg.nicOptional')} value={nic} onChangeText={setNic} autoCapitalize="characters" autoCorrect={false} maxLength={12} />
           <Field label={t('joinReq.address')} value={address} onChangeText={setAddress} maxLength={512} />
           <Field label={t('reg.notes')} value={notes} onChangeText={setNotes} maxLength={2000} multiline numberOfLines={4} hint={t('reg.notesHint')} />
@@ -133,7 +138,16 @@ export default function RegisterCustomerScreen() {
               </Pressable>
             ) : <Text size={12} color="textMuted" style={{ marginTop: 6 }}>{t('reg.noFee')}</Text>}
           </View>
-          <Button label={t('reg.submit')} variant="primaryBlock" fullWidth loading={register.isPending} disabled={items.length === 0 || (fee > 0 && !collected)} onPress={send} style={{ marginTop: 14 }} />
+          {confirmExisting === 'ask' ? (
+            <View accessibilityRole="alert" style={{ borderWidth: 1, borderColor: theme.colors.warning, borderRadius: radii.chip, padding: 12, marginTop: 14, gap: 8 }}>
+              <Text size={13} weight={800}>{t('reg.existsTitle')}</Text>
+              <Text size={12} color="textMuted">{t('reg.existsBody')}</Text>
+              <Button label={t('reg.existsConfirm')} variant="primaryBlock" fullWidth loading={register.isPending} onPress={() => { setConfirmExisting('yes'); void send(true); }} />
+              <Button label={t('reg.existsCancel')} variant="secondaryBlock" fullWidth onPress={() => setConfirmExisting(null)} />
+            </View>
+          ) : (
+            <Button label={t('reg.submit')} variant="primaryBlock" fullWidth loading={register.isPending} disabled={items.length === 0 || (fee > 0 && !collected)} onPress={() => void send(false)} style={{ marginTop: 14 }} />
+          )}
           {fee > 0 && !collected ? <Text size={11} color="textMuted" style={{ marginTop: 6 }}>{t('reg.tickFirst')}</Text> : null}
         </Card>
       )}
