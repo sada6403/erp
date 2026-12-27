@@ -75,30 +75,32 @@
    APP SHELL & SIDEBAR
    ========================================================================== */
 .app {
-  display: grid;
-  grid-template-columns: 272px minmax(0, 1fr);
-  min-height: 100dvh;
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
   width: 100%;
-  overflow-x: clip;
-  transition: grid-template-columns 0.2s ease;
+  overflow: hidden;
 }
 
-.appCollapsed {
-  grid-template-columns: 76px minmax(0, 1fr);
+.appCollapsed .sidebar {
+  width: 76px;
 }
 
 .sidebar {
+  width: 272px;
   background: var(--bg-deep);
   border-right: 1px solid var(--border-subtle);
   padding: 24px 16px;
-  position: sticky;
-  top: 0;
+  height: 100vh;
   height: 100dvh;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+  transition: width 0.2s ease;
 }
 
 .sidebarMobileOpen {
@@ -302,11 +304,15 @@
 .main {
   min-width: 0;
   flex: 1;
-  overflow-x: clip;
-  padding: 36px 44px 30px;
-  max-width: 1560px;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
+  padding: 36px 44px 48px;
   width: 100%;
-  margin: 0 auto;
 }
 
 .header,
@@ -1043,7 +1049,14 @@
 @media (max-width: 960px) {
   .app,
   .appCollapsed {
-    grid-template-columns: minmax(0, 1fr);
+    display: block;
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .appCollapsed .sidebar {
+    width: min(280px, 84vw);
   }
 
   .sidebar {
@@ -1084,6 +1097,9 @@
 
   .main {
     padding: 20px 16px 28px;
+    height: auto;
+    overflow: visible;
+    overflow-x: clip;
   }
 
   .header,
@@ -1415,7 +1431,9 @@
     display: block !important;
     background: #ffffff !important;
     color: #0f172a !important;
+    height: auto !important;
     min-height: auto !important;
+    overflow: visible !important;
   }
 
   .sidebar,
@@ -1431,6 +1449,8 @@
   .main {
     padding: 0 !important;
     max-width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
     margin: 0 !important;
   }
 
