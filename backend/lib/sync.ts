@@ -407,7 +407,11 @@ async function applyOperation(
       }
       const same = incomingQuantity === currentQuantity && incomingDamaged === currentDamaged
       const base = input.record._base_stock as { quantity?: number; damaged_qty?: number } | undefined
-      if (!same) {
+      // Equal balances do not identify equal events: two offline sales can
+      // both report 8 from a baseline of 10. Event receipts above deduplicate
+      // retries; every distinct baseline-bearing event must apply its delta.
+      // Retain the legacy baseline-free identical-snapshot no-op contract.
+      if (base || !same) {
         const baseQuantity = Number(base?.quantity)
         const baseDamaged = Number(base?.damaged_qty ?? 0)
         if (!base || !Number.isFinite(baseQuantity) || !Number.isFinite(baseDamaged)) {

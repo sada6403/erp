@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto'
 import WebSocket from 'ws'
 import type { HubHold } from './store'
 import { manualHoldNumber } from '../lib/holdNumber'
+import type { AuthoritySale, AuthorityReceipt } from './stockAuthority'
 
 export interface TerminalHubConfig { url: string; branchId: string; terminalId: string; token: string }
 export class HubTransportError extends Error {
@@ -30,6 +31,25 @@ export class TerminalHubClient {
   async sendBillingSnapshot(event: { event_id: string; kind: 'invoice.snapshot'; payload: unknown }): Promise<boolean> {
     const response = await this.request<{ acknowledged: string[] }>('/v1/events', { events: [event] })
     return response.acknowledged?.includes(event.event_id) === true
+  }
+
+  async submitStockSale(sale: AuthoritySale): Promise<AuthorityReceipt> {
+    // A restarted hub may leave one stale keep-alive socket. This endpoint
+    // deduplicates by the unchanged operation ID, including lost responses.
+    for(let attempt=0;attempt<2;attempt++) {
+      try {
+        const response = await this.request<{receipt:AuthorityReceipt}>('/v2/stock/sales',sale)
+        return response.receipt
+      } catch(error) {
+        const transient=['ECONNRESET','ECONNREFUSED','EPIPE'].includes(String((error as {code?:string}).code||'')) || error instanceof HubTransportError && error.status===0
+        if(attempt || !transient) throw error
+      }
+    }
+    throw new HubTransportError('Stock submission was not acknowledged')
+  }
+
+  async stockChanges(after: number) {
+    return this.request<{branch_id:string;events:Record<string,unknown>[]}>(`/v2/stock/changes?after=${encodeURIComponent(after)}`)
   }
 
   constructor(readonly config: TerminalHubConfig, filename: string, private changed = () => {}) {

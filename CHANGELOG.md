@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.11.14 - 2026-12-22 - Optional manager email on branch creation and User ID login
+
+- Branches: creating a branch no longer requires a manager email address (`manager_email` is now optional). Admins can specify a Manager User ID or let it auto-generate from the manager name.
+- Auth & Database: `users.email` is now nullable in SQLite (with an automatic schema migration for existing databases), and branch managers can log in directly using their User ID (`login_id`) and password.
+- WhatsApp Share: branch setup details and WhatsApp share messages now include the Manager's Login User ID.
+
+## 2.11.13 - 2026-12-09 - Fix zero line totals on invoice detail and reprint
+
+- Invoices & Reports: `reports:transactionDetail` now returns `discount`, `tax`, and `total` aliases alongside `discount_amount`, `tax_amount`, and `line_total`. `InvoiceDetailModal`, `TransactionReportPage`, `buildInvoicePrintPayload`, PDF export, and Excel export now fall back to `line_total`, `discount_amount`, and `tax_amount`, fixing `0.00` per-item totals when viewing or reprinting saved bills.
+
 ## 2.11.6 - 2026-11-27 - Use saved barcodes for placeholder SKUs
 
 - Products: saving an imported product with a barcode now replaces a `NO-SKU-` or `PENDING-` placeholder with that barcode as its SKU. Genuine custom SKUs remain unchanged and duplicate/inactive SKU reservations are still checked.

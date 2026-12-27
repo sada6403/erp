@@ -17,6 +17,51 @@ function client(options: { existing?: boolean; stocks?: object[]; movements?: ob
 }
 
 describe('Backend sync write contract', () => {
+  it.each([{order:[2,1]},{order:[1,2]},{order:[2,2,2,2,2]}])('converges independent offline deltas in order $order and ignores receipt replay', async ({order:deltas}) => {
+    // Stateful SQL contract test, not a real MySQL concurrency benchmark.
+    const current={id:'canonical',quantity:10,damaged_qty:0}
+    const db=client({stocks:[current]})
+    const receipts=new Set<string>()
+    const original=db.query.getMockImplementation()!
+    db.query.mockImplementation(async(sql:string,values?:unknown[])=>{
+      if(sql.startsWith('SELECT table_name'))return {rows:receipts.has(String(values?.[0]))?[{table_name:'stocks',record_id:'p'}]:[]}
+      if(sql.startsWith('INSERT INTO `stocks`')){
+        const columns=[...sql.matchAll(/`([^`]+)`/g)].map(match=>match[1]).slice(1)
+        current.quantity=Number(values?.[columns.indexOf('quantity')])
+      }
+      if(sql.startsWith('INSERT INTO sync_push_receipts'))receipts.add(String(values?.[0]))
+      return original(sql,values)
+    })
+    for(let i=0;i<deltas.length;i++){
+      const event={eventId:'offline-'+i,table:'stocks',operation:'INSERT',recordId:'p',record:{id:'p',product_id:'p',branch_id:'b',quantity:10-deltas[i],_base_stock:{quantity:10,damaged_qty:0}}}
+      await applySyncOperation(db as any,event)
+      await applySyncOperation(db as any,event)
+    }
+    expect(current.quantity).toBe(10-deltas.reduce((a,b)=>a+b,0))
+    expect(receipts.size).toBe(deltas.length)
+  })
+  it.each([
+    { current: 8, incoming: 8, base: 10, expected: 6 },
+    { current: 12, incoming: 12, base: 10, expected: 14 },
+    { current: 8, incoming: 10, base: 10, expected: 8 },
+    { current: 0.8, incoming: 0.8, base: 1, expected: 0.6 },
+  ])('applies a distinct event delta even when balances are equal: $expected', async ({ current, incoming, base, expected }) => {
+    const db = client({ stocks: [{ id: 'canonical', quantity: current, damaged_qty: 0 }] })
+    await applySyncOperation(db as any, { eventId: 'distinct-stock-event', table: 'stocks', operation: 'INSERT', recordId: 'p', record: {
+      id: 'p', product_id: 'p', branch_id: 'b', quantity: incoming, _base_stock: { quantity: base, damaged_qty: 0 },
+    } })
+    const insert = db.query.mock.calls.find(([sql]) => sql.startsWith('INSERT INTO `stocks`'))!
+    const columns = [...insert[0].matchAll(/`([^`]+)`/g)].map(m => m[1])
+    expect(insert[1]![columns.indexOf('quantity') - 1]).toBe(expected)
+  })
+  it('merges distinct equal damage deltas without losing either operation', async () => {
+    const db = client({ stocks: [{ id: 'canonical', quantity: 10, damaged_qty: 2 }] })
+    await applySyncOperation(db as any, { eventId: 'damage-event', table: 'stocks', operation: 'INSERT', recordId: 'p', record: {
+      id: 'p', product_id: 'p', branch_id: 'b', quantity: 10, damaged_qty: 2, _base_stock: { quantity: 10, damaged_qty: 0 },
+    } })
+    const insert = db.query.mock.calls.find(([sql]) => sql.startsWith('INSERT INTO `stocks`'))!
+    expect(insert[1]).toContain(4)
+  })
   it('allows exact id lookup for dependency repair but rejects arbitrary columns', () => {
     expect(() => assertRelatedKey('categories', 'id')).not.toThrow()
     expect(() => assertRelatedKey('categories', 'name')).toThrow('Unsupported related-data key')

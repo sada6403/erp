@@ -1,0 +1,32 @@
+
+> pos-erp@2.11.6 test:integration
+> cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/vitest/vitest.mjs run --project=integration --no-file-parallelism electron/services/productSku.integration.test.ts electron/services/batchInventory.integration.test.ts electron/services/purchaseEntry.integration.test.ts electron/services/purchaseReceiving.integration.test.ts electron/services/purchaseReturns.integration.test.ts electron/services/inventoryPricing.integration.test.ts electron/services/purchaseImportExport.integration.test.ts electron/services/purchaseBills.integration.test.ts electron/services/appendInvoiceItems.integration.test.ts electron/branchHub/branchHub.integration.test.ts electron/branchHub/billing.integration.test.ts
+
+
+ RUN  v2.1.9 C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp
+
+ ✓ |integration| electron/branchHub/branchHub.integration.test.ts (21 tests) 6385ms
+   ✓ Branch Hub with real SQLite and LAN transport > accepts 100 invoices from five concurrent terminals without duplicate identities 1742ms
+   ✓ Branch Hub with real SQLite and LAN transport > runs reconnecting terminals with authenticated WebSockets and pushes hold changes 330ms
+   ✓ Branch Hub with real SQLite and LAN transport > replays a consumed hold after a lost response and terminal restart 403ms
+   ✓ Branch Hub with real SQLite and LAN transport > does not resurrect a delivered recall when a late parallel replay completes 376ms
+   ✓ Branch Hub with real SQLite and LAN transport > rejects credentials from another branch and protects database identity 494ms
+ ✓ |integration| electron/services/purchaseEntry.integration.test.ts (30 tests) 775ms
+ ✓ |integration| electron/services/batchInventory.integration.test.ts (8 tests) 215ms
+ ✓ |integration| electron/services/purchaseReturns.integration.test.ts (12 tests) 335ms
+ ✓ |integration| electron/branchHub/billing.integration.test.ts (8 tests) 4835ms
+   ✓ durable terminal billing replication > executes the PostgreSQL schema, JSONB projection, replay and later invoice updates on a PostgreSQL engine 4736ms
+ ✓ |integration| electron/services/purchaseImportExport.integration.test.ts (14 tests) 294ms
+ ✓ |integration| electron/services/inventoryPricing.integration.test.ts (8 tests) 71ms
+ ✓ |integration| electron/services/appendInvoiceItems.integration.test.ts (8 tests) 50ms
+ ✓ |integration| electron/services/purchaseBills.integration.test.ts (5 tests) 155ms
+ ✓ |integration| electron/services/productSku.integration.test.ts (6 tests) 35ms
+ ✓ |integration| electron/services/purchaseReceiving.integration.test.ts (7 tests) 30ms
+
+ Test Files  11 passed (11)
+      Tests  127 passed (127)
+   Start at  08:33:56
+   Duration  28.61s (transform 1.29s, setup 393ms, collect 5.62s, tests 13.18s, environment 5ms, prepare 3.47s)
+
+
+[33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m

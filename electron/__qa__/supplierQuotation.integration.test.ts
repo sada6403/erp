@@ -68,6 +68,26 @@ beforeAll(async () => {
 })
 
 describe('automatic reorder plan', () => {
+  it('AUD-015 rejects silent payment changes through invoice metadata editing', async () => {
+    db.prepare("INSERT INTO purchase_orders(id,po_number,branch_id,supplier_id,status,total_amount,paid_amount) VALUES('payment-edit','PAYMENT-EDIT',?,?,'DRAFT',100,0)").run(MAIN,SUP)
+    const result=await call('purchases:updateInvoice','payment-edit',{supplier_invoice_number:'PAYMENT-EDIT',paid_amount:20})
+    expect(result.success).toBe(false)
+    expect(db.prepare("SELECT paid_amount FROM purchase_orders WHERE id='payment-edit'").get()).toEqual({paid_amount:0})
+  })
+  it('AUD-022 recommends replenishment when every physical layer has expired', async () => {
+    db.prepare("INSERT INTO products(id,sku,name,unit,cost_price,selling_price,min_stock_level,supplier_id) VALUES('rfq-expired','RFQ-EXPIRED','Expired product','pcs',10,20,5,?)").run(SUP)
+    db.prepare("INSERT INTO stocks(id,product_id,branch_id,quantity) VALUES('rfq-expired-stock','rfq-expired',?,10)").run(MAIN)
+    db.prepare("INSERT INTO product_batches(id,product_id,branch_id,batch_number,quantity,cost_price,expiry_date) VALUES('rfq-expired-batch','rfq-expired',?,'EXPIRED',10,10,'2020-01-01')").run(MAIN)
+    const plan = (await call('purchases:reorderPlan', SUP)).data
+    expect(plan.rows.find((row: any) => row.product_id === 'rfq-expired')).toMatchObject({current_stock:0,status:'out',recommended_quantity:10})
+  })
+  it('AUD-018 rejects an edited case-variant supplier invoice number', async () => {
+    db.prepare("INSERT INTO purchase_orders(id,po_number,branch_id,supplier_id,status,total_amount,supplier_invoice_number) VALUES('identity-one','IDENTITY-ONE',?,?,'DRAFT',100,'INV-CASE')").run(MAIN,SUP)
+    db.prepare("INSERT INTO purchase_orders(id,po_number,branch_id,supplier_id,status,total_amount) VALUES('identity-two','IDENTITY-TWO',?,?,'DRAFT',100)").run(MAIN,SUP)
+    const result = await call('purchases:updateInvoice','identity-two',{supplier_invoice_number:'inv-case',paid_amount:0})
+    expect(result.success).toBe(false)
+    expect(db.prepare("SELECT supplier_invoice_number FROM purchase_orders WHERE id='identity-two'").get()).toEqual({supplier_invoice_number:null})
+  })
   it('lists only this supplier products with stock, incoming, sales and a recommended quantity', async () => {
     const plan = (await call('purchases:reorderPlan', SUP)).data
     const ids = plan.rows.map((r: any) => r.product_id)

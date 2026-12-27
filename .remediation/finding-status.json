@@ -1,0 +1,142 @@
+[
+  {
+    "id": "AUD-001",
+    "status": "Partially fixed",
+    "note": "Distinct baseline-bearing equal stock/damage events now apply their deltas. Stateful SQL-contract tests cover two/five independent offline events, reversed delivery and receipt replay; real MySQL locking and overlapping legacy/same-terminal snapshots remain unverified."
+  },
+  {
+    "id": "AUD-002",
+    "status": "Partially fixed",
+    "note": "Original sold-line identity, cumulative quantities, net discounted/taxed refund, transaction-local validation, variant restoration/cancellation and new-client replay keys are implemented. Legacy clients without operation keys and full credit-note/exchange financial integration remain outside verification."
+  },
+  {
+    "id": "AUD-003",
+    "status": "Blocked",
+    "note": "Requires a versioned transfer-allocation ledger across dispatch, in-transit, partial/damaged receipt and cancellation, for both transfer implementations. Aggregate-only historical rows cannot supply source cost/expiry lineage. No automatic cost reconstruction or stock repair was attempted."
+  },
+  {
+    "id": "AUD-004",
+    "status": "Blocked",
+    "note": "Count/correction payloads do not identify the lost/added batch or cost. A reviewed batch-adjustment workflow, warehouse policy and stale-count protocol are needed before replacing aggregate quantities. Choosing arbitrary layers would invent shrinkage valuation."
+  },
+  {
+    "id": "AUD-005",
+    "status": "Blocked",
+    "note": "Independent offline replicas cannot enforce a shared physical-stock budget. The hub currently replicates invoices/events; it has no stock reservation endpoint. A branch authority/offline allocation policy and split-brain recovery contract are required."
+  },
+  {
+    "id": "AUD-006",
+    "status": "Blocked",
+    "note": "Generic batch and supplier snapshots require immutable ledger/event ownership, versioned merge semantics and a reviewed opening baseline. Adding snapshot quantities together would double-count shared stock or debt. No production reconciliation input was accessed."
+  },
+  {
+    "id": "AUD-007",
+    "status": "Fixed and verified",
+    "note": "Automatic destructive SKU merging is replaced by an error routed to existing durable pull quarantine. Stock, history, pending payloads and foreign keys are preserved; two real SQLite regressions pass."
+  },
+  {
+    "id": "AUD-008",
+    "status": "Partially fixed",
+    "note": "Payment payload preserves variant ID/title; normal checkout and append share active-product/variant and guarded branch availability logic. Renderer and shared append regressions pass; a complete physical/multi-terminal variant checkout matrix remains unverified."
+  },
+  {
+    "id": "AUD-009",
+    "status": "Fixed and verified",
+    "note": "Paid-bill append now updates the actual guarded branch variant-stock table. Three original SQL failures were reproduced; the full append suite including outbox rollback passes."
+  },
+  {
+    "id": "AUD-010",
+    "status": "Partially fixed",
+    "note": "Primary/variant CRUD and additional-barcode writes validate ownership. Existing collisions, all import/cloud writers and the policy allowing one product's barcode to equal another product's SKU are not fully reconciled. No customer records were merged."
+  },
+  {
+    "id": "AUD-011",
+    "status": "Fixed and verified",
+    "note": "Metadata updates no longer assign stock to an existing variant. Initial stock for genuinely new variants remains supported. The actual stale-form IPC regression fails before and passes after."
+  },
+  {
+    "id": "AUD-012",
+    "status": "Partially fixed",
+    "note": "Actual affected handler is reports:advancedSummary (the audit's context label reports:transactions was imprecise). Tax-exclusive revenue net of accepted returns now agrees with net COGS in summary/product/period views; missing batch costs yield unknown profit. Non-batch historical cost snapshots cannot be reconstructed and remain explicitly estimated. Cancelled/quotation bills are excluded from COGS eligibility; non-batch estimates use unreturned quantity rather than the original gross quantity."
+  },
+  {
+    "id": "AUD-013",
+    "status": "Partially fixed",
+    "note": "Normal invoice creation, product create/update, append, return and return-cancel now persist replication intent within the business transaction. Queue-failure rollback is verified for normal/create/append/return cases. Other legacy mutation/reversal/delete paths and physical crash boundaries need further coverage."
+  },
+  {
+    "id": "AUD-014",
+    "status": "Partially fixed",
+    "note": "The new supplier-payment UI supplies a stable canonical request key; replay returns the persisted payment result and mismatched reuse is rejected. Keys fit the existing central CHAR(36) IDs. Legacy callers without a key remain compatible and cannot receive the same retry guarantee."
+  },
+  {
+    "id": "AUD-015",
+    "status": "Fixed and verified",
+    "note": "Invoice metadata editing cannot silently change paid totals. The backend rejects the change and the existing UI directs payment recording through Supplier Payments; purchase creation/opening paths are preserved."
+  },
+  {
+    "id": "AUD-016",
+    "status": "Fixed and verified",
+    "note": "An explicit supplier profile DTO persists all accepted contact/terms fields locally and queues the saved row transactionally; full-field creation regression fails before and passes after."
+  },
+  {
+    "id": "AUD-017",
+    "status": "Fixed and verified",
+    "note": "Calculated due/credit/opening balances are rejected through supplier profile updates. Only allowed contact/terms fields reach SQL; the business authorization regression fails before and passes after."
+  },
+  {
+    "id": "AUD-018",
+    "status": "Fixed and verified",
+    "note": "Invoice edits check normalized supplier invoice identity inside the write transaction. Case/space duplicate edits fail before any invoice or balance mutation."
+  },
+  {
+    "id": "AUD-019",
+    "status": "Partially fixed",
+    "note": "Pricing projection uses bounded read-only chunk queries and admin products use 100-row server pages, search/debounce and stale-response guards. Full POS catalogue/index payloads remain large; initial usable UI, IPC and physical scanner timing targets are not certified."
+  },
+  {
+    "id": "AUD-020",
+    "status": "Partially fixed",
+    "note": "Admin page no longer fetches a full product list for masters or duplicates a forced product load; actual renderer request-budget test passes. POS grid and usePosCatalog still maintain separate full-catalogue refresh paths."
+  },
+  {
+    "id": "AUD-021",
+    "status": "Blocked",
+    "note": "The shared backend sync limiter is 600 requests/minute. Removing the 300ms delay or parallelizing five tills can exceed that budget and reorder dependent writes. A bounded bulk transport/backpressure protocol must be designed with AUD-001/005/006; the current throttle is unchanged."
+  },
+  {
+    "id": "AUD-022",
+    "status": "Partially fixed",
+    "note": "Confirmed expiry omission is corrected using saleable batch quantity plus unlayered legacy stock. Pending PO behavior is retained. Cross-authority app reservations and a shared branch stock budget remain unverified."
+  },
+  {
+    "id": "AUD-023",
+    "status": "Fixed and verified",
+    "note": "Stable keyset pagination exposes payments beyond 200, with a Load older payments UI. A fixture of 201 tied-date rows returns all IDs without duplicate or omission."
+  },
+  {
+    "id": "AUD-024",
+    "status": "Blocked",
+    "note": "Company-key replication intentionally exempts legacy clients without device identity. Enforcing staff/branch actor credentials requires a versioned enrolled-device/actor contract and legacy migration policy; silently rejecting existing clients would interrupt continuous sync."
+  },
+  {
+    "id": "AUD-025",
+    "status": "Partially fixed",
+    "note": "Uploads now ignore caller filenames, use tenant-hashed UUID object names and exclusive writes, and bound body reads with MIME-signature checks. Helper tests and backend type checking pass; a deployed HTTP/storage compatibility campaign was not performed."
+  },
+  {
+    "id": "AUD-026",
+    "status": "Fixed and verified",
+    "note": "Terminal initialization and fresh schema both use WAL FULL. A fresh-database regression verifies the setting. A temporary-file benchmark records the added commit latency; physical power-loss/backup recovery remains an acceptance limitation."
+  },
+  {
+    "id": "AUD-027",
+    "status": "Blocked",
+    "note": "Same-second legacy receipts contain no recoverable true ordering. A persistent origin receipt sequence must be specified and synchronized consistently across terminal/cloud writers with a reviewed legacy tie policy. Historical allocations were not rewritten."
+  },
+  {
+    "id": "AUD-028",
+    "status": "Fixed and verified",
+    "note": "POS quantity parsing normalizes l/ltr/litre/liter/plural aliases; seven conversion/mismatch regressions pass."
+  }
+]

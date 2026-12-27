@@ -243,6 +243,7 @@ export function registerAuthHandlers(ipcMain: IpcMain) {
       const db = getDb()
       if(hasLoginIds(db))backfillLoginIds(db)
       const normalizedEmail = String(identifier || email || '').trim().toLowerCase()
+      if (!normalizedEmail) return { success: false, error: 'User ID or email is required' }
 
       const findLocalUser = () => db.prepare(`
           SELECT u.*, r.name as role_name, r.permissions as role_permissions, r.session_scope as role_session_scope,

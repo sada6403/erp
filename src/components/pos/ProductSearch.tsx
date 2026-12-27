@@ -186,6 +186,7 @@ export default function ProductSearch({ query, onSelect, catalog, error }: Props
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (error) return
       const target = e.target as HTMLElement
       if (target.getAttribute('data-pos-search') !== 'true' || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return
       if (e.key === 'ArrowDown') { e.preventDefault(); setFocused(f => Math.max(0, Math.min(f+1, results.length-1))) }
@@ -194,9 +195,9 @@ export default function ProductSearch({ query, onSelect, catalog, error }: Props
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [results, focused, onSelect])
+  }, [results, focused, onSelect, error])
 
-  if (error && !catalog) return <p role="alert">Local catalog unavailable: {error}</p>
+  if (error) return <p role="alert">Local catalog unavailable: {error}</p>
 
   if (loading) return (
     <div className="space-y-2 animate-pulse">

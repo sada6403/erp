@@ -1,0 +1,40 @@
+
+> pos-erp@2.11.6 test:unit
+> vitest run --project=unit electron/services/backendSync.test.ts electron/services/cloudApi.pagination.test.ts electron/services/batchSyncSchema.test.ts electron/services/keywordSync.test.ts src/hooks/usePosCatalog.test.tsx src/components/pos/PaymentModal.keyboard.test.tsx src/pages/pos/POSPage.scanner.test.tsx src/pages/pos/POSPage.holds.test.tsx
+
+
+ RUN  v2.1.9 C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp
+
+ ✓ |unit| electron/services/batchSyncSchema.test.ts (2 tests) 15ms
+ ✓ |unit| electron/services/keywordSync.test.ts (4 tests) 29ms
+ ✓ |unit| electron/services/backendSync.test.ts (23 tests) 66ms
+ ✓ |unit| electron/services/cloudApi.pagination.test.ts (2 tests) 337ms
+   ✓ Cloud pagination boundaries > uses timestamp and ID for records sharing a timestamp across pages 326ms
+ ✓ |unit| src/hooks/usePosCatalog.test.tsx (2 tests) 283ms
+ ✓ |unit| src/pages/pos/POSPage.holds.test.tsx (1 test) 495ms
+   ✓ cashier F4/F5 manual number flow > asks for the number before holding, then restores the bill with that exact number 492ms
+ ✓ |unit| src/components/pos/PaymentModal.keyboard.test.tsx (13 tests) 2444ms
+   ✓ payment keyboard checkout > switches every allowed method with Ctrl and focuses its entry field from agent search 302ms
+ ✓ |unit| src/pages/pos/POSPage.scanner.test.tsx (4 tests) 2752ms
+   ✓ POS barcode scanning > adds an exact barcode at once when the scanner sends no Enter 561ms
+   ✓ POS barcode scanning > adds once, not twice, when the scanner also sends Enter 511ms
+   ✓ POS barcode scanning > opens the quantity panel for a weighed product and sends the next keys to it 326ms
+   ✓ POS barcode scanning > does not auto-add while a cashier types a code slowly by hand 1350ms
+
+ Test Files  8 passed (8)
+      Tests  51 passed (51)
+   Start at  07:51:23
+   Duration  7.71s (transform 1.89s, setup 4.15s, collect 7.23s, tests 6.42s, environment 13.69s, prepare 2.65s)
+
+
+[33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
+(node:4864) Warning: `--localstorage-file` was provided without a valid path
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | src/components/pos/PaymentModal.keyboard.test.tsx > payment keyboard checkout > AUD-008 preserves variant identity in the invoice create contract
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+stderr | src/pages/pos/POSPage.scanner.test.tsx > POS barcode scanning > adds an exact barcode at once when the scanner sends no Enter
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+

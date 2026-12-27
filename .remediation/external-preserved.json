@@ -1,0 +1,11 @@
+{
+  "baseline": "8178767111e8fcad1802c04585bc16f5b8865055",
+  "finalHead": "c9290cf972d26c9537dae70dd7fe8d873f629865",
+  "paths": [
+    "electron/ipc/activation.ts",
+    "src/pages/ActivationPage.tsx",
+    "src/pages/SetupWizardPage.tsx",
+    "src/pages/pos/POSPage.scanner.test.tsx"
+  ],
+  "scannerTestChange": "Independent commit changed the scanner suite timeout to 15000ms; its assertions were preserved. No activation or scanner-test edit was made by this remediation."
+}

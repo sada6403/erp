@@ -1,0 +1,25 @@
+
+> pos-erp@2.11.6 test:integration
+> cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/vitest/vitest.mjs run --project=integration --no-file-parallelism electron/services/productSku.integration.test.ts electron/services/batchInventory.integration.test.ts electron/services/purchaseEntry.integration.test.ts electron/services/purchaseReceiving.integration.test.ts electron/services/purchaseReturns.integration.test.ts electron/services/inventoryPricing.integration.test.ts electron/services/purchaseImportExport.integration.test.ts electron/services/purchaseBills.integration.test.ts electron/services/appendInvoiceItems.integration.test.ts electron/branchHub/branchHub.integration.test.ts electron/branchHub/billing.integration.test.ts
+
+
+[1128/083230.265:ERROR:registration_protocol_win.cc(108)] CreateFile: Access is denied. (0x5)
+node:fs:2729
+      const stats = binding.lstat(baseLong, true, undefined, true /* throwIfNoEntry */);
+                            ^
+
+Error: EPERM: operation not permitted, lstat 'C:\Users\USER'
+    at Object.realpathSync (node:fs:2729:29)
+    at Object.realpathSync (node:electron/js2c/node_init:2:5697)
+    at toRealPath (node:internal/modules/helpers:58:13)
+    at Module._findPath (node:internal/modules/cjs/loader:760:22)
+    at resolveMainPath (node:internal/modules/run_main:43:23)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:174:24)
+    at node:internal/main/run_main_module:28:49 {
+  errno: -4048,
+  code: 'EPERM',
+  syscall: 'lstat',
+  path: 'C:\\Users\\USER'
+}
+
+Node.js v20.18.3

@@ -17,9 +17,11 @@ export class PosCatalog {
   private trigrams = new Map<string, number[]>()
   private rows: { product: Product; text: string; words: string[]; grams: Set<string> }[]
 
-  constructor(products: Product[], aliases?: { keywords: SearchKeyword[]; context: KeywordSearchContext }) {
-    this.keywordsEnabled = Boolean(aliases)
+  constructor(products: Product[], aliases?: { keywords: SearchKeyword[]; context: KeywordSearchContext },
+    private projection?: { query: string; matches: {productId:string;matchedBy?:string}[]; keywordsEnabled: boolean; exactCode?: string }) {
+    this.keywordsEnabled = Boolean(aliases) || Boolean(projection?.keywordsEnabled)
     this.products = new Map(products.filter(p => p.is_active).map(p => [p.id, p]))
+    if (projection?.exactCode && this.products.has(products[0]?.id)) this.exact.set(normalize(projection.exactCode),products[0])
     if (aliases) this.keywords = new KeywordSearchIndex(products, aliases.keywords, aliases.context)
     this.rows = products.filter(p => p.is_active).map(product => {
       const extra = String((product as { extra_barcodes?: string | null }).extra_barcodes || '').split('|')
@@ -48,6 +50,11 @@ export class PosCatalog {
   lookup(code: string) { return this.exact.get(normalize(code)) }
 
   search(query: string, limit = 30): Product[] {
+    if (this.projection && normalize(query) === normalize(this.projection.query)) {
+      this.matchedQuery = query
+      this.matches = new Map(this.projection.matches.map(row => [row.productId,row]))
+      return this.projection.matches.slice(0,limit).map(row=>this.products.get(row.productId)!).filter(Boolean)
+    }
     if (!this.keywords) return this.legacySearch(query, limit)
     const matches = this.keywords.search(query, limit, this.legacySearch(query, limit))
     this.matchedQuery = query

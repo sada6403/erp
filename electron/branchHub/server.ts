@@ -5,6 +5,7 @@ import path from 'path'
 import Database from 'better-sqlite3'
 import { WebSocketServer, WebSocket } from 'ws'
 import { BranchHubStore, HubError, businessDay } from './store'
+import { BranchStockAuthority } from './stockAuthority'
 
 export interface HubConfig {
   branchId: string
@@ -15,13 +16,20 @@ export interface HubConfig {
   terminals: Record<string, string>
   backupDirectory?: string
   postgresStatus?: () => Record<string, unknown>
+  stockAuthorityProtocol?: 2
 }
 
 export function createBranchHub(config: HubConfig) {
-  if (!Object.entries(config.terminals).length || Object.entries(config.terminals).length > 5 || Object.entries(config.terminals).some(([id, token]) => !/^[A-Za-z0-9_-]{1,40}$/.test(id) || typeof token !== 'string' || token.length < 24)) throw new Error('Configure 1–5 terminal IDs with unique credentials of at least 24 characters')
+  if (!Object.entries(config.terminals).length || Object.entries(config.terminals).some(([id, token]) => !/^[A-Za-z0-9_-]{1,40}$/.test(id) || typeof token !== 'string' || token.length < 24)) throw new Error('Configure terminal IDs with unique credentials of at least 24 characters')
+  if (config.stockAuthorityProtocol !== undefined && config.stockAuthorityProtocol !== 2) throw new Error('Unsupported stock authority protocol')
   if (new Set(Object.values(config.terminals)).size !== Object.values(config.terminals).length) throw new Error('Each terminal requires a different credential')
   if (new Set(Object.keys(config.terminals).map(id => id.toUpperCase())).size !== Object.keys(config.terminals).length) throw new Error('Terminal IDs must be unique ignoring case')
   const store = new BranchHubStore(config.database, config.branchId, config.timezone)
+  if (!config.stockAuthorityProtocol && store.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='authority_inventory_state'").get()) {
+    const activated=store.db.prepare('SELECT opening_hash FROM authority_inventory_state WHERE singleton=1').get() as {opening_hash:string|null}|undefined
+    if(activated?.opening_hash){store.close();throw new Error('Authority opening exists; refusing a legacy stock-protocol rollback')}
+  }
+  const authority = config.stockAuthorityProtocol === 2 ? new BranchStockAuthority(store) : undefined
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
   const live = new Set<WebSocket>()
   let closed = false
@@ -48,13 +56,17 @@ export function createBranchHub(config: HubConfig) {
       const terminal = authenticate(req)
       const url = new URL(req.url || '/', 'http://hub.local')
       if (req.method === 'GET' && url.pathname === '/v1/status') {
-        respond(res, 200, { branch_id: config.branchId, hub: 'online', cloud: 'not_configured', postgres: config.postgresStatus?.() || { configured: false }, pending_cloud: store.pendingCloud(), business_day: businessDay(new Date(), store.timezone) })
+        respond(res, 200, { branch_id: config.branchId, hub: 'online', cloud: 'not_configured', postgres: config.postgresStatus?.() || { configured: false }, pending_cloud: store.pendingCloud(), business_day: businessDay(new Date(), store.timezone), stock_authority: authority?.status() || {protocol:1} })
         return
       }
       if (req.method === 'GET' && url.pathname === '/v1/holds') { respond(res, 200, { holds: store.listHolds() }); return }
       if (req.method === 'GET' && url.pathname === '/v1/holds/resolve') { respond(res, 200, { id: store.resolveHold(url.searchParams.get('number') || '') }); return }
       if (req.method === 'GET' && url.pathname === '/v1/changes') { respond(res, 200, store.changes(Number(url.searchParams.get('after') || 0))); return }
-      if (req.method !== 'POST' || !['/v1/holds', '/v1/holds/consume', '/v1/events'].includes(url.pathname)) throw new HubError('Endpoint not found', 404)
+      if (req.method === 'GET' && url.pathname === '/v2/stock/changes') {
+        if (!authority) throw new HubError('Stock authority protocol2 is not enabled',409)
+        respond(res,200,{branch_id:config.branchId,events:authority.changes(Number(url.searchParams.get('after') || 0))}); return
+      }
+      if (req.method !== 'POST' || !['/v1/holds', '/v1/holds/consume', '/v1/events', '/v2/stock/sales'].includes(url.pathname)) throw new HubError('Endpoint not found', 404)
       if (!String(req.headers['content-type'] || '').startsWith('application/json')) throw new HubError('JSON body required', 415)
       const chunks: Buffer[] = []
       let bytes = 0
@@ -67,9 +79,16 @@ export function createBranchHub(config: HubConfig) {
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { throw new HubError('Invalid JSON') }
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HubError('JSON object required')
       let data: unknown
-      if (url.pathname === '/v1/holds') data = { hold: store.createHold(terminal, body.id, body.payload || {}, body.local_number) }
+      if (url.pathname === '/v2/stock/sales') {
+        if (!authority) throw new HubError('Stock authority protocol2 is not enabled',409)
+        data = {receipt:authority.acceptSale(terminal,body as any)}
+      }
+      else if (url.pathname === '/v1/holds') data = { hold: store.createHold(terminal, body.id, body.payload || {}, body.local_number) }
       else if (url.pathname === '/v1/holds/consume') data = { hold: store.consumeHold(terminal, body.request_id, body.hold) }
-      else data = { acknowledged: store.appendEvents(terminal, body.events) }
+      else {
+        if(authority && Array.isArray(body.events) && body.events.some((event:any)=>event?.kind==='stock.delta')) throw new HubError('Legacy stock deltas require reconciliation under authority protocol2',409)
+        data = { acknowledged: store.appendEvents(terminal, body.events) }
+      }
       respond(res, 200, data)
       notify()
     } catch (err) {
@@ -120,7 +139,7 @@ export function createBranchHub(config: HubConfig) {
   }, 60_000)
   timer.unref()
   return {
-    store, server, backup,
+    store, authority, server, backup,
     listen: (port = config.port ?? 4781, host = config.host || '127.0.0.1') => new Promise<number>((resolve, reject) => {
       server.once('error', reject)
       server.listen(port, host, () => {

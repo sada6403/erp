@@ -1,3 +1,5 @@
+import { queueProductChanges } from '../services/productOutbox'
+import { catalogueSellingLayers } from '../services/catalogueLayers'
 import {resolveProductSku} from '../services/productSku'
 import { usesSupermarketStock } from '../services/supermarketModule'
 import type { IpcMain } from 'electron'
@@ -24,7 +26,7 @@ import { buildFurnitureImportReview, describeFurnitureSheet, furnitureImportFing
 
 import { getSellingLayers } from '../services/batchInventory'
 import {createOpeningBatch} from '../services/openingBatch'
-import { addProductBarcode, barcodeOwner, generateInternalBarcode } from '../services/productBarcodes'
+import { assertBarcodeAvailable, addProductBarcode, barcodeOwner, generateInternalBarcode } from '../services/productBarcodes'
 import { KeywordSearchIndex, type SearchKeyword, type SearchMaster } from '../lib/keywordSearch'
 import { KeywordService } from '../services/keywords'
 import { keywordActor } from './keywords'
@@ -245,16 +247,18 @@ export function registerProductHandlers(ipcMain: IpcMain) {
   // row — a small, cheap dataset (one row per product that has a pack unit
   // configured, most don't). Lets POS/reports show "N box + M pcs" without
   // adding a per-product join to the much hotter products:list query below.
-  safeHandle(ipcMain, 'products:uom:listAll', () => {
+  safeHandle(ipcMain, 'products:uom:listAll', (_e, productIds?: string[]) => {
+    if (productIds !== undefined && (!Array.isArray(productIds) || productIds.length > 100 || productIds.some(id => typeof id !== 'string' || !id || id.length > 191))) throw new Error('Invalid product unit page')
+    if (productIds?.length === 0) return { success: true, data: [] }
     const rows = getDb().prepare(`
       SELECT pu.product_id, pu.uom_name, pu.conversion_factor
       FROM product_uom pu
-      WHERE pu.id = (
+      WHERE ${productIds ? `pu.product_id IN (${productIds.map(() => '?').join(',')}) AND` : ''} pu.id = (
         SELECT id FROM product_uom
         WHERE product_id = pu.product_id AND is_base = 0 AND conversion_factor > 1
         ORDER BY sort_order LIMIT 1
       )
-    `).all()
+    `).all(...(productIds || []))
     return { success: true, data: rows }
   })
 
@@ -449,7 +453,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
   })
 
 
-  safeHandle(ipcMain, 'products:list', (_e, filters: { category_id?: string; is_active?: boolean; branch_id?: string } = {}) => {
+  safeHandle(ipcMain, 'products:list', (_e, filters: { category_id?: string; is_active?: boolean; branch_id?: string; limit?: number; offset?: number; search?: string; brand?: string; metadata?: boolean } = {}) => {
       const db = getDb()
       const authUser = getAuthUser()
       const canManageAllBranches = canManageAllBranchStock(db, authUser)
@@ -499,19 +503,35 @@ export function registerProductHandlers(ipcMain: IpcMain) {
 
       if (filters.category_id) { sql += ' AND p.category_id = ?'; params.push(filters.category_id) }
       if (filters.is_active !== undefined) { sql += ' AND p.is_active = ?'; params.push(filters.is_active ? 1 : 0) }
-      sql += ' ORDER BY p.name'
-      return { success: true, data: db.prepare(sql).all(...params).map(row => withSellingLayers(row)) }
+      if (filters.search?.trim()) {
+        sql += ' AND (LOWER(p.name) LIKE ? OR LOWER(p.sku) LIKE ? OR LOWER(p.barcode) LIKE ?)'
+        const query = '%' + filters.search.trim().toLowerCase() + '%'
+        params.push(query, query, query)
+      }
+      const brands = filters.limit === undefined || filters.metadata === false ? undefined : (db.prepare('SELECT DISTINCT brand FROM (' + sql + ') WHERE brand IS NOT NULL AND brand<>\'\' ORDER BY brand').all(...params) as {brand:string}[]).map(row => row.brand)
+      if (filters.brand) { sql += ' AND p.brand=?'; params.push(filters.brand) }
+      const total = filters.limit === undefined || filters.metadata === false ? undefined : (db.prepare('SELECT COUNT(*) total FROM (' + sql + ')').get(...params) as {total:number}).total
+      sql += ' ORDER BY p.name,p.id'
+      if (filters.limit !== undefined) {
+        if (!Number.isInteger(filters.limit) || filters.limit < 1 || filters.limit > 500 || !Number.isInteger(filters.offset ?? 0) || Number(filters.offset || 0) < 0) throw new Error('Invalid product page')
+        sql += ' LIMIT ? OFFSET ?'; params.push(filters.limit, filters.offset || 0)
+      }
+      const rows = db.prepare(sql).all(...params) as Record<string, unknown>[]
+      if (!usesSupermarketStock(store.get('app_settings') as Record<string, unknown>)) return { success: true, data: rows, total, brands }
+      const layers = catalogueSellingLayers(db, rows, String(filters.branch_id || getAuthUser()?.branch_id || ''))
+      return { success: true, data: rows.map(row => ({ ...row, selling_layers: layers.get(String(row.id)) || [] })), total, brands }
   })
 
-  safeHandle(ipcMain, 'products:search', (_e, query: string) => {
+  safeHandle(ipcMain, 'products:search', (_e, query: string, options?: { branch_id?: string }) => {
       const db = getDb()
       const authUser = getAuthUser()
-      const superAdmin = isSuperAdmin(authUser)
-      const branchId = authUser?.branch_id as string | undefined
+      if (options?.branch_id && !canManageAllBranchStock(db, authUser) && options.branch_id !== authUser?.branch_id) throw new Error('Cannot view product stock for another branch')
+      const branchId = options?.branch_id || authUser?.branch_id as string | undefined
+      const superAdmin = !options?.branch_id && isSuperAdmin(authUser)
 
       const q = `%${query}%`
       const stockJoin = (superAdmin || !branchId)
-        ? `LEFT JOIN (SELECT product_id, SUM(quantity) AS quantity FROM stocks GROUP BY product_id) s ON s.product_id = p.id`
+        ? `LEFT JOIN (SELECT product_id, SUM(quantity) AS quantity, SUM(COALESCE(damaged_qty,0)) AS damaged_qty FROM stocks GROUP BY product_id) s ON s.product_id = p.id`
         : `LEFT JOIN stocks s ON s.product_id = p.id AND s.branch_id = ?`
 
       let sql = `
@@ -521,7 +541,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
                  NULLIF(p.unit, ''),
                  'pcs'
                ) as unit,
-               COALESCE(s.quantity, 0) as stock
+               MAX(COALESCE(s.quantity, 0) - COALESCE(s.damaged_qty, 0), 0) as stock
         FROM products p
         ${stockJoin}
         WHERE p.is_active = 1
@@ -542,31 +562,33 @@ export function registerProductHandlers(ipcMain: IpcMain) {
             index=new KeywordSearchIndex(all,keywords as unknown as SearchKeyword[],actor)
             keywordIndexes.set(db,{key:cacheKey,index})
           }
-          const ids=index.search(query,50,fallback).map(match=>match.productId)
-          if (!ids.length) return { success: true, data: [] }
+          const matches=index.search(query,50,fallback)
+          const ids=matches.map(match=>match.productId)
+          if (!ids.length) return { success: true, data: [], keyword_matches: [], keywords_enabled: true, catalog_user_id: actor.userId }
           // Fetch only matched products on a warm index, with current prices/stock.
           const matchedSql=sql.replace('AND (p.name LIKE ? OR p.sku LIKE ? OR p.barcode LIKE ?)', `AND p.id IN (${ids.map(()=>'?').join(',')})`)
           const matched=db.prepare(matchedSql).all(...(!superAdmin&&branchId?[branchId]:[]),...ids) as (SearchMaster & Record<string,unknown>)[]
           const byId=new Map(matched.map(row=>[row.id,row]))
-          return {success:true,data:ids.map(id=>withSellingLayers(byId.get(id)))}
+          return {success:true,data:ids.map(id=>withSellingLayers(byId.get(id), branchId)),keyword_matches:matches,keywords_enabled:true,catalog_user_id:actor.userId}
         }
         sql += ' ORDER BY p.name LIMIT 50'
-      return { success: true, data: db.prepare(sql).all(...params).map(row => withSellingLayers(row)) }
+      return { success: true, data: db.prepare(sql).all(...params).map(row => withSellingLayers(row, branchId)) }
   })
 
-  safeHandle(ipcMain, 'products:searchSku', (_e, sku: string) => {
+  safeHandle(ipcMain, 'products:searchSku', (_e, sku: string, options?: { branch_id?: string }) => {
       const db = getDb()
       const authUser = getAuthUser()
-      const superAdmin = isSuperAdmin(authUser)
-      const branchId = authUser?.branch_id as string | undefined
+      if (options?.branch_id && !canManageAllBranchStock(db, authUser) && options.branch_id !== authUser?.branch_id) throw new Error('Cannot view product stock for another branch')
+      const branchId = options?.branch_id || authUser?.branch_id as string | undefined
+      const superAdmin = !options?.branch_id && isSuperAdmin(authUser)
 
       const stockJoin = (superAdmin || !branchId)
-        ? `LEFT JOIN (SELECT product_id, SUM(quantity) AS quantity FROM stocks GROUP BY product_id) s ON s.product_id = p.id`
+        ? `LEFT JOIN (SELECT product_id, SUM(quantity) AS quantity, SUM(COALESCE(damaged_qty,0)) AS damaged_qty FROM stocks GROUP BY product_id) s ON s.product_id = p.id`
         : `LEFT JOIN stocks s ON s.product_id = p.id AND s.branch_id = ?`
 
       // 1. Check if SKU or Barcode matches a product variant
       const variantStockJoin = (superAdmin || !branchId)
-        ? `LEFT JOIN (SELECT variant_id, SUM(quantity) AS quantity FROM product_variant_stocks GROUP BY variant_id) pvs ON pvs.variant_id = pv.id`
+        ? `LEFT JOIN (SELECT variant_id, SUM(quantity) AS quantity, SUM(COALESCE(damaged_qty,0)) AS damaged_qty FROM product_variant_stocks GROUP BY variant_id) pvs ON pvs.variant_id = pv.id`
         : `LEFT JOIN product_variant_stocks pvs ON pvs.variant_id = pv.id AND pvs.branch_id = ?`
 
       const varSql = `
@@ -577,13 +599,13 @@ export function registerProductHandlers(ipcMain: IpcMain) {
                pv.barcode as variant_barcode,
                pv.selling_price as variant_price,
                pv.attributes_json,
-               COALESCE(pvs.quantity, 0) as variant_stock,
+               MAX(COALESCE(pvs.quantity, 0) - COALESCE(pvs.damaged_qty, 0), 0) as variant_stock,
                COALESCE(
                  NULLIF((SELECT pu.uom_name FROM product_uom pu WHERE pu.product_id = p.id AND pu.is_base = 1 AND pu.uom_name != '' LIMIT 1), ''),
                  NULLIF(p.unit, ''),
                  'pcs'
                ) as unit,
-               COALESCE(s.quantity, 0) as stock
+               MAX(COALESCE(s.quantity, 0) - COALESCE(s.damaged_qty, 0), 0) as stock
         FROM product_variants pv
         JOIN products p ON p.id = pv.product_id
         ${stockJoin}
@@ -598,6 +620,8 @@ export function registerProductHandlers(ipcMain: IpcMain) {
       if (variantMatch) {
         return {
           success: true,
+          keywords_enabled: (store.get('app_settings') as Record<string,unknown> | undefined)?.keywords_enabled===true,
+          catalog_user_id: authUser?.id,
           data: {
             ...variantMatch,
             selling_price: (variantMatch.variant_price !== undefined && variantMatch.variant_price !== null && Number(variantMatch.variant_price) > 0)
@@ -619,15 +643,19 @@ export function registerProductHandlers(ipcMain: IpcMain) {
                  NULLIF(p.unit, ''),
                  'pcs'
                ) as unit,
-               COALESCE(s.quantity, 0) as stock
+               MAX(COALESCE(s.quantity, 0) - COALESCE(s.damaged_qty, 0), 0) as stock
         FROM products p
         ${stockJoin}
-        WHERE p.sku = ? OR p.barcode = ?${hasExtraBarcodes(db) ? ' OR p.id = (SELECT pb.product_id FROM product_barcodes pb WHERE pb.barcode = ? AND pb.is_active = 1 LIMIT 1)' : ''}
+        WHERE p.is_active = 1 AND (p.sku = ? OR p.barcode = ?${hasExtraBarcodes(db) ? ' OR p.id = (SELECT pb.product_id FROM product_barcodes pb WHERE pb.barcode = ? AND pb.is_active = 1 LIMIT 1)' : ''})
         LIMIT 1
       `
       const params: unknown[] = (!superAdmin && branchId) ? [branchId, sku, sku] : [sku, sku]
       if (hasExtraBarcodes(db)) params.push(sku)
-      return { success: true, data: withSellingLayers(db.prepare(sql).get(...params) || null) }
+      const matched = db.prepare(sql).get(...params) as Record<string,unknown> | undefined
+      const matchedBarcode = matched && (String(matched.barcode || '').toLowerCase() === sku.toLowerCase() || String(matched.sku || '').toLowerCase() !== sku.toLowerCase()) ? sku : undefined
+      return { success: true, data: withSellingLayers(matched ? {...matched,matched_barcode:matchedBarcode} : null, branchId),
+        keywords_enabled: (store.get('app_settings') as Record<string,unknown> | undefined)?.keywords_enabled===true,
+        catalog_user_id: authUser?.id }
   })
 
   const canEditBarcodes = () => {
@@ -714,6 +742,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
           db.prepare(`UPDATE edit_requests SET status='consumed', consumed_at=datetime('now'), updated_at=datetime('now') WHERE id=?`)
             .run(request.id)
         }
+        assertBarcodeAvailable(db, rawBarcode, id)
         sku = resolveProductSku(db,id,rawSku,rawBarcode)
         const productRow = {
           ...rest,
@@ -764,6 +793,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
             const varId = v.id || crypto.randomUUID()
             const varSku = String(v.sku || '').trim() || `${sku}-${idx + 1}`
             const varBarcode = String(v.barcode || '').trim() || null
+            assertBarcodeAvailable(db, varBarcode, id, varId)
             const varCost = Number(v.cost_price) || Number(rest.cost_price) || 0
             const varPrice = Number(v.selling_price) || Number(rest.selling_price) || 0
             const attrJson = JSON.stringify(v.attributes || {})
@@ -789,6 +819,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
             }
           }
         }
+        queueProductChanges(db,id,targetBranch,'INSERT',Array.isArray(variants) && variants.length>0,!isAdmin ? edit_request_id : undefined)
       })()
 
       await enqueuSync('products', id, 'INSERT', db.prepare('SELECT * FROM products WHERE id=?').get(id) as Record<string,unknown>)
@@ -842,6 +873,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
           db.prepare(`UPDATE edit_requests SET status='consumed', consumed_at=datetime('now'), updated_at=datetime('now') WHERE id=?`)
             .run(request.id)
         }
+        if (Object.prototype.hasOwnProperty.call(rest, 'barcode')) assertBarcodeAvailable(db, rest.barcode, id)
         if(Object.prototype.hasOwnProperty.call(rest,'sku')){
           const sku=resolveProductSku(db,id,rest.sku,rest.barcode===undefined?existingProduct.barcode:rest.barcode)
           nextPayload.sku=sku;filteredPayload.sku=sku
@@ -869,6 +901,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
             const varId = v.id || crypto.randomUUID()
             const varSku = String(v.sku || '').trim() || `${nextPayload.sku || existingProduct.sku || 'SKU'}-${idx + 1}`
             const varBarcode = String(v.barcode || '').trim() || null
+            assertBarcodeAvailable(db, varBarcode, id, varId)
             const varCost = Number(v.cost_price) || Number(nextPayload.cost_price) || 0
             const varPrice = Number(v.selling_price) || Number(nextPayload.selling_price) || 0
             const attrJson = JSON.stringify(v.attributes || {})
@@ -876,7 +909,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
             const varStock = Number(v.stock !== undefined ? v.stock : (v.initial_stock || 0))
             totalVarStock += varStock
 
-            const existingVar = db.prepare('SELECT id FROM product_variants WHERE id = ?').get(varId) as { id: string } | undefined
+            const existingVar = db.prepare('SELECT id FROM product_variants WHERE id = ? AND product_id = ?').get(varId, id) as { id: string } | undefined
             if (existingVar) {
               db.prepare(`
                 UPDATE product_variants SET
@@ -899,7 +932,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
               `).run(varId, id, String(v.variant_name || `Variant ${idx + 1}`), varSku, varBarcode, varCost, varPrice, attrJson, varImg, idx + 1)
             }
 
-            if (v.stock !== undefined || v.initial_stock !== undefined) {
+            if (!existingVar && (v.stock !== undefined || v.initial_stock !== undefined)) {
               const existingVarStock = db.prepare('SELECT id FROM product_variant_stocks WHERE variant_id = ? AND branch_id = ? LIMIT 1')
                 .get(varId, targetBranch) as { id: string } | undefined
               if (existingVarStock) {
@@ -932,6 +965,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
             }
           }
         }
+        queueProductChanges(db,id,targetBranch,'UPDATE',Array.isArray(variants) && variants.length>0,!isAdmin ? edit_request_id : undefined)
       })()
 
       await enqueuSync('products', id, 'UPDATE', { ...nextPayload, id })

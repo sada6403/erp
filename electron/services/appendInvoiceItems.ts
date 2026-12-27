@@ -1,6 +1,8 @@
 import type Database from 'better-sqlite3'
 import crypto from 'crypto'
 import { usesSupermarketStock } from './supermarketModule'
+import { deductVariantStock } from './variantInventory'
+import { queueSaleChanges } from './saleOutbox'
 import { allocateSaleBatches, quoteBatchPrice } from './batchInventory'
 import { resolveApplicableDiscount } from '../ipc/discounts'
 import { isAdminTypeRole } from './pinPolicy'
@@ -45,9 +47,8 @@ export function appendInvoiceItems(db: Database.Database, user: Row, settings: R
         const variant = db.prepare('SELECT * FROM product_variants WHERE id=? AND product_id=? AND is_active=1').get(item.variant_id, product.id) as Row | undefined
         if (!variant) throw new Error('Product variant is unavailable')
         expected = Number(variant.selling_price) || expected
-        const changed = db.prepare("UPDATE product_variants SET stock=stock-?,updated_at=datetime('now') WHERE id=? AND stock>=?").run(qty, variant.id, qty)
-        if (!changed.changes) throw new Error('Insufficient variant stock')
-        sync.push({ table: 'product_variants', id: String(variant.id), row: db.prepare('SELECT * FROM product_variants WHERE id=?').get(variant.id) as Row, op: 'UPDATE' })
+        const stock = deductVariantStock(db, product.id, variant.id, invoice.branch_id, qty)
+        sync.push({ table: 'product_variant_stocks', id: String(stock.id), row: stock, op: 'UPDATE' })
       }
       if (!isAdminTypeRole(perms) && Math.abs(price - expected) > 0.01) throw new Error('Product price changed; refresh the product')
       const allowed = resolveApplicableDiscount(db, product.id, price, invoice.branch_id)?.pct || 0
@@ -94,6 +95,7 @@ export function appendInvoiceItems(db: Database.Database, user: Row, settings: R
     }
     logAudit(db, { userId: user.id, branchId: invoice.branch_id, action: 'INVOICE_ITEMS_ADDED', tableName: 'invoices', recordId: id, oldValues: { total_amount: invoice.total_amount }, newValues: { total_amount: total, extra_amount: extra, item_count: payload.items.length } })
     sync.push({ table: 'invoices', id, row: db.prepare('SELECT * FROM invoices WHERE id=?').get(id) as Row, op: 'UPDATE' })
+    queueSaleChanges(db, sync, stockProducts, invoice.branch_id)
     return { id, invoice_number: invoice.invoice_number, extra_amount: extra, change: money(received - extra), branch_id: invoice.branch_id }
   })()
   return { result, sync, stockProducts: [...stockProducts] }

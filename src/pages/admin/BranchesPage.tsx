@@ -16,6 +16,7 @@ export function formatWhatsAppMessage(data: {
   branchName: string
   branchCode?: string | null
   managerName?: string | null
+  managerLoginId?: string | null
   managerEmail?: string | null
   temporaryPassword?: string | null
   branchPin?: string | null
@@ -27,6 +28,7 @@ export function formatWhatsAppMessage(data: {
   lines.push(``)
   lines.push(`*Branch:* ${data.branchName}${data.branchCode ? ` (${data.branchCode})` : ''}`)
   if (data.managerName) lines.push(`*Manager:* ${data.managerName}`)
+  if (data.managerLoginId) lines.push(`*Login User ID:* ${data.managerLoginId}`)
   if (data.managerEmail) lines.push(`*Login Email:* ${data.managerEmail}`)
   if (data.temporaryPassword) {
     lines.push(`*Temporary Password:* ${data.temporaryPassword}`)
@@ -43,7 +45,7 @@ export function formatWhatsAppMessage(data: {
   lines.push(`1. Open the POS ERP desktop application.`)
   lines.push(`2. On the Activation screen, enter the *Company Activation Key* above.`)
   lines.push(`3. Select branch *${data.branchName}* and click Activate.`)
-  lines.push(`4. Login using your email and password.`)
+  lines.push(`4. Login using your User ID${data.managerEmail ? ' (or email)' : ''} and password.`)
 
   return lines.join('\n')
 }
@@ -328,6 +330,7 @@ function WhatsAppShareModal({ branch, onClose }: { branch: Record<string, unknow
     branch_name: string
     branch_code?: string | null
     manager_name?: string | null
+    manager_login_id?: string | null
     manager_email?: string | null
     temporary_password?: string | null
     activation_key?: string | null
@@ -379,6 +382,7 @@ function WhatsAppShareModal({ branch, onClose }: { branch: Record<string, unknow
     branchName: credentials.branch_name,
     branchCode: credentials.branch_code,
     managerName: credentials.manager_name,
+    managerLoginId: credentials.manager_login_id,
     managerEmail: credentials.manager_email,
     temporaryPassword: credentials.temporary_password,
     activationKey: credentials.activation_key,
@@ -439,9 +443,15 @@ function WhatsAppShareModal({ branch, onClose }: { branch: Record<string, unknow
               <span className="text-white font-medium">{credentials.manager_name || 'Unassigned'}</span>
             </div>
             <div className="flex justify-between text-xs">
-              <span className="text-slate-400">Login Email:</span>
-              <span className="text-brand-300 font-mono">{credentials.manager_email || 'None'}</span>
+              <span className="text-slate-400">Login User ID:</span>
+              <span className="text-brand-300 font-mono font-semibold">{credentials.manager_login_id || 'None'}</span>
             </div>
+            {credentials.manager_email ? (
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-400">Login Email:</span>
+                <span className="text-slate-300 font-mono">{credentials.manager_email}</span>
+              </div>
+            ) : null}
             <div className="flex justify-between text-xs items-center">
               <span className="text-slate-400">Company Key:</span>
               <span className="text-emerald-400 font-mono font-bold text-xs select-all">{credentials.activation_key || 'None'}</span>
@@ -502,6 +512,7 @@ function WhatsAppShareModal({ branch, onClose }: { branch: Record<string, unknow
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const LOGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/i
 const WIZARD_STEPS = ['Manager Details', 'Branch Details', 'Review & Create']
 
 function ReviewRow({ label, value }: { label: string; value: string }) {
@@ -518,9 +529,9 @@ function CreateBranchWizard({ onClose, onDone, initialName = '' }: { onClose: ()
   const [saving, setSaving] = useState(false)
   const [resending, setResending] = useState(false)
   const [whatsappPhone, setWhatsappPhone] = useState('')
-  const [result, setResult] = useState<{ id: string; manager_email: string; email_sent: boolean; email_error: string | null; admin_email?: string | null; activation_sent?: boolean; activation_error?: string | null } | null>(null)
+  const [result, setResult] = useState<{ id: string; manager_login_id?: string | null; manager_email: string | null; email_sent: boolean; email_skipped?: boolean; email_error: string | null; admin_email?: string | null; activation_sent?: boolean; activation_error?: string | null } | null>(null)
   const [form, setForm] = useState({
-    manager_name: '', manager_email: '',
+    manager_name: '', manager_login_id: '', manager_email: '',
     name: initialName, code: '', branch_pin: '', address: '', phone: '', email: '',
   })
   const f = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -529,7 +540,10 @@ function CreateBranchWizard({ onClose, onDone, initialName = '' }: { onClose: ()
   const validate = (target: number): string | null => {
     if (target >= 0) {
       if (!form.manager_name.trim()) return 'Manager name is required'
-      if (!EMAIL_RE.test(form.manager_email.trim())) return 'Enter a valid manager email'
+      if (form.manager_login_id.trim() && !LOGIN_ID_RE.test(form.manager_login_id.trim())) {
+        return 'User ID: use 2–64 letters, numbers, dots, underscores or hyphens'
+      }
+      if (form.manager_email.trim() && !EMAIL_RE.test(form.manager_email.trim())) return 'Enter a valid manager email'
     }
     if (target >= 1) {
       if (!form.name.trim()) return 'Branch name is required'
@@ -553,7 +567,8 @@ function CreateBranchWizard({ onClose, onDone, initialName = '' }: { onClose: ()
       const res = await window.api.admin.branches.create({
         ...form,
         manager_name: form.manager_name.trim(),
-        manager_email: form.manager_email.trim().toLowerCase(),
+        manager_login_id: form.manager_login_id.trim().toLowerCase() || undefined,
+        manager_email: form.manager_email.trim().toLowerCase() || '',
         code: form.code.toUpperCase().trim() || null,
         is_active: 1,
       })
@@ -585,7 +600,8 @@ function CreateBranchWizard({ onClose, onDone, initialName = '' }: { onClose: ()
       branchName: form.name,
       branchCode: form.code,
       managerName: form.manager_name,
-      managerEmail: form.manager_email,
+      managerLoginId: result.manager_login_id,
+      managerEmail: result.manager_email || form.manager_email || null,
       temporaryPassword: (result as any).temporary_password,
       branchPin: form.branch_pin,
       activationKey: (result as any).activation_key,
@@ -617,9 +633,16 @@ function CreateBranchWizard({ onClose, onDone, initialName = '' }: { onClose: ()
         <div className="space-y-4">
           <div className="flex items-start gap-3 p-3 rounded-lg bg-green-900/20 border border-green-700/30">
             <CheckCircle size={18} className="text-green-400 flex-shrink-0 mt-0.5" />
-            <p className="text-sm text-green-200">
-              Branch <strong>{form.name}</strong> and its manager <strong>{form.manager_name}</strong> were created.
-            </p>
+            <div className="text-sm text-green-200 space-y-1">
+              <p>
+                Branch <strong>{form.name}</strong> and its manager <strong>{form.manager_name}</strong> were created.
+              </p>
+              {result.manager_login_id && (
+                <p className="text-xs text-green-300">
+                  Login User ID: <span className="font-mono font-bold select-all px-1.5 py-0.5 rounded bg-green-950/60">{result.manager_login_id}</span>
+                </p>
+              )}
+            </div>
           </div>
 
           {/* WhatsApp Share Card */}
@@ -631,7 +654,7 @@ function CreateBranchWizard({ onClose, onDone, initialName = '' }: { onClose: ()
               <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-medium">Quick Share</span>
             </div>
             <p className="text-xs text-slate-300">
-              Send the Company Activation Key, Manager Email & Temporary Password directly to the Branch Manager via WhatsApp.
+              Send the Company Activation Key, Manager User ID & Temporary Password directly to the Branch Manager via WhatsApp.
             </p>
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-slate-400">Branch Manager WhatsApp Number</label>
@@ -675,28 +698,30 @@ function CreateBranchWizard({ onClose, onDone, initialName = '' }: { onClose: ()
             </div>
           </div>
 
-          {result.email_sent ? (
-            <div className="flex items-start gap-3 p-3 rounded-lg bg-slate-800/60 border border-slate-700">
-              <Mail size={18} className="text-brand-400 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-slate-200">
-                Login details were emailed to <strong>{result.manager_email}</strong>. The manager must change the temporary password at first login.
-              </p>
-            </div>
-          ) : (
-            <div className="p-3 rounded-lg bg-amber-900/20 border border-amber-700/30 space-y-2">
-              <div className="flex items-start gap-3">
-                <AlertTriangle size={18} className="text-amber-400 flex-shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-sm text-amber-200 font-medium">Email was not delivered to {result.manager_email}</p>
-                  <p className="text-xs text-amber-300/80 mt-1">{result.email_error || 'Email delivery failed.'}</p>
-                  <p className="text-xs text-amber-300/80 mt-1">Open <strong>System → Settings → Email (SMTP)</strong>, enable email and enter the SMTP details (use <em>Send test email</em> to verify), then press Resend.</p>
-                </div>
+          {result.manager_email ? (
+            result.email_sent ? (
+              <div className="flex items-start gap-3 p-3 rounded-lg bg-slate-800/60 border border-slate-700">
+                <Mail size={18} className="text-brand-400 flex-shrink-0 mt-0.5" />
+                <p className="text-sm text-slate-200">
+                  Login details were emailed to <strong>{result.manager_email}</strong>. The manager must change the temporary password at first login.
+                </p>
               </div>
-              <button onClick={resend} disabled={resending} className="btn-secondary btn-sm gap-1.5">
-                <Mail size={13} /> {resending ? 'Sending…' : 'Resend login email'}
-              </button>
-            </div>
-          )}
+            ) : (
+              <div className="p-3 rounded-lg bg-amber-900/20 border border-amber-700/30 space-y-2">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle size={18} className="text-amber-400 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm text-amber-200 font-medium">Email was not delivered to {result.manager_email}</p>
+                    <p className="text-xs text-amber-300/80 mt-1">{result.email_error || 'Email delivery failed.'}</p>
+                    <p className="text-xs text-amber-300/80 mt-1">Open <strong>System → Settings → Email (SMTP)</strong>, enable email and enter the SMTP details (use <em>Send test email</em> to verify), then press Resend.</p>
+                  </div>
+                </div>
+                <button onClick={resend} disabled={resending} className="btn-secondary btn-sm gap-1.5">
+                  <Mail size={13} /> {resending ? 'Sending…' : 'Resend login email'}
+                </button>
+              </div>
+            )
+          ) : null}
           {result.activation_sent ? (
             <div className="flex items-start gap-3 p-3 rounded-lg bg-slate-800/60 border border-slate-700">
               <Mail size={18} className="text-brand-400 flex-shrink-0 mt-0.5" />
@@ -746,14 +771,18 @@ function CreateBranchWizard({ onClose, onDone, initialName = '' }: { onClose: ()
 
         {step === 0 && (
           <div className="space-y-3">
-            <p className="text-xs text-slate-400">A branch needs a manager first. Login details will be emailed to this address.</p>
+            <p className="text-xs text-slate-400">A branch needs a manager first. The manager will log in using their User ID and password.</p>
             <div>
               <label className="block text-xs font-medium text-slate-400 mb-1">Manager Full Name *</label>
               <input value={form.manager_name} onChange={f('manager_name')} className="input" placeholder="e.g. Nimal Perera" autoFocus />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Manager Email *</label>
-              <input value={form.manager_email} onChange={f('manager_email')} className="input" type="email" placeholder="manager@company.com" />
+              <label className="block text-xs font-medium text-slate-400 mb-1">Manager User ID <span className="text-slate-500">(optional — auto-generated if blank)</span></label>
+              <input value={form.manager_login_id} onChange={f('manager_login_id')} className="input font-mono" placeholder="e.g. kandy.manager" autoComplete="username" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1">Manager Email <span className="text-slate-500">(optional)</span></label>
+              <input value={form.manager_email} onChange={f('manager_email')} className="input" type="email" placeholder="manager@company.com (optional)" />
             </div>
           </div>
         )}
@@ -801,6 +830,7 @@ function CreateBranchWizard({ onClose, onDone, initialName = '' }: { onClose: ()
             <div className="rounded-lg p-3 border border-slate-700 bg-slate-800/40">
               <p className="text-xs font-semibold text-slate-300 mb-1">Manager</p>
               <ReviewRow label="Name" value={form.manager_name} />
+              <ReviewRow label="User ID" value={form.manager_login_id.trim().toLowerCase() || 'Auto-generated'} />
               <ReviewRow label="Email" value={form.manager_email} />
             </div>
             <div className="rounded-lg p-3 border border-slate-700 bg-slate-800/40">
@@ -813,7 +843,7 @@ function CreateBranchWizard({ onClose, onDone, initialName = '' }: { onClose: ()
               <ReviewRow label="Email" value={form.email} />
             </div>
             <p className="text-xs text-slate-400">
-              The manager and branch are created together. A temporary password is emailed to the manager and must be changed at first login.
+              The manager and branch are created together. Share the manager&apos;s User ID and temporary password (via WhatsApp or copy); if an email is entered, login details will also be emailed.
             </p>
           </div>
         )}

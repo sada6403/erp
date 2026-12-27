@@ -10,7 +10,7 @@ export function allocateLoginId(db:Database.Database,value:unknown,email:unknown
  return loginId
 }
 export function backfillLoginIds(db:Database.Database) {
- const rows=db.prepare('SELECT id,email,login_id FROM users ORDER BY LOWER(email),id').all() as {id:string;email:string;login_id:string|null}[]
+ const rows=db.prepare("SELECT id,name,email,login_id FROM users ORDER BY LOWER(COALESCE(email,name,'')),id").all() as {id:string;name:string|null;email:string|null;login_id:string|null}[]
  const used=new Set(rows.filter(row=>row.login_id).map(row=>normalizeLogin(row.login_id)))
- for(const row of rows)if(!row.login_id){const loginId=suggestLoginId(row.email,used);used.add(loginId);db.prepare('UPDATE users SET login_id=?,login_id_generated=1 WHERE id=?').run(loginId,row.id)}
+ for(const row of rows)if(!row.login_id){const loginId=suggestLoginId(row.email||row.name,used);used.add(loginId);db.prepare('UPDATE users SET login_id=?,login_id_generated=1 WHERE id=?').run(loginId,row.id)}
 }

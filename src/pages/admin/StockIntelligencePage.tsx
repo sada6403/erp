@@ -84,11 +84,51 @@ export default function StockIntelligencePage() {
     ? 'Live product rows for the branch you selected.'
     : 'Branch matrix with stock health, units, and alert counts.'
 
-  const lowStockProducts = useMemo(() => branchStock.filter(row => {
+  const isLowStock = (row: Row) => {
     const qty = Number(row.quantity ?? 0)
     const min = Number(row.min_stock_level ?? 5)
     return qty > 0 && qty <= min
-  }), [branchStock])
+  }
+  const lowStockProducts = branchStock.filter(isLowStock)
+  const [printing, setPrinting] = useState(false)
+  const printLowStock = async () => {
+    setPrinting(true)
+    const report = document.createElement('section')
+    try {
+      const targets = branchSummary.filter(branch => !branchId || branch.id === branchId)
+      if (!targets.length) throw new Error('Branch data unavailable')
+      const table = document.createElement('table')
+      const header = table.createTHead().insertRow()
+      for (const title of ['Branch', 'SKU', 'Product', 'Qty', 'Unit', 'Minimum']) {
+        header.appendChild(document.createElement('th')).textContent = title
+      }
+      const body = table.createTBody()
+      for (const branch of targets) {
+        const result = await window.api.stocks.branchDetail(String(branch.id))
+        if (!result.success) throw new Error('Could not load branch stock')
+        for (const item of (result.data as Row[]).filter(isLowStock)) {
+          const row = body.insertRow()
+          for (const value of [branch.name, item.sku, item.product_name, item.quantity, item.unit, item.min_stock_level ?? 5]) {
+            row.insertCell().textContent = String(value ?? '')
+          }
+        }
+      }
+      if (!body.rows.length) return toast('No low stock items')
+      report.id = 'low-stock-print'
+      const style = document.createElement('style')
+      style.textContent = '#low-stock-print{display:none} @media print {body > :not(#low-stock-print){display:none!important} html,body{height:auto!important;overflow:visible!important;background:white!important} #low-stock-print{display:block;color:black;font:11pt sans-serif} #low-stock-print table{width:100%;border-collapse:collapse} #low-stock-print tr{break-inside:avoid} #low-stock-print :is(td,th){border:1px solid #aaa;padding:5px;text-align:left}}'
+      const title = document.createElement('h2')
+      title.textContent = 'Low Stock - ' + new Date().toLocaleDateString() + ' (' + body.rows.length + ')'
+      report.append(style, title, table)
+      document.body.append(report)
+      window.print()
+    } catch (error) {
+      toast.error(String(error))
+    } finally {
+      report.remove()
+      setPrinting(false)
+    }
+  }
   const branchAlerts = useMemo(
     () => branchSummary.filter(row => Number(row.low_stock_count ?? 0) > 0 || Number(row.out_of_stock_count ?? 0) > 0),
     [branchSummary],
@@ -314,6 +354,9 @@ export default function StockIntelligencePage() {
 
           <div className="rounded-lg border p-4" style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}>
             <h3 className="font-semibold mb-3" style={{ color: 'var(--text-1)' }}>Low Stock Alerts</h3>
+            <button className="btn-secondary mb-3" disabled={loading || printing} onClick={printLowStock}>
+              {printing ? 'Preparing...' : 'Print Low Stock'}
+            </button>
             <div className="space-y-2">
               {(branchId ? lowStockProducts : branchAlerts).length === 0 ? (
                 <div className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--text-3)' }}>

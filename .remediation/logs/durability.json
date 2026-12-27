@@ -1,0 +1,24 @@
+[
+  {
+    "mode": "NORMAL",
+    "transactions": 1000,
+    "totalMs": 84.88119999999992,
+    "p50Ms": 0.041600000000016735,
+    "p95Ms": 0.17250000000001364,
+    "maxMs": 13.459299999999985,
+    "rowCount": 1000,
+    "fixtureOnly": true,
+    "powerLossTest": false
+  },
+  {
+    "mode": "FULL",
+    "transactions": 1000,
+    "totalMs": 2510.8178000000025,
+    "p50Ms": 2.4445999999998094,
+    "p95Ms": 3.038099999999986,
+    "maxMs": 6.0304000000001,
+    "rowCount": 1000,
+    "fixtureOnly": true,
+    "powerLossTest": false
+  }
+]

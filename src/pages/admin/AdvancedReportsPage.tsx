@@ -45,7 +45,7 @@ const reportTabs = [
   { key: 'paidInstallmentHistory', label: 'Paid Installment History' },
 ] as const
 
-const money = (v: unknown) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const money = (v: unknown) => v == null ? '?' : Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const text = (v: unknown) => v == null || v === '' ? '-' : String(v)
 
 function displayKey(key: string) {
@@ -294,6 +294,8 @@ export default function AdvancedReportsPage() {
           </div>
         </div>
 
+        {Number(s.unknown_cost_qty || 0)>0 && <p role="status" className="text-amber-400 text-sm">Profit is incomplete: historical costs are missing for {Number(s.unknown_cost_qty)} units. Reconcile the original inventory before using profit totals.</p>}
+        {s.cost_basis==='current_product_cost_estimate' && <p role="status" className="text-amber-400 text-sm">Profit uses current product costs as an estimate; historical cost snapshots are unavailable for this mode.</p>}
         {/* Stat Cards Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {([

@@ -282,6 +282,37 @@ describe('product SKU save regressions',()=>{
  })
 })
 
+it('AUD-010 rejects a duplicate primary barcode even with distinct SKUs',async()=>{
+ const first=await call('products:create',{name:'Barcode one',sku:'BARCODE-ONE',barcode:'9876543210012',selling_price:10})
+ expect(first.success).toBe(true)
+ const second=await call('products:create',{name:'Barcode two',sku:'BARCODE-TWO',barcode:'9876543210012',selling_price:10})
+ expect(second.success).toBe(false)
+})
+
+it('AUD-026 uses per-commit WAL synchronization on the terminal database',()=>{
+ expect(db.pragma('journal_mode',{simple:true})).toBe('wal')
+ expect(db.pragma('synchronous',{simple:true})).toBe(2)
+})
+
+it('AUD-013 rolls product creation back when its durable queue cannot be written',async()=>{
+ db.exec("CREATE TRIGGER reject_product_queue BEFORE INSERT ON sync_queue WHEN NEW.table_name='products' BEGIN SELECT RAISE(ABORT,'product outbox failed'); END")
+ try {
+  const result=await call('products:create',{name:'Atomic outbox probe',sku:'ATOMIC-OUTBOX-PROBE',selling_price:10})
+  expect(result.success).toBe(false)
+  expect(db.prepare("SELECT COUNT(*) n FROM products WHERE sku='ATOMIC-OUTBOX-PROBE'").get()).toEqual({n:0})
+ } finally { db.exec('DROP TRIGGER reject_product_queue') }
+})
+
+it('AUD-011 does not restore stock from a stale variant metadata form',async()=>{
+ const created=await call('products:create',{name:'Variant stale edit',sku:'VARIANT-STALE',selling_price:10,variants:[{variant_name:'Small',sku:'VARIANT-STALE-S',selling_price:10,stock:10}]})
+ expect(created.success).toBe(true)
+ const variant=db.prepare('SELECT * FROM product_variants WHERE product_id=?').get(created.data.id) as any
+ db.prepare('UPDATE product_variant_stocks SET quantity=8 WHERE variant_id=?').run(variant.id)
+ const updated=await call('products:update',created.data.id,{variants:[{...variant,variant_name:'Renamed',stock:10}]})
+ expect(updated.success).toBe(true)
+ expect(db.prepare('SELECT quantity FROM product_variant_stocks WHERE variant_id=?').get(variant.id)).toEqual({quantity:8})
+})
+
 it('keeps inactive product SKUs reserved with a clear warning',async()=>{
  const first=await call('products:create',{name:'Inactive SKU owner',sku:'INACTIVE-SKU-TEST',selling_price:10});expect(first.success).toBe(true)
  db.prepare('UPDATE products SET is_active=0 WHERE id=?').run(first.data.id)
@@ -294,4 +325,69 @@ it('does not collide with another SKU when toggling a product that shares its ba
  const other=await call('products:create',{name:'Different product SKU',sku:'DIFFERENT-PRODUCT-CODE',barcode:'SHARED-BARCODE-CODE',selling_price:20});expect(other.success).toBe(true)
  expect((await call('products:update',other.data.id,{is_active:0})).success).toBe(true)
  expect(db.prepare('SELECT sku,is_active FROM products WHERE id=?').get(other.data.id)).toEqual({sku:'DIFFERENT-PRODUCT-CODE',is_active:0})
+})
+
+describe('bounded POS lookup contracts', () => {
+ it('resolves an additional barcode without loading the product master', async () => {
+  const product = await call('products:create', { name: 'Extra barcode probe', sku: 'EXTRA-BARCODE-PROBE', selling_price: 10 })
+  expect(product.success).toBe(true)
+  db.prepare('INSERT INTO product_barcodes(id,product_id,barcode) VALUES(?,?,?)').run('extra-code-probe',product.data.id,'EXTRA-CODE-123')
+  const result = await call('products:searchSku','EXTRA-CODE-123',{branch_id:branchId})
+  expect(result.success).toBe(true)
+  expect(result.data).toMatchObject({id:product.data.id,matched_barcode:'EXTRA-CODE-123',selling_price:10})
+ })
+ it('preserves the selected variant price and excludes its damaged quantity', async () => {
+  const product = await call('products:create', { name: 'Variant scan probe', sku: 'VARIANT-SCAN-PROBE', selling_price: 10,
+    variants:[{variant_name:'Small',sku:'VARIANT-SCAN-SMALL',barcode:'9911223344556',selling_price:12,stock:5}] })
+  expect(product.success).toBe(true)
+  const variant=db.prepare('SELECT id FROM product_variants WHERE product_id=?').get(product.data.id) as {id:string}
+  db.prepare('UPDATE product_variant_stocks SET damaged_qty=2 WHERE variant_id=? AND branch_id=?').run(variant.id,branchId)
+  const result = await call('products:searchSku','9911223344556',{branch_id:branchId})
+  expect(result.success).toBe(true)
+  expect(result.data).toMatchObject({id:product.data.id,variant_id:variant.id,selling_price:12,stock:3})
+ })
+ it('bounds pack-unit lookup and omits catalogue-wide metadata for the POS grid', async () => {
+  const first = await call('products:create', { name: 'Unit page first', sku: 'UNIT-PAGE-FIRST', selling_price: 10 })
+  const second = await call('products:create', { name: 'Unit page second', sku: 'UNIT-PAGE-SECOND', selling_price: 10 })
+  expect(first.success).toBe(true); expect(second.success).toBe(true)
+  const insert = db.prepare('INSERT INTO product_uom(id,product_id,uom_name,conversion_factor,is_base) VALUES(?,?,?,?,0)')
+  insert.run('page-pack-first',first.data.id,'box',12)
+  insert.run('page-pack-second',second.data.id,'packet',6)
+  expect((await call('products:uom:listAll',[first.data.id])).data).toEqual([{product_id:first.data.id,uom_name:'box',conversion_factor:12}])
+  expect((await call('products:uom:listAll',[])).data).toEqual([])
+  expect((await call('products:uom:listAll',Array(101).fill(first.data.id))).success).toBe(false)
+  const prepare = vi.spyOn(db,'prepare')
+  try {
+   const page = await call('products:list',{is_active:true,branch_id:branchId,limit:5,offset:0,metadata:false})
+   expect(page.success).toBe(true)
+   expect(page.data.length).toBeLessThanOrEqual(5)
+   expect(page.total).toBeUndefined(); expect(page.brands).toBeUndefined()
+   expect(prepare.mock.calls.some(([sql])=>String(sql).includes('SELECT COUNT(*) total') || String(sql).includes('SELECT DISTINCT brand'))).toBe(false)
+  } finally {prepare.mockRestore()}
+ })
+ it('uses the explicitly selected branch rather than an administrator stock aggregate', async () => {
+  const product = await call('products:create', { name: 'Branch lookup probe', sku: 'BRANCH-LOOKUP-PROBE', selling_price: 10 })
+  expect(product.success).toBe(true)
+  db.prepare('INSERT INTO stocks(id,product_id,branch_id,quantity,damaged_qty) VALUES (?,?,?,?,?)').run('lookup-main',product.data.id,branchId,10,3)
+  db.prepare('INSERT INTO stocks(id,product_id,branch_id,quantity,damaged_qty) VALUES (?,?,?,?,?)').run('lookup-other',product.data.id,'qa-template-nedunkerny',40,5)
+  const exact = await call('products:searchSku', 'BRANCH-LOOKUP-PROBE', { branch_id: branchId })
+  expect(exact.success).toBe(true)
+  expect(exact.data.stock).toBe(7)
+  const search = await call('products:search', 'Branch lookup probe', { branch_id: branchId })
+  expect(search.data.find((row:any) => row.id === product.data.id).stock).toBe(7)
+ })
+ it('does not return an inactive product from an exact barcode lookup', async () => {
+  const product = await call('products:create', { name: 'Inactive scan probe', sku: 'INACTIVE-SCAN-PROBE', barcode: '9988776655443', selling_price: 10 })
+  expect(product.success).toBe(true)
+  db.prepare('UPDATE products SET is_active=0 WHERE id=?').run(product.data.id)
+  expect((await call('products:searchSku', '9988776655443', { branch_id: branchId })).data).toBeNull()
+ })
+ it('rejects cross-branch lookup by an unauthorized cashier', async () => {
+  const previous = state.settings.auth_user
+  state.settings.auth_user = { id: 'lookup-cashier', branch_id: branchId, role: { permissions: { pos: true } } }
+  try {
+   expect((await call('products:searchSku', 'BRANCH-LOOKUP-PROBE', { branch_id: 'qa-template-nedunkerny' })).success).toBe(false)
+   expect((await call('products:search', 'Branch lookup', { branch_id: 'qa-template-nedunkerny' })).success).toBe(false)
+  } finally { state.settings.auth_user = previous }
+ })
 })

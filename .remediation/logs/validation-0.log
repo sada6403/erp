@@ -1,0 +1,34 @@
+
+> pos-erp@2.11.6 test:unit
+> vitest run --project=unit electron/lib/purchaseMath.test.ts electron/lib/inventoryUnits.test.ts electron/lib/catalog.test.ts electron/services/inventoryPrecision.test.ts electron/services/supermarketModule.test.ts src/lib/posCatalog.test.ts src/lib/posCatalog.keywords.test.ts src/store/cartStore.test.ts src/components/admin/StockEntryWorkbench.test.tsx src/components/admin/SupplierQuotationModal.test.tsx src/pages/admin/PurchaseOrdersPage.test.tsx src/hooks/useKeyboard.test.tsx
+
+
+ RUN  v2.1.9 C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp
+
+ ✓ |unit| electron/services/supermarketModule.test.ts (1 test) 10ms
+ ✓ |unit| electron/services/inventoryPrecision.test.ts (3 tests) 18ms
+ ✓ |unit| electron/lib/inventoryUnits.test.ts (8 tests) 14ms
+ ✓ |unit| electron/lib/purchaseMath.test.ts (9 tests) 19ms
+ ✓ |unit| electron/lib/catalog.test.ts (28 tests) 31ms
+ ✓ |unit| src/lib/posCatalog.keywords.test.ts (2 tests) 19ms
+ ✓ |unit| src/lib/posCatalog.test.ts (13 tests) 38ms
+ ✓ |unit| src/store/cartStore.test.ts (19 tests) 37ms
+ ✓ |unit| src/hooks/useKeyboard.test.tsx (2 tests) 46ms
+ ✓ |unit| src/components/admin/SupplierQuotationModal.test.tsx (4 tests) 1059ms
+   ✓ supplier quotation, keyboard only > loads low stock for the supplier, edits, adds products and saves, then shares on WhatsApp 779ms
+ ✓ |unit| src/pages/admin/PurchaseOrdersPage.test.tsx (1 test) 597ms
+   ✓ keyboard purchase product creation > creates a supplier-linked product with F4 and selects it in the stock entry without navigation 594ms
+ ✓ |unit| src/components/admin/StockEntryWorkbench.test.tsx (9 tests) 3849ms
+   ✓ keyboard-only stock entry > enters a full line with Enter only, using cartons, a buy X get Y offer and returns to search 619ms
+   ✓ keyboard-only stock entry > records a customer offer with dates and a generated barcode 307ms
+   ✓ keyboard-only stock entry > stays responsive with a 500-line receiving session 1963ms
+
+ Test Files  12 passed (12)
+      Tests  99 passed (99)
+   Start at  07:50:44
+   Duration  9.97s (transform 4.40s, setup 9.81s, collect 11.43s, tests 5.74s, environment 25.18s, prepare 4.78s)
+
+
+[33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
+(node:37016) Warning: `--localstorage-file` was provided without a valid path
+(Use `node --trace-warnings ...` to show where the warning was created)

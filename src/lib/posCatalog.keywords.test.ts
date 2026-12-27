@@ -3,6 +3,14 @@ import {PosCatalog} from './posCatalog'
 import type {Product} from '@/types'
 
 describe('keyword catalog bill-name regression',()=>{
+  it('preserves bounded main-process match order and hints without a full keyword snapshot',()=>{
+    const master={id:'rice',name:'Premium Rice',sku:'R',is_active:true} as Product
+    const catalog=new PosCatalog([master],undefined,{query:'arisi',keywordsEnabled:true,matches:[{productId:'rice',matchedBy:'arisi'}]})
+    expect(catalog.search('arisi')).toEqual([master])
+    expect(catalog.match('arisi','rice')?.matchedBy).toBe('arisi')
+    expect(catalog.keywordsEnabled).toBe(true)
+    expect(catalog.search('arisi',0)).toEqual([])
+  })
   it('returns the unchanged master object to cart and print paths when an alias matches',()=>{
     const master={id:'rice',name:'Premium Rice',sku:'R',is_active:true} as Product
     const catalog=new PosCatalog([master],{context:{userId:'u',terminalId:'t',branchId:'b'},keywords:[{id:'k',product_id:'rice',keyword:'அரிசி',keyword_normalized:'அரிசி',keyword_type:'native_script',scope_type:'user',user_id:'u',is_active:1,review_status:'approved'}]})

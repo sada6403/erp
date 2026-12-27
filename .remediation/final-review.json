@@ -1,0 +1,64 @@
+{
+  "reports": [
+    {
+      "file": "PHASE_1_REMEDIATION_REPORT.md",
+      "bytes": 35908,
+      "missingLinks": [],
+      "fenceCount": 0
+    },
+    {
+      "file": "PHASE_1_REMEDIATION_TRACKER.md",
+      "bytes": 22430,
+      "missingLinks": [],
+      "fenceCount": 0
+    },
+    {
+      "file": "PHASE_1_REGRESSION_TEST_REPORT.md",
+      "bytes": 12610,
+      "missingLinks": [],
+      "fenceCount": 0
+    },
+    {
+      "file": "PHASE_1_PERFORMANCE_BEFORE_AFTER.md",
+      "bytes": 9113,
+      "missingLinks": [],
+      "fenceCount": 2
+    },
+    {
+      "file": "PHASE_1_RELEASE_READINESS.md",
+      "bytes": 10705,
+      "missingLinks": [],
+      "fenceCount": 0
+    },
+    {
+      "file": "PHASE_1_ROLLBACK_PLAN.md",
+      "bytes": 7077,
+      "missingLinks": [],
+      "fenceCount": 0
+    }
+  ],
+  "findings": 28,
+  "statuses": {
+    "Partially fixed": 11,
+    "Blocked": 7,
+    "Fixed and verified": 10
+  },
+  "sourceFiles": 43,
+  "sourceHashMismatches": [],
+  "financialChecks": [
+    {
+      "exit": 0,
+      "command": "npm.cmd run test:integration -- electron/__qa__/security-fixes.integration.test.ts"
+    },
+    {
+      "exit": 0,
+      "command": "node node_modules/typescript/bin/tsc --noEmit --incremental false"
+    },
+    {
+      "exit": 0,
+      "command": "node node_modules/typescript/bin/tsc -p tsconfig.electron.json --outDir .remediation/build-electron"
+    }
+  ],
+  "version": "2.11.6",
+  "head": "c9290cf972d26c9537dae70dd7fe8d873f629865"
+}

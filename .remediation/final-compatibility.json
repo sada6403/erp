@@ -1,0 +1,22 @@
+{
+  "scope": "Final request identity length/case change only",
+  "commands": [
+    {
+      "command": "npm.cmd run test:integration -- electron/services/saleReturns.integration.test.ts electron/__qa__/security-fixes.integration.test.ts",
+      "exit": 0,
+      "testFiles": 2,
+      "tests": 87,
+      "observedResult": "74 security tests and 13 sale-return tests passed"
+    },
+    {
+      "command": "node node_modules/typescript/bin/tsc -p tsconfig.electron.json --outDir .remediation/build-electron",
+      "exit": 0
+    },
+    {
+      "command": "node node_modules/typescript/bin/tsc --noEmit --incremental false",
+      "exit": 0,
+      "elapsedMs": 82532
+    }
+  ],
+  "source": "Observed tool execution after the full validation run; repeat checks are not added to unique test count"
+}

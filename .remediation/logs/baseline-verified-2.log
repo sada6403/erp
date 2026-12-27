@@ -1,0 +1,121 @@
+
+> pos-erp@2.11.6 test:unit
+> vitest run --project=unit electron/services/backendSync.test.ts electron/services/cloudApi.pagination.test.ts electron/services/batchSyncSchema.test.ts electron/services/keywordSync.test.ts src/hooks/usePosCatalog.test.tsx src/components/pos/PaymentModal.keyboard.test.tsx src/pages/pos/POSPage.scanner.test.tsx src/pages/pos/POSPage.holds.test.tsx
+
+
+ RUN  v2.1.9 C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp
+
+ ✓ |unit| electron/services/batchSyncSchema.test.ts (2 tests) 31ms
+ ✓ |unit| electron/services/keywordSync.test.ts (4 tests) 63ms
+ ❯ |unit| electron/services/backendSync.test.ts (20 tests | 4 failed) 151ms
+   × Backend sync write contract > applies a distinct event delta even when balances are equal: 6 59ms
+     → expected 8 to be 6 // Object.is equality
+   × Backend sync write contract > applies a distinct event delta even when balances are equal: 14 4ms
+     → expected 12 to be 14 // Object.is equality
+   × Backend sync write contract > applies a distinct event delta even when balances are equal: 0.6 4ms
+     → expected 0.8 to be 0.6 // Object.is equality
+   × Backend sync write contract > merges distinct equal damage deltas without losing either operation 16ms
+     → expected [ 'canonical', 'p', 'b', 10, 2 ] to include 4
+ ✓ |unit| electron/services/cloudApi.pagination.test.ts (2 tests) 376ms
+   ✓ Cloud pagination boundaries > uses timestamp and ID for records sharing a timestamp across pages 360ms
+ ✓ |unit| src/hooks/usePosCatalog.test.tsx (2 tests) 307ms
+ ✓ |unit| src/pages/pos/POSPage.holds.test.tsx (1 test) 633ms
+   ✓ cashier F4/F5 manual number flow > asks for the number before holding, then restores the bill with that exact number 629ms
+ ✓ |unit| src/components/pos/PaymentModal.keyboard.test.tsx (12 tests) 3063ms
+   ✓ payment keyboard checkout > opens at Agent and contains Tab/Shift+Tab within the dialog 547ms
+   ✓ payment keyboard checkout > switches every allowed method with Ctrl and focuses its entry field from agent search 436ms
+   ✓ payment keyboard checkout > handles coupon failure and permits retry without confirming payment 342ms
+ ✓ |unit| src/pages/pos/POSPage.scanner.test.tsx (4 tests) 2997ms
+   ✓ POS barcode scanning > adds an exact barcode at once when the scanner sends no Enter 667ms
+   ✓ POS barcode scanning > adds once, not twice, when the scanner also sends Enter 574ms
+   ✓ POS barcode scanning > opens the quantity panel for a weighed product and sends the next keys to it 384ms
+   ✓ POS barcode scanning > does not auto-add while a cashier types a code slowly by hand 1368ms
+
+ Test Files  1 failed | 7 passed (8)
+      Tests  4 failed | 43 passed (47)
+   Start at  08:34:46
+   Duration  15.70s (transform 3.21s, setup 11.38s, collect 11.36s, tests 7.62s, environment 52.40s, prepare 5.73s)
+
+
+[33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
+(node:28536) Warning: `--localstorage-file` was provided without a valid path
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | src/components/pos/PaymentModal.keyboard.test.tsx > payment keyboard checkout > opens at Agent and contains Tab/Shift+Tab within the dialog
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+stderr | src/pages/pos/POSPage.scanner.test.tsx > POS barcode scanning > adds an exact barcode at once when the scanner sends no Enter
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL |unit|  electron/services/backendSync.test.ts > Backend sync write contract > applies a distinct event delta even when balances are equal: 6
+AssertionError: expected 8 to be 6 // Object.is equality
+
+- Expected
++ Received
+
+- 6
++ 8
+
+ ❯ electron/services/backendSync.test.ts:32:57
+     30|     const insert = db.query.mock.calls.find(([sql]) => sql.startsWith(…
+     31|     const columns = [...insert[0].matchAll(/`([^`]+)`/g)].map(m => m[1…
+     32|     expect(insert[1]![columns.indexOf('quantity') - 1]).toBe(expected)
+       |                                                         ^
+     33|   })
+     34|   it('merges distinct equal damage deltas without losing either operat…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL |unit|  electron/services/backendSync.test.ts > Backend sync write contract > applies a distinct event delta even when balances are equal: 14
+AssertionError: expected 12 to be 14 // Object.is equality
+
+- Expected
++ Received
+
+- 14
++ 12
+
+ ❯ electron/services/backendSync.test.ts:32:57
+     30|     const insert = db.query.mock.calls.find(([sql]) => sql.startsWith(…
+     31|     const columns = [...insert[0].matchAll(/`([^`]+)`/g)].map(m => m[1…
+     32|     expect(insert[1]![columns.indexOf('quantity') - 1]).toBe(expected)
+       |                                                         ^
+     33|   })
+     34|   it('merges distinct equal damage deltas without losing either operat…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL |unit|  electron/services/backendSync.test.ts > Backend sync write contract > applies a distinct event delta even when balances are equal: 0.6
+AssertionError: expected 0.8 to be 0.6 // Object.is equality
+
+- Expected
++ Received
+
+- 0.6
++ 0.8
+
+ ❯ electron/services/backendSync.test.ts:32:57
+     30|     const insert = db.query.mock.calls.find(([sql]) => sql.startsWith(…
+     31|     const columns = [...insert[0].matchAll(/`([^`]+)`/g)].map(m => m[1…
+     32|     expect(insert[1]![columns.indexOf('quantity') - 1]).toBe(expected)
+       |                                                         ^
+     33|   })
+     34|   it('merges distinct equal damage deltas without losing either operat…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL |unit|  electron/services/backendSync.test.ts > Backend sync write contract > merges distinct equal damage deltas without losing either operation
+AssertionError: expected [ 'canonical', 'p', 'b', 10, 2 ] to include 4
+ ❯ electron/services/backendSync.test.ts:40:23
+     38|     } })
+     39|     const insert = db.query.mock.calls.find(([sql]) => sql.startsWith(…
+     40|     expect(insert[1]).toContain(4)
+       |                       ^
+     41|   })
+     42|   it('allows exact id lookup for dependency repair but rejects arbitra…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+

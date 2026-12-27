@@ -1,3 +1,4 @@
+import { supplierProfile } from '../services/supplierProfile'
 import {allocateLoginId,backfillLoginIds,hasLoginIds} from '../services/loginIdentity'
 import type { IpcMain } from 'electron'
 import { claimBillingInvoice } from '../branchHub/billing'
@@ -88,6 +89,7 @@ function createTemporaryPassword(): string {
 async function sendBranchManagerCredentials(input: {
   managerName: string
   managerEmail: string
+  managerLoginId?: string | null
   branchName: string
   branchCode?: string | null
   temporaryPassword: string
@@ -98,6 +100,7 @@ async function sendBranchManagerCredentials(input: {
     companyName: escapeHtml(companyName),
     managerName: escapeHtml(input.managerName),
     managerEmail: escapeHtml(input.managerEmail),
+    managerLoginId: escapeHtml(input.managerLoginId || ''),
     branchName: escapeHtml(input.branchName),
     branchCode: escapeHtml(input.branchCode || 'Not assigned'),
     temporaryPassword: escapeHtml(input.temporaryPassword),
@@ -117,6 +120,7 @@ async function sendBranchManagerCredentials(input: {
       <p>Dear <strong>${safe.managerName}</strong>,</p>
       <p>Your branch manager account has been created for <strong>${safe.branchName}</strong> (${safe.branchCode}).</p>
       <table style="width:100%;border-collapse:collapse;margin:22px 0;background:#f9fafb;border:1px solid #e5e7eb">
+        ${safe.managerLoginId ? `<tr><td style="padding:11px 14px;border-bottom:1px solid #e5e7eb">User ID</td><td style="padding:11px 14px;border-bottom:1px solid #e5e7eb;font-family:monospace;font-weight:700">${safe.managerLoginId}</td></tr>` : ''}
         <tr><td style="padding:11px 14px;border-bottom:1px solid #e5e7eb">Email</td><td style="padding:11px 14px;border-bottom:1px solid #e5e7eb;font-weight:700">${safe.managerEmail}</td></tr>
         <tr><td style="padding:11px 14px">Temporary password</td><td style="padding:11px 14px;font-family:monospace;font-weight:700">${safe.temporaryPassword}</td></tr>
       </table>
@@ -125,7 +129,7 @@ async function sendBranchManagerCredentials(input: {
     </div>
   </div>
 </body></html>`,
-    text: `Dear ${input.managerName},\n\nYour branch manager account for ${input.branchName} (${input.branchCode || 'No code'}) has been created.\n\nEmail: ${input.managerEmail}\nTemporary password: ${input.temporaryPassword}\n\nYou must change this password immediately after your first login.\n\nRegards,\n${companyName} Administration`,
+    text: `Dear ${input.managerName},\n\nYour branch manager account for ${input.branchName} (${input.branchCode || 'No code'}) has been created.\n\n${input.managerLoginId ? `User ID: ${input.managerLoginId}\n` : ''}Email: ${input.managerEmail}\nTemporary password: ${input.temporaryPassword}\n\nYou must change this password immediately after your first login.\n\nRegards,\n${companyName} Administration`,
   })
 }
 
@@ -461,7 +465,7 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
         SELECT b.id, b.name, b.address, b.phone, b.email, b.code, b.is_active,
                b.smartbuy_manager_id, b.created_at, b.updated_at,
                (b.branch_pin IS NOT NULL) as has_branch_pin,
-               bm.id as manager_id, bm.name as manager_name, bm.email as manager_email,
+               bm.id as manager_id, bm.name as manager_name, bm.email as manager_email, bm.login_id as manager_login_id,
                sm.name as smartbuy_manager_name
         FROM branches b
         LEFT JOIN users bm ON bm.id = (
@@ -496,17 +500,28 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
     const payload = { ...(p as Record<string, unknown>) }
     const branchName = String(payload.name || '').trim()
     const managerName = String(payload.manager_name || '').trim()
-    const managerEmail = String(payload.manager_email || '').trim().toLowerCase()
+    const managerEmail = String(payload.manager_email || '').trim().toLowerCase() || null
+    const requestedLoginId = String(payload.manager_login_id || payload.login_id || '').trim()
     const rawPin = String(payload.branch_pin || '').trim()
     const normalizedCode = String(payload.code || '').trim().toUpperCase()
 
     if (!managerName) return { success: false, error: 'Branch manager name is required' }
-    if (!EMAIL_RE_ADMIN.test(managerEmail)) return { success: false, error: 'A valid branch manager email is required' }
+    if (managerEmail && !EMAIL_RE_ADMIN.test(managerEmail)) return { success: false, error: 'A valid branch manager email is required' }
     if (!branchName) return { success: false, error: 'Branch name is required' }
     if (!/^\d{4,6}$/.test(rawPin)) return { success: false, error: 'Branch PIN must be 4-6 digits' }
 
-    const duplicateEmail = db.prepare('SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1').get(managerEmail)
-    if (duplicateEmail) return { success: false, error: 'This manager email is already used by another user' }
+    if (managerEmail) {
+      const duplicateEmail = db.prepare('SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1').get(managerEmail)
+      if (duplicateEmail) return { success: false, error: 'This manager email is already used by another user' }
+    }
+    let managerLoginId: string | null = null
+    if (hasLoginIds(db)) {
+      try {
+        managerLoginId = allocateLoginId(db, requestedLoginId, managerEmail || managerName)
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Invalid User ID' }
+      }
+    }
     if (normalizedCode) {
       const duplicate = db.prepare(`SELECT id FROM branches WHERE UPPER(TRIM(code))=? LIMIT 1`).get(normalizedCode)
       if (duplicate) return { success: false, error: 'This branch code already exists. Choose a different code.' }
@@ -550,10 +565,17 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
         INSERT INTO branches (id,name,address,phone,email,code,branch_pin,is_active)
         VALUES (@id,@name,@address,@phone,@email,@code,@branch_pin,@is_active)
       `).run(branchRow)
-      db.prepare(`
-        INSERT INTO users (id,branch_id,role_id,name,email,password_hash,pin_hash,is_active,force_password_change)
-        VALUES (?,?,?,?,?,?,NULL,1,1)
-      `).run(managerId, id, managerRole.id, managerName, managerEmail, passwordHash)
+      if (hasLoginIds(db)) {
+        db.prepare(`
+          INSERT INTO users (id,branch_id,role_id,name,email,password_hash,pin_hash,login_id,login_id_generated,is_active,force_password_change)
+          VALUES (?,?,?,?,?,?,NULL,?,?,1,1)
+        `).run(managerId, id, managerRole.id, managerName, managerEmail, passwordHash, managerLoginId, requestedLoginId ? 0 : 1)
+      } else {
+        db.prepare(`
+          INSERT INTO users (id,branch_id,role_id,name,email,password_hash,pin_hash,is_active,force_password_change)
+          VALUES (?,?,?,?,?,?,NULL,1,1)
+        `).run(managerId, id, managerRole.id, managerName, managerEmail, passwordHash)
+      }
       if (furnitureCompany) applied = applyPendingBranchStocks(db, id, branchName, caller.id ? String(caller.id) : null)
     })()
 
@@ -567,16 +589,19 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
       action: 'BRANCH_AND_MANAGER_CREATED',
       tableName: 'branches',
       recordId: id,
-      newValues: { name: branchName, code: normalizedCode || null, manager_id: managerId, manager_email: managerEmail },
+      newValues: { name: branchName, code: normalizedCode || null, manager_id: managerId, manager_login_id: managerLoginId, manager_email: managerEmail },
     })
 
-    const delivery = await sendBranchManagerCredentials({
-      managerName,
-      managerEmail,
-      branchName,
-      branchCode: normalizedCode || null,
-      temporaryPassword,
-    })
+    const delivery = managerEmail
+      ? await sendBranchManagerCredentials({
+          managerName,
+          managerEmail,
+          managerLoginId,
+          branchName,
+          branchCode: normalizedCode || null,
+          temporaryPassword,
+        })
+      : { success: false, error: undefined as string | undefined }
     const adminRow = db.prepare('SELECT email FROM users WHERE id=?').get(String(authUser().id || '')) as { email?: string } | undefined
     const adminEmail = String(adminRow?.email || authUser().email || '').trim()
     const activation = EMAIL_RE_ADMIN.test(adminEmail)
@@ -606,6 +631,7 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
         id,
         manager_id: managerId,
         manager_name: managerName,
+        manager_login_id: managerLoginId,
         manager_email: managerEmail,
         temporary_password: temporaryPassword,
         activation_key: activationKey,
@@ -619,6 +645,7 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
         appliedPendingStockCount: applied.appliedCount,
         appliedPendingTotalQty: applied.totalQty,
         email_sent: delivery.success,
+        email_skipped: !managerEmail,
         email_error: delivery.error || null,
         admin_email: adminEmail || null,
         activation_sent: activation.success,
@@ -681,7 +708,7 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
 
     const db = getDb()
     const manager = db.prepare(`
-      SELECT u.id, u.name, u.email, b.name as branch_name, b.code as branch_code
+      SELECT u.id, u.name, u.email, u.login_id, b.name as branch_name, b.code as branch_code
       FROM users u
       JOIN branches b ON b.id = u.branch_id
       LEFT JOIN roles r ON r.id = u.role_id
@@ -690,7 +717,7 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
         AND u.is_active = 1
       ORDER BY u.created_at ASC LIMIT 1
     `).get(branchId, BRANCH_MANAGER_ROLE_ID) as {
-      id: string; name: string; email: string; branch_name: string; branch_code: string | null
+      id: string; name: string; email: string | null; login_id: string | null; branch_name: string; branch_code: string | null
     } | undefined
     if (!manager) return { success: false, error: 'No active Branch Manager is assigned to this branch' }
     if (!EMAIL_RE_ADMIN.test(String(manager.email || ''))) return { success: false, error: 'Branch Manager does not have a valid email address' }
@@ -698,7 +725,8 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
     const temporaryPassword = createTemporaryPassword()
     const delivery = await sendBranchManagerCredentials({
       managerName: manager.name,
-      managerEmail: manager.email,
+      managerEmail: String(manager.email),
+      managerLoginId: manager.login_id,
       branchName: manager.branch_name,
       branchCode: manager.branch_code,
       temporaryPassword,
@@ -731,6 +759,7 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
         email_sent: true,
         manager_id: manager.id,
         manager_name: manager.name,
+        manager_login_id: manager.login_id,
         manager_email: manager.email,
         temporary_password: temporaryPassword,
         activation_key: activationKey,
@@ -751,14 +780,14 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
     } | undefined
     if (!branch) return { success: false, error: 'Branch not found' }
     const manager = db.prepare(`
-      SELECT u.id, u.name, u.email
+      SELECT u.id, u.name, u.email, u.login_id
       FROM users u
       LEFT JOIN roles r ON r.id = u.role_id
       WHERE u.branch_id = ?
         AND (u.role_id = ? OR LOWER(r.name) = 'branch manager')
         AND u.is_active = 1
       ORDER BY u.created_at ASC LIMIT 1
-    `).get(branchId, BRANCH_MANAGER_ROLE_ID) as { id: string; name: string; email: string } | undefined
+    `).get(branchId, BRANCH_MANAGER_ROLE_ID) as { id: string; name: string; email: string | null; login_id: string | null } | undefined
 
     const appSettings = (store.get('app_settings') as Record<string, unknown>) || {}
     const companyName = String(appSettings.company_name || 'Enterprise POS ERP')
@@ -775,6 +804,7 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
         branch_code: branch.code,
         branch_phone: branch.phone,
         manager_name: manager?.name || '',
+        manager_login_id: manager?.login_id || '',
         manager_email: manager?.email || '',
         company_name: companyName,
         activation_key: activationKey,
@@ -792,14 +822,14 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
     } | undefined
     if (!branch) return { success: false, error: 'Branch not found' }
     const manager = db.prepare(`
-      SELECT u.id, u.name, u.email
+      SELECT u.id, u.name, u.email, u.login_id
       FROM users u
       LEFT JOIN roles r ON r.id = u.role_id
       WHERE u.branch_id = ?
         AND (u.role_id = ? OR LOWER(r.name) = 'branch manager')
         AND u.is_active = 1
       ORDER BY u.created_at ASC LIMIT 1
-    `).get(branchId, BRANCH_MANAGER_ROLE_ID) as { id: string; name: string; email: string } | undefined
+    `).get(branchId, BRANCH_MANAGER_ROLE_ID) as { id: string; name: string; email: string | null; login_id: string | null } | undefined
     if (!manager) return { success: false, error: 'No active Branch Manager assigned to this branch' }
 
     const temporaryPassword = createTemporaryPassword()
@@ -814,7 +844,7 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
       action: 'BRANCH_MANAGER_PASSWORD_RESET_FOR_WHATSAPP',
       tableName: 'users',
       recordId: manager.id,
-      newValues: { email: manager.email, force_password_change: true },
+      newValues: { login_id: manager.login_id, email: manager.email, force_password_change: true },
     })
 
     const appSettings = (store.get('app_settings') as Record<string, unknown>) || {}
@@ -832,7 +862,8 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
         branch_code: branch.code,
         branch_phone: branch.phone,
         manager_name: manager.name,
-        manager_email: manager.email,
+        manager_login_id: manager.login_id || '',
+        manager_email: manager.email || '',
         temporary_password: temporaryPassword,
         company_name: companyName,
         activation_key: activationKey,
@@ -1527,23 +1558,25 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
     }
     return { success: true, data: getDb().prepare('SELECT * FROM suppliers ORDER BY name').all() }
   })
-  safeHandle(ipcMain, 'admin:suppliers:payments', (_e, supplierId: string) => {
+  safeHandle(ipcMain, 'admin:suppliers:payments', (_e, supplierId: string, options: {cursor?:string} = {}) => {
     const db = getDb()
     if (!canManageProcurement(db, authUser())) {
       return { success: false, error: 'Supplier management is available only at the main branch' }
     }
     const supplier = db.prepare('SELECT id FROM suppliers WHERE id=?').get(supplierId)
     if (!supplier) return { success: false, error: 'Supplier not found' }
-    const payments = db.prepare(`
-      SELECT sp.*, u.name AS paid_by_name, b.name AS branch_name
-      FROM supplier_payments sp
-      LEFT JOIN users u ON u.id = sp.paid_by
-      LEFT JOIN branches b ON b.id = sp.branch_id
-      WHERE sp.supplier_id = ?
-      ORDER BY sp.payment_date DESC, sp.created_at DESC
-      LIMIT 200
-    `).all(supplierId)
-    return { success: true, data: payments }
+    let cursor: string[] | undefined
+    if (options.cursor) {
+      if (typeof options.cursor !== 'string' || options.cursor.length > 1000) throw new Error('Invalid payment history cursor')
+      cursor = JSON.parse(options.cursor)
+      if (!Array.isArray(cursor) || cursor.length !== 3 || !cursor.every(value => typeof value === 'string')) throw new Error('Invalid payment history cursor')
+    }
+    const rows = db.prepare(`SELECT sp.*,u.name AS paid_by_name,b.name AS branch_name FROM supplier_payments sp
+      LEFT JOIN users u ON u.id=sp.paid_by LEFT JOIN branches b ON b.id=sp.branch_id
+      WHERE sp.supplier_id=? ${cursor ? 'AND (sp.payment_date,sp.created_at,sp.id)<(?,?,?)' : ''}
+      ORDER BY sp.payment_date DESC,sp.created_at DESC,sp.id DESC LIMIT 201`).all(supplierId,...(cursor || [])) as Record<string,unknown>[]
+    const payments=rows.slice(0,200), last=payments.at(-1)
+    return {success:true,data:payments,next_cursor:rows.length>200 && last ? JSON.stringify([last.payment_date,last.created_at,last.id]) : undefined}
   })
   safeHandle(ipcMain, 'admin:suppliers:payDue', async (_e, supplierId: string, p: Record<string, unknown>) => {
     const db = getDb()
@@ -1552,6 +1585,15 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
       return { success: false, error: 'Supplier payments are available only at the main branch' }
     }
 
+    const requestId = p.request_id == null ? null : String(p.request_id).toLowerCase()
+    if (requestId && !/^[a-z0-9_-]{8,36}$/.test(requestId)) throw new Error('Invalid payment request identity')
+    if (requestId) {
+      const previous = db.prepare('SELECT * FROM supplier_payments WHERE id=?').get(requestId) as Record<string, unknown> | undefined
+      if (previous) {
+        if (previous.supplier_id !== supplierId || Number(previous.amount) !== Number(p.amount) || previous.payment_method !== p.payment_method || String(previous.reference_no || '') !== String(p.reference_no || '').trim() || String(previous.payment_date) !== String(p.payment_date) || String(previous.notes || '') !== String(p.notes || '').trim()) throw new Error('Payment request identity was reused with different details')
+        return { success: true, data: { id: requestId, balance_after: previous.balance_after } }
+      }
+    }
     const supplier = db.prepare('SELECT id, name, due_balance FROM suppliers WHERE id=? AND is_active=1')
       .get(supplierId) as { id: string; name: string; due_balance: number } | undefined
     if (!supplier) return { success: false, error: 'Active supplier not found' }
@@ -1571,7 +1613,7 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
     tomorrow.setHours(24, 0, 0, 0)
     if (parsedPaymentDate >= tomorrow) return { success: false, error: 'Supplier payment date cannot be in the future' }
 
-    const id = crypto.randomUUID()
+    const id = requestId || crypto.randomUUID()
     const balanceAfter = Math.max(0, Number((balanceBefore - amount).toFixed(2)))
     const record = {
       id,
@@ -1627,17 +1669,19 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
     const dup = getDb().prepare('SELECT id FROM suppliers WHERE LOWER(name) = LOWER(?)').get(name) as { id: string } | undefined
     if (dup) return { success: false, error: `A supplier named "${name}" already exists`, existingId: dup.id }
     const id = crypto.randomUUID()
-    getDb().prepare(`INSERT INTO suppliers (id,name,contact,phone,email,address,tax_number)
-      VALUES (@id,@name,@contact,@phone,@email,@address,@tax_number)`)
-      .run({ id, name, contact:p.contact||null, phone:p.phone||null,
-             email:p.email||null, address:p.address||null, tax_number:p.tax_number||null })
-    await enqueuSync('suppliers', id, 'INSERT', { id, ...p })
+    const db = getDb()
+    const values = { ...supplierProfile(p), name }
+    db.transaction(() => {
+      const keys = Object.keys(values)
+      db.prepare('INSERT INTO suppliers (id,' + keys.join(',') + ') VALUES (@id,' + keys.map(key => '@' + key).join(',') + ')').run({ id, ...values })
+      queueInventoryRecord(db, 'suppliers', db.prepare('SELECT * FROM suppliers WHERE id=?').get(id) as Record<string, unknown>)
+    })()
     return { success: true, data: { id } }
   })
   safeHandle(ipcMain, 'admin:suppliers:update', async (_e, id: string, p) => {
     const db = getDb()
     if (!canManageProcurement(db, authUser())) return { success: false, error: 'Supplier management is available only at the main branch' }
-    const { fields, values } = safeUpdateFields(db, 'suppliers', p)
+    const { fields, values } = safeUpdateFields(db, 'suppliers', supplierProfile(p))
     if (fields) db.prepare(`UPDATE suppliers SET ${fields}, updated_at=datetime('now') WHERE id=@id`).run({ ...values, id })
     await enqueuSync('suppliers', id, 'UPDATE', { id, ...values })
     return { success: true }

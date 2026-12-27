@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useCartStore } from '@/store/cartStore'
 import { useAuthStore } from '@/store/authStore'
 import { useKeyboard, POS_SHORTCUTS } from '@/hooks/useKeyboard'
@@ -50,9 +50,13 @@ const TYPE_INACTIVE = 'pos-segment-inactive'
 export default function POSPage() {
   const cart = useCartStore()
   const { user } = useAuthStore()
-  const { catalog, error: catalogError } = usePosCatalog(user?.branch_id || user?.branch?.id, user?.id, `${user?.company_id||''}:${user?.deviceId||''}`)
   const [showKeywords,setShowKeywords] = useState(false)
   const [searchQuery, setSearchQuery]   = useState('')
+  const { catalog, error: catalogError } = usePosCatalog(user?.branch_id || user?.branch?.id, user?.id, `${user?.company_id||''}:${user?.deviceId||''}`, splitQuantitySearch(searchQuery).query)
+  const scannerBusy = useRef(false)
+  const scannerScope = `${user?.id || ''}:${user?.branch_id || user?.branch?.id || ''}:${user?.company_id || ''}:${user?.deviceId || ''}`
+  const activeScannerScope = useRef(scannerScope)
+  activeScannerScope.current = scannerScope
   const [quantityProduct, setQuantityProduct] = useState<Product | null>(null)
   const [quantityText, setQuantityText] = useState('')
   const [editQuantityKey, setEditQuantityKey] = useState<string | null>(null)
@@ -70,6 +74,7 @@ export default function POSPage() {
   const [categories, setCategories]     = useState<{ id: string; name: string }[]>([])
   const [cartFocusedIdx, setCartFocusedIdx] = useState(-1)
   const [discountRules, setDiscountRules] = useState<Record<string, unknown>[]>([])
+  const cartDiscountPlans = useMemo(() => discountRules.filter(rule => rule.scope === 'all' && rule.is_active), [discountRules])
   const [appSettings, setAppSettings]     = useState<Record<string, unknown>>({})
   const searchRef = useRef<HTMLInputElement>(null)
   // Barcode scanners type a whole code in a fast burst. Track that burst so an
@@ -324,13 +329,12 @@ export default function POSPage() {
   useEffect(() => {
     const code = splitQuantitySearch(searchQuery).query.trim()
     if (code.length < 6 || scanBurst.current.count < 6 || quantityProduct) return
-    const product = catalog?.lookup(code)
-    if (!product || String(product.barcode || '').trim().toLowerCase() !== code.toLowerCase()) return
     const timer = setTimeout(() => {
+      if (scanBurst.current.count < 6) return
       if (performance.now() - scanBurst.current.last < 70) return
       scanBurst.current.count = 0
       lastAutoAdd.current = performance.now()
-      void handleScannerSubmit()
+      void handleScannerSubmit(true)
     }, 80)
     return () => clearTimeout(timer)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -388,6 +392,7 @@ export default function POSPage() {
   ], !showPayment && !showHeld && !showHoldNumber && !showCustomer && !showHelp && !quantityProduct && !showKeywords && !couponPeek)
 
   const handleProductSelect = useCallback((product: Product, customQty?: number) => {
+    const currentCart = useCartStore.getState()
     if (customQty === undefined && measuredUnits.has(product.unit?.toLowerCase())) {
       setEditQuantityKey(null)
       setQuantityProduct(product)
@@ -397,7 +402,7 @@ export default function POSPage() {
 
     const isOutOfStock = !product.stock || product.stock <= 0
 
-    if (isOutOfStock && cart.billType !== 'QUOTATION' && !allowNegativeStock) {
+    if (isOutOfStock && currentCart.billType !== 'QUOTATION' && !allowNegativeStock) {
 
       toast.error('Out of stock')
 
@@ -407,7 +412,7 @@ export default function POSPage() {
 
     const qty = customQty && customQty > 0 ? customQty : 1
 
-    cart.addItem(product, qty, resolveAutoDiscountPct(product))
+    currentCart.addItem(product, qty, resolveAutoDiscountPct(product))
 
     // Auto-focus the newly added item (it will be last)
 
@@ -424,23 +429,32 @@ export default function POSPage() {
 
     }
 
-  }, [cart, resolveAutoDiscountPct, allowNegativeStock])
+  }, [resolveAutoDiscountPct, allowNegativeStock])
 
 
 
-  const handleScannerSubmit = async () => {
+  const handleScannerSubmit = async (automatic = false) => {
 
     const { query: rawCode, quantity: requestedQuantity } = splitQuantitySearch(searchQuery)
     const code = rawCode.trim()
 
     if (!code) return
 
+    if (scannerBusy.current) return
+    scannerBusy.current = true
+    scanBurst.current.count = 0
+    lastAutoAdd.current = performance.now()
     try {
 
       // 1. Direct SKU / Barcode search
 
-      const found = catalog?.lookup(code)
-      const res = { success: Boolean(found), data: found }
+      const res = await window.api.products.searchSku(code, { branch_id: user?.branch_id || user?.branch?.id })
+      if (activeScannerScope.current !== scannerScope) return
+      if (automatic) {
+        const found = res.success && res.data ? res.data as Product & { variant_barcode?: string; extra_barcodes?: string; matched_barcode?: string } : undefined
+        const barcodes = found ? [found.barcode, found.variant_barcode, found.matched_barcode, ...String(found.extra_barcodes || '').split('|')] : []
+        if (!barcodes.some(barcode => String(barcode || '').trim().toLowerCase() === code.toLowerCase())) return
+      }
 
       if (res.success && res.data) {
 
@@ -559,6 +573,7 @@ export default function POSPage() {
       toast.error(`Barcode not found: ${code}`)
 
     } catch (err) {
+      if (activeScannerScope.current !== scannerScope) return
 
       setSearchQuery('')
 
@@ -566,7 +581,7 @@ export default function POSPage() {
 
       toast.error((err as Error).message || 'Failed to look up barcode')
 
-    }
+    } finally { scannerBusy.current = false }
 
   }
 
@@ -703,7 +718,7 @@ export default function POSPage() {
                     // Trailing Enter from a scanner whose code was already added.
                     e.preventDefault(); e.stopPropagation(); return
                   }
-                  if (e.key === 'Enter' && catalog?.lookup(splitQuantitySearch(searchQuery).query.trim())) {
+                  if (e.key === 'Enter' && (scannerBusy.current || scanBurst.current.count >= 6 || catalog?.lookup(splitQuantitySearch(searchQuery).query.trim()) || /^\d{6,}$/.test(splitQuantitySearch(searchQuery).query.trim()))) {
                     // Exact barcode/SKU always wins over the fuzzy result order.
                     e.preventDefault()
                     e.stopPropagation()
@@ -756,9 +771,10 @@ export default function POSPage() {
           <div className="pos-catalog flex-1 min-h-0 overflow-y-auto p-3">
             {searchQuery ? (
               <ProductSearch query={splitQuantitySearch(searchQuery).query} catalog={catalog} error={catalogError} onSelect={product => { handleProductSelect(product, splitQuantitySearch(searchQuery).quantity); setSearchQuery(''); searchRef.current?.focus() }} />
-            ) : (
+            ) : null}
+            <div hidden={Boolean(searchQuery)}>
               <ProductGrid categoryId={selectedCategory} onSelect={handleProductSelect} />
-            )}
+            </div>
           </div>
         </div>
 
@@ -798,7 +814,7 @@ export default function POSPage() {
             <button className="btn-secondary btn-sm" disabled={!cart.items.length} onClick={openDiscount}>Discount <kbd className="kbd">F6</kbd></button>
           </div>
           <Cart focusedIdx={cartFocusedIdx} onFocusIdx={setCartFocusedIdx} onPay={openPayment}
-            discountPlans={discountRules.filter(r => r.scope === 'all' && r.is_active)} />
+            discountPlans={cartDiscountPlans} />
           </>}
         </div>
       </div>

@@ -34,7 +34,12 @@ export function supplierReorderPlan(db: Database.Database, input: { supplierId: 
 
 export function planRow(db: Database.Database, product: Record<string, any>, supplierId: string, branchId: string, salesDays = 30, coverDays = 14, excludePurchaseId?: string): ReorderRow {
   const unit = String(product.unit || 'pcs')
-  const stock = Number((db.prepare(`SELECT COALESCE(SUM(MAX(0,quantity-COALESCE(damaged_qty,0))),0) q FROM stocks WHERE product_id=? AND branch_id=? AND warehouse_id IS NULL`).get(product.id, branchId) as { q: number }).q)
+  const physical = Number((db.prepare(`SELECT COALESCE(SUM(MAX(0,quantity-COALESCE(damaged_qty,0))),0) q FROM stocks WHERE product_id=? AND branch_id=? AND warehouse_id IS NULL`).get(product.id, branchId) as { q: number }).q)
+  const batches = db.prepare(`SELECT COALESCE(SUM(MAX(0,quantity)),0) total,
+    COALESCE(SUM(CASE WHEN expiry_date IS NULL OR date(expiry_date)>=date('now','+5 hours','+30 minutes') THEN MAX(0,quantity) ELSE 0 END),0) saleable
+    FROM product_batches WHERE product_id=? AND branch_id=?`).get(product.id,branchId) as { total:number; saleable:number }
+  // Preserve unlayered legacy stock while excluding known expired units.
+  const stock = Math.min(physical, Number(batches.saleable) + Math.max(0, physical - Number(batches.total)))
   const incoming = db.prepare(`SELECT po.po_number, SUM(MAX(0, pi.quantity-COALESCE(pi.received_qty,0))) q FROM purchase_items pi JOIN purchase_orders po ON po.id=pi.po_id
     WHERE pi.product_id=? AND po.branch_id=? AND po.status IN ('DRAFT','SENT','PARTIAL') AND po.id<>? GROUP BY po.id HAVING q>0`).all(product.id, branchId, excludePurchaseId || '') as { po_number: string; q: number }[]
   const incomingQuantity = incoming.reduce((sum, row) => sum + Number(row.q), 0)

@@ -1,0 +1,217 @@
+[
+  {
+    "path": "src/components/pos/PaymentModal.keyboard.test.tsx",
+    "sha256": "afac61dc693357fd204a75f6f2f0c4c7a0bc79adf95e79e2dc8fcb7da0d310ef",
+    "kind": "modified"
+  },
+  {
+    "path": "src/components/pos/PaymentModal.tsx",
+    "sha256": "203840cd8a133101636ad5ad3ec1569e887c750a34276b9bbfd8646cf4a569b0",
+    "kind": "modified"
+  },
+  {
+    "path": "src/lib/posQuantity.test.ts",
+    "sha256": "006d375bacaa40c2df73639dafdcca2063f6a0973ebfb9d240ee706b96083dde",
+    "kind": "new"
+  },
+  {
+    "path": "src/lib/posQuantity.ts",
+    "sha256": "8c93df1a19b25be055b1e9fb3076af63160ba3930d0df79c287d031638cc2084",
+    "kind": "modified"
+  },
+  {
+    "path": "src/pages/admin/AdvancedReportsPage.tsx",
+    "sha256": "acbc31a893aac770d176034d1d8d501f07023018e32f52b33ef00f733d698c0b",
+    "kind": "modified"
+  },
+  {
+    "path": "src/pages/admin/ProductsPage.pagination.test.tsx",
+    "sha256": "e5015357228147d10659debc02e8958d0676235f4cf64391fc309c13dbf5e96a",
+    "kind": "new"
+  },
+  {
+    "path": "src/pages/admin/ProductsPage.tsx",
+    "sha256": "a88c2aedb94441ce1477b6ce8722645f3a57bf2ca357678c742344668dcf5f4e",
+    "kind": "modified"
+  },
+  {
+    "path": "src/pages/admin/PurchaseOrdersPage.tsx",
+    "sha256": "0e2e4a224aa71caaa74ad062a8c9c55726a4b04061d4e7f780ccc4263ff60f0e",
+    "kind": "modified"
+  },
+  {
+    "path": "src/pages/admin/ReturnsPage.tsx",
+    "sha256": "f9c490257175b3141ae1fc5b65b7c0a250d126d9c3b2521986d1cc172fa0e7c5",
+    "kind": "modified"
+  },
+  {
+    "path": "src/pages/admin/SuppliersPage.tsx",
+    "sha256": "b22cd23df9831e76202d102e262ff5b2840dfd78568ce5709a90e74ef8f93a12",
+    "kind": "modified"
+  },
+  {
+    "path": "src/store/productsStore.ts",
+    "sha256": "4ad0d58290a8effaebe694c690ae9420854c785ada3b9f21e9645998d2a4d800",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/database.ts",
+    "sha256": "27a601d5929ee2755e758b36db9c4568493da39a285625e8f097730d47a932f8",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/ipc/admin.ts",
+    "sha256": "490652002e07ea03dfcc5f067aa30f904710ba2d259e5ab32408ef07fc5cc63d",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/ipc/invoices.ts",
+    "sha256": "1339dfcc26ce8f18b551f5fbde0897bf3ba4c4c807e603a0d005bc799452e837",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/ipc/products.ts",
+    "sha256": "c4bed4263d300f0428650a44e9cb684a8fa421e32971ec87c4cf0e9020c60d13",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/ipc/purchases.ts",
+    "sha256": "f72f5c33cb1e9e443c9206fdf79af241ee61559405325ef8a949be2e6ea0d5dd",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/ipc/reports.ts",
+    "sha256": "91a2d79a7a32d725bdf45e7ca2667dc45d93e153b45a3de624e7045656c65c79",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/ipc/returns.ts",
+    "sha256": "f9c370177e13902fe13bfca1f8ea6eed5828c53b6e73fc35f7b485560e6d14c9",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/preload.ts",
+    "sha256": "a77d7c9c62bfd55c200407e67fef075979a0d8b1eb48d2f990ead992c87419ae",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/services/appendInvoiceItems.integration.test.ts",
+    "sha256": "905369ce935129b4e9d783a1b0f1eee60556418db615a78e20622c2d32417717",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/services/appendInvoiceItems.ts",
+    "sha256": "4caf480b5e4eb4f7fb4d73be544832469ca0db9ebb133966450988c3a0996a09",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/services/backendSync.test.ts",
+    "sha256": "ec7e8947ca3c22b38228239e8766f21affdd546d71ab456b324256f11f9a2583",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/services/catalogueLayers.integration.test.ts",
+    "sha256": "a61f747e538d3198343051d3bd49257bf17a157e176a67548680ffa3e0dd031d",
+    "kind": "new"
+  },
+  {
+    "path": "electron/services/catalogueLayers.ts",
+    "sha256": "161259b435d90cc9731e28017988241292f2e8f432b8bc8258b8fcb402bf9d70",
+    "kind": "new"
+  },
+  {
+    "path": "electron/services/productBarcodes.ts",
+    "sha256": "7faaa3940742220e597407f01c472349900aad49534250c9b3fc0d7139771496",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/services/productOutbox.ts",
+    "sha256": "2ccc750e5a7ae0344574152e4207ebdf7aa60e29fdfd3a8477ab939e02f955ed",
+    "kind": "new"
+  },
+  {
+    "path": "electron/services/productReconcile.integration.test.ts",
+    "sha256": "93afaf6b48cd1c92ff510dcc3d9efd45fba548d4ec3194c0527d4629a8495c35",
+    "kind": "new"
+  },
+  {
+    "path": "electron/services/productReconcile.ts",
+    "sha256": "a13421ffee9956cecaf849c79f3ae97818452b7bb184f623eace90e9d1a01b7a",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/services/reportRevenue.ts",
+    "sha256": "0165f8b45ee5bc09ad1a7b98f5eb55f955476f4c86bd5a8c218fb7b18034fd43",
+    "kind": "new"
+  },
+  {
+    "path": "electron/services/saleOutbox.ts",
+    "sha256": "26a3b73dedac067f88d1b88bb24b7b98e62b2e1871a65321537d8ff2d0456e8d",
+    "kind": "new"
+  },
+  {
+    "path": "electron/services/saleReturns.integration.test.ts",
+    "sha256": "4341a2f52ee3cc04e387f409070bba7cf46732dd0b0728b73df7f10ca68677a5",
+    "kind": "new"
+  },
+  {
+    "path": "electron/services/saleReturnValidation.ts",
+    "sha256": "f5f19d39f72807cde1309ce6ae10b87b5dc7ab9b51273fc81f5878323143cb5e",
+    "kind": "new"
+  },
+  {
+    "path": "electron/services/supplierProfile.ts",
+    "sha256": "803bdd3d2872d1cdbe1a11288be41a3c6cfcac91b5d255729b35456de3ee4f96",
+    "kind": "new"
+  },
+  {
+    "path": "electron/services/supplierQuotations.ts",
+    "sha256": "655be3247ce506fb874cfd1737c178502d378431d45bb0ea1c94a90369a096c4",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/services/uploadStorage.test.ts",
+    "sha256": "9efcf00f98c2ee1f8bd5b09e11cb10514353d9188d2dfdcbb0d018c2c77d1777",
+    "kind": "new"
+  },
+  {
+    "path": "electron/services/variantInventory.ts",
+    "sha256": "76a1e629033c7743e56d8311bdce8dc6f8214f5df332847278187b411c46861b",
+    "kind": "new"
+  },
+  {
+    "path": "electron/__qa__/product-spreadsheet.integration.test.ts",
+    "sha256": "d7be49f057a26d996ac76820821a10040b29278535bc1c279c7d6fe2795309dc",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/__qa__/security-fixes.integration.test.ts",
+    "sha256": "4638d65389178e2a6d66270b48fc9c9e4d404432e27f7fa81cb18a727efd0e8a",
+    "kind": "modified"
+  },
+  {
+    "path": "electron/__qa__/supplierQuotation.integration.test.ts",
+    "sha256": "597a05816d2ad097e3db3a54cf5d3a4af913010c1ca90c8db8e4d531ef56d0c1",
+    "kind": "modified"
+  },
+  {
+    "path": "backend/lib/sync.ts",
+    "sha256": "4a16fd09ed9cb656b2f285ead14f33f5c4e3a27b228bdaaf3973a3ad398c7b89",
+    "kind": "modified"
+  },
+  {
+    "path": "backend/lib/uploadStorage.ts",
+    "sha256": "6f31a589c73f843bdf131a4e1a55bb1c2dd95ba91927c3018cf2a7befb45b054",
+    "kind": "new"
+  },
+  {
+    "path": "backend/app/api/upload/route.ts",
+    "sha256": "a6fea14b77a7e9ae271265940793ea31ba37bf356caae39217c5a21d724f6930",
+    "kind": "modified"
+  },
+  {
+    "path": "database/schema.sql",
+    "sha256": "600dc8f8b2e76ac100c2dfc6d16f99510d6011a5b9697e3d5e84c57f9fae9e8b",
+    "kind": "modified"
+  }
+]

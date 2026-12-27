@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import PageHeader from '@/components/shared/PageHeader'
 import Modal from '@/components/shared/Modal'
 import DeleteConfirmModal from '@/components/shared/DeleteConfirmModal'
@@ -199,15 +199,23 @@ function SupplierPaymentModal({ supplier, onClose, onPaid }: { supplier: Supplie
   const [loadingHistory, setLoadingHistory] = useState(true)
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    window.api.admin.suppliers.payments(supplier.id)
-      .then((res: any) => {
-        if (res.success) setPayments(res.data || [])
-        else toast.error(res.error || 'Failed to load payment history')
-      })
-      .catch((e: any) => toast.error(e?.message || 'Failed to load payment history'))
-      .finally(() => setLoadingHistory(false))
-  }, [supplier.id])
+  const [paymentRequestId] = useState(() => crypto.randomUUID())
+
+  const [nextCursor, setNextCursor] = useState<string>()
+  const historyRevision = useRef(0)
+  const loadHistory = async (cursor?: string) => {
+    const revision=++historyRevision.current
+    setLoadingHistory(true)
+    try {
+      const res=await window.api.admin.suppliers.payments(supplier.id, cursor ? {cursor} : undefined)
+      if(revision!==historyRevision.current)return
+      if(!res.success)throw new Error(res.error || 'Failed to load payment history')
+      setPayments(current=>cursor ? [...current,...(res.data || [])] : res.data || [])
+      setNextCursor(res.next_cursor)
+    } catch(error) { if(revision===historyRevision.current)toast.error((error as Error).message) }
+    finally { if(revision===historyRevision.current)setLoadingHistory(false) }
+  }
+  useEffect(()=>{setPayments([]);setNextCursor(undefined);void loadHistory();return()=>{historyRevision.current++}},[supplier.id])
 
   const save = async () => {
     const amount = Number(form.amount)
@@ -216,7 +224,7 @@ function SupplierPaymentModal({ supplier, onClose, onPaid }: { supplier: Supplie
     if (!form.payment_method) return toast.error('Select a payment method')
     setSaving(true)
     try {
-      const res = await window.api.admin.suppliers.payDue(supplier.id, { ...form, amount })
+      const res = await window.api.admin.suppliers.payDue(supplier.id, { ...form, amount, request_id: paymentRequestId })
       if (!res.success) return toast.error(res.error || 'Failed to record supplier payment')
       toast.success(`Payment recorded. Remaining due: Rs.${Number(res.data?.balance_after || 0).toLocaleString()}`)
       onPaid()
@@ -283,6 +291,7 @@ function SupplierPaymentModal({ supplier, onClose, onPaid }: { supplier: Supplie
 
         <div>
           <h3 className="text-sm font-semibold text-white mb-2">Payment History</h3>
+          {nextCursor && <button className="btn-secondary btn-sm mb-2" disabled={loadingHistory} onClick={()=>{void loadHistory(nextCursor)}}>Load older payments</button>}
           <div className="max-h-56 overflow-auto rounded-lg border border-slate-700">
             <table className="w-full text-xs">
               <thead className="sticky top-0 bg-surface-800">

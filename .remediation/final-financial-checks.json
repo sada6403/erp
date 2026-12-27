@@ -1,0 +1,24 @@
+[
+  {
+    "command": "npm.cmd run test:integration -- electron/__qa__/security-fixes.integration.test.ts",
+    "exit": 0,
+    "elapsedMs": 19319,
+    "summary": [
+      " Test Files  1 passed (1)",
+      "      Tests  74 passed (74)",
+      "   Duration  15.19s (transform 2.96s, setup 41ms, collect 392ms, tests 14.08s, environment 0ms, prepare 201ms)"
+    ]
+  },
+  {
+    "command": "node node_modules/typescript/bin/tsc --noEmit --incremental false",
+    "exit": 0,
+    "elapsedMs": 66231,
+    "summary": []
+  },
+  {
+    "command": "node node_modules/typescript/bin/tsc -p tsconfig.electron.json --outDir .remediation/build-electron",
+    "exit": 0,
+    "elapsedMs": 13467,
+    "summary": []
+  }
+]

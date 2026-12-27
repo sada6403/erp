@@ -48,6 +48,7 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
   const { user } = useAuthStore()
   const [method, setMethod]             = useState<PaymentMethod>(initialMethod)
   const [received, setReceived]         = useState<string>(String(cart.total.toFixed(2)))
+  const [walkInName, setWalkInName] = useState('')
   const [reference, setReference]       = useState('')
   const [agentCode, setAgentCode]         = useState('')
   const [agentName, setAgentName]         = useState('')
@@ -105,6 +106,7 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
   const [useWallet, setUseWallet]         = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
   const confirmingRef = useRef(false)
+  const saleRequestId = useRef(crypto.randomUUID())
   const [activeAgent, setActiveAgent] = useState(0)
   const agentListId = useId()
   const receivedRef = useRef<HTMLInputElement>(null)
@@ -312,7 +314,7 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
     bill_type_label:   BILL_TYPE_LABELS[billType],
     invoice_date:      new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
     cashier_name:      user?.name || '',
-    customer_name:     cart.customer?.name || 'Walk-in',
+    customer_name:     cart.customer?.name || (!cart.customer && walkInName.trim()) || 'Walk-in',
     customer_phone:    (cart.customer as Record<string,string> | null)?.phone   || '',
     customer_email:    (cart.customer as Record<string,string> | null)?.email   || '',
     customer_address:  (cart.customer as Record<string,string> | null)?.address || '',
@@ -416,8 +418,10 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
       const branchId = user?.branch?.id || (settings.data as { branch_id?: string } | undefined)?.branch_id
 
       const res = await window.api.invoices.create({
+        request_id:      saleRequestId.current,
         branch_id:       branchId,
         customer_id:     cart.customer?.id,
+        walk_in_name:    cart.customer ? undefined : walkInName.trim() || undefined,
         bill_type:       billType,
         valid_until:     isQuotation ? validUntil : undefined,
         due_date:        isCredit    ? dueDate    : undefined,
@@ -433,6 +437,8 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
         notes:           cart.notes,
         items: cart.items.map(i => ({
           product_id:      i.product.id,
+          variant_id:      i.variant_id || undefined,
+          variant_title:   i.variant_name || undefined,
           quantity:        i.quantity,
           unit_price:      i.unit_price,
           discount_pct:    i.discount_pct,
@@ -489,15 +495,21 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
       setReceiptPayload(payload)
       setDone(true)
 
-      // Auto-print thermal bill in supermarket mode or if auto_print_thermal is configured
+      // Cashier explicitly confirmed the received cash: immediately print the
+      // committed retail bill. Other payment methods keep the configured
+      // auto-print behavior (and still have the manual print buttons).
       const settData = settings?.data as Record<string, unknown> | undefined
-      const shouldAutoPrint = isRetail && Boolean(settData?.auto_print_thermal || settData?.business_type === 'supermarket')
+      const shouldAutoPrint = isRetail && (method === 'cash' || Boolean(settData?.auto_print_thermal || settData?.business_type === 'supermarket'))
       if (shouldAutoPrint) {
         window.api.printer.printInvoice({ ...payload, invoice_design: 'thermal' })
           .then((pRes: any) => {
             if (pRes?.success) toast.success('Thermal bill printed', { position: 'bottom-right' })
+            else toast.error(`Bill saved, but printer failed: ${pRes?.error || 'Check printer settings and retry with P'}`, { duration: 7000 })
           })
-          .catch(() => {})
+          .catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : 'Check printer settings and retry with P'
+            toast.error(`Bill saved, but printer failed: ${message}`, { duration: 7000 })
+          })
       }
     } catch (err: unknown) {
       toast.error((err as Error).message)
@@ -505,7 +517,7 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
       confirmingRef.current = false
       setLoading(false)
     }
-  }, [loading, done, isRetail, isCredit, isQuotation, method, receivedAmount, reference,
+  }, [walkInName, loading, done, isRetail, isCredit, isQuotation, method, receivedAmount, reference,
       cart, billType, validUntil, dueDate,
       effectivePaidAmount, invoiceNumber, user, agentCode, agentName, agentId,
       planId, downPayment, plans, couponApplied, couponInfo, totalAfterCoupon,
@@ -517,9 +529,9 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
     setPrintDesign(design)
     try {
       const res = await window.api.printer.printInvoice({ ...receiptPayload, invoice_design: design })
-      if (!(res as { success: boolean }).success) toast.error('Print failed')
+      if (!(res as { success: boolean; error?: string }).success) toast.error((res as { error?: string }).error || 'Print failed')
       else toast.success(`${design.toUpperCase()} bill printed`)
-    } catch { toast.error('Print failed') }
+    } catch (error: unknown) { toast.error(`Print failed: ${error instanceof Error ? error.message : 'Check printer settings'}`) }
     finally { setPrinting(false) }
   }, [receiptPayload, printDesign])
 
@@ -735,6 +747,14 @@ export default function PaymentModal({ invoiceNumber, billType, onClose, onSucce
               </p>
             )}
           </div>
+
+          {!cart.customer && !isCredit && method !== 'installment' && (
+            <label className="block text-sm">
+              Customer name (optional)
+              <input className="input mt-1 w-full" placeholder="Walk-in" maxLength={100}
+                disabled={loading} value={walkInName} onChange={e => setWalkInName(e.target.value)} />
+            </label>
+          )}
 
           <div className="rounded-xl border border-slate-700 p-4" style={{ background: 'var(--bg-soft)' }}>
             <div className="flex items-center gap-2 mb-3">

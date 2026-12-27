@@ -9,6 +9,7 @@ import { initPendingBranchStocksTable } from './services/pendingBranchStocks'
 import { migrateRelease210 } from './services/releaseMigration'
 import { initializeBillingOutbox } from './branchHub/billing'
 import { migrateSupermarketPurchases } from './services/supermarketSchema'
+import { initializeSaleSubmissions } from './services/saleSubmission'
 
 let db: Database.Database
 
@@ -28,7 +29,9 @@ export async function initDatabase(): Promise<void> {
   db = new Database(dbPath)
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
-  db.pragma('synchronous = NORMAL')
+  // A printed/acknowledged local sale needs its WAL commit synchronized.
+  // Keep WAL and the existing timeout; delivery to cloud remains continuous.
+  db.pragma('synchronous = FULL')
 
   // Run schema if DB is fresh
   const tableExists = db.prepare(
@@ -70,6 +73,7 @@ export async function initDatabase(): Promise<void> {
     ON sync_pull_quarantine(table_name, record_id);
   `)
   runMigrations()
+  initializeSaleSubmissions(db)
   initPendingBranchStocksTable(db)
   await migrateRelease210(db,path.join(userDataPath,'backups'),fs.readFileSync(path.join(path.dirname(schemaPath),'migrations/release-2.10.up.sql'),'utf8'))
   const enrollment=path.join(userDataPath,'branch-hub-terminal.json')
@@ -106,6 +110,8 @@ function runMigrations(): void {
     ['branches',             'code',        "TEXT"],
     ['branches',             'branch_pin',  "TEXT"],
     ['users',                'pin_hash',    "TEXT"],
+    ['users',                'login_id',    "TEXT"],
+    ['users',                'login_id_generated', "INTEGER NOT NULL DEFAULT 1"],
     ['branch_transfers',     'approved_by', "TEXT"],
     ['stock_movements',      'reference_branch_transfer_id', "TEXT REFERENCES branch_transfers(id)"],
     // Bill type system
@@ -824,6 +830,9 @@ function runMigrations(): void {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_positions_name_ci ON positions(UPPER(TRIM(name)));
   `)
+  if (!hasColumn('invoices', 'walk_in_name')) {
+    db.exec('ALTER TABLE invoices ADD COLUMN walk_in_name TEXT')
+  }
   if (!hasColumn('invoices', 'agent_id')) {
     db.exec(`ALTER TABLE invoices ADD COLUMN agent_id TEXT REFERENCES agents(id)`)
   }
@@ -2507,6 +2516,43 @@ function runMigrations(): void {
       console.log(`[DB] Migration: queued ${stockRows.length} stock row(s) and ${customerRows.length} customer row(s) for cloud sync backfill`)
     } catch (err) {
       console.error('[DB] Sync backfill migration failed:', err)
+    }
+  }
+
+  // ── One-time fix: users.email must allow NULL (optional email, User ID login) ──
+  const usersEmailFixName = 'users_email_nullable_v1'
+  const usersEmailFixDone = db.prepare(`SELECT 1 FROM app_migrations WHERE name = ?`).get(usersEmailFixName)
+  if (!usersEmailFixDone) {
+    try {
+      const emailCol = (db.prepare(`PRAGMA table_info(users)`).all() as { name: string; notnull: number }[])
+        .find(c => c.name === 'email')
+      if (emailCol && emailCol.notnull) {
+        const tableRow = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='users'`).get() as { sql?: string } | undefined
+        const indexRows = db.prepare(`SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='users' AND sql IS NOT NULL`).all() as { sql: string }[]
+        if (tableRow?.sql) {
+          const updatedCreateSql = tableRow.sql.replace(/(\bemail\s+TEXT\s+)NOT\s+NULL\b/i, '$1')
+          db.pragma('foreign_keys = OFF')
+          db.pragma('legacy_alter_table = ON')
+          db.transaction(() => {
+            db.exec(`ALTER TABLE users RENAME TO users_pre_nullable_email`)
+            db.exec(updatedCreateSql)
+            db.exec(`INSERT INTO users SELECT * FROM users_pre_nullable_email`)
+            db.exec(`DROP TABLE users_pre_nullable_email`)
+            for (const idx of indexRows) {
+              db.exec(idx.sql)
+            }
+          })()
+          db.pragma('legacy_alter_table = OFF')
+          db.pragma('foreign_keys = ON')
+          console.log('[DB] Migration: users.email relaxed to nullable')
+        }
+      }
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_users_login_id_ci ON users(LOWER(TRIM(login_id))) WHERE login_id IS NOT NULL`)
+      db.prepare(`INSERT OR IGNORE INTO app_migrations (name) VALUES (?)`).run(usersEmailFixName)
+    } catch (err) {
+      db.pragma('legacy_alter_table = OFF')
+      db.pragma('foreign_keys = ON')
+      console.error('[DB] users.email nullable migration failed:', err)
     }
   }
 

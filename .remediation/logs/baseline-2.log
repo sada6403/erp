@@ -1,0 +1,31 @@
+
+> pos-erp@2.11.6 test:unit
+> vitest run --project=unit electron/services/backendSync.test.ts electron/services/cloudApi.pagination.test.ts electron/services/batchSyncSchema.test.ts electron/services/keywordSync.test.ts src/hooks/usePosCatalog.test.tsx src/components/pos/PaymentModal.keyboard.test.tsx src/pages/pos/POSPage.scanner.test.tsx src/pages/pos/POSPage.holds.test.tsx
+
+
+X [ERROR] Cannot read directory "../../../../..": Access is denied.
+
+X [ERROR] Could not resolve "C:\\Users\\USER\\OneDrive\\Documents\\Desktop\\POS_ERP\\erp\\vitest.config.ts"
+
+failed to load config from C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\vitest.config.ts
+
+⎯⎯⎯⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯⎯⎯⎯⎯
+Error: Build failed with 2 errors:
+error: Cannot read directory "../../../../..": Access is denied.
+error: Could not resolve "C:\\Users\\USER\\OneDrive\\Documents\\Desktop\\POS_ERP\\erp\\vitest.config.ts"
+    at failureErrorWithLog (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\esbuild\lib\main.js:1472:15)
+    at C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\esbuild\lib\main.js:945:25
+    at runOnEndCallbacks (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\esbuild\lib\main.js:1315:45)
+    at buildResponseToResult (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\esbuild\lib\main.js:943:7)
+    at C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\esbuild\lib\main.js:970:16
+    at responseCallbacks.<computed> (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\esbuild\lib\main.js:622:9)
+    at handleIncomingPacket (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\esbuild\lib\main.js:677:12)
+    at Socket.readFromStdout (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\esbuild\lib\main.js:600:7)
+    at Socket.emit (node:events:509:20)
+    at addChunk (node:internal/streams/readable:564:12) {
+  errors: [Getter/Setter],
+  warnings: [Getter/Setter]
+}
+
+
+

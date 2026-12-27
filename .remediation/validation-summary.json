@@ -1,0 +1,104 @@
+[
+  {
+    "index": 0,
+    "command": "npm.cmd run test:unit -- electron/lib/purchaseMath.test.ts electron/lib/inventoryUnits.test.ts electron/lib/catalog.test.ts electron/services/inventoryPrecision.test.ts electron/services/supermarketModule.test.ts src/lib/posCatalog.test.ts src/lib/posCatalog.keywords.test.ts src/store/cartStore.test.ts src/components/admin/StockEntryWorkbench.test.tsx src/components/admin/SupplierQuotationModal.test.tsx src/pages/admin/PurchaseOrdersPage.test.tsx src/hooks/useKeyboard.test.tsx",
+    "exit": 0,
+    "elapsedMs": 13698,
+    "summary": [
+      " Test Files  12 passed (12)",
+      "      Tests  99 passed (99)",
+      "   Duration  9.97s (transform 4.40s, setup 9.81s, collect 11.43s, tests 5.74s, environment 25.18s, prepare 4.78s)"
+    ]
+  },
+  {
+    "index": 1,
+    "command": "npm.cmd run test:integration -- electron/services/productSku.integration.test.ts electron/services/batchInventory.integration.test.ts electron/services/purchaseEntry.integration.test.ts electron/services/purchaseReceiving.integration.test.ts electron/services/purchaseReturns.integration.test.ts electron/services/inventoryPricing.integration.test.ts electron/services/purchaseImportExport.integration.test.ts electron/services/purchaseBills.integration.test.ts electron/services/appendInvoiceItems.integration.test.ts electron/branchHub/branchHub.integration.test.ts electron/branchHub/billing.integration.test.ts",
+    "exit": 0,
+    "elapsedMs": 25531,
+    "summary": [
+      " Test Files  11 passed (11)",
+      "      Tests  131 passed (131)",
+      "   Duration  20.19s (transform 1.10s, setup 286ms, collect 3.41s, tests 9.92s, environment 4ms, prepare 2.09s)"
+    ]
+  },
+  {
+    "index": 2,
+    "command": "npm.cmd run test:unit -- electron/services/backendSync.test.ts electron/services/cloudApi.pagination.test.ts electron/services/batchSyncSchema.test.ts electron/services/keywordSync.test.ts src/hooks/usePosCatalog.test.tsx src/components/pos/PaymentModal.keyboard.test.tsx src/pages/pos/POSPage.scanner.test.tsx src/pages/pos/POSPage.holds.test.tsx",
+    "exit": 0,
+    "elapsedMs": 10963,
+    "summary": [
+      " Test Files  8 passed (8)",
+      "      Tests  51 passed (51)",
+      "   Duration  7.71s (transform 1.89s, setup 4.15s, collect 7.23s, tests 6.42s, environment 13.69s, prepare 2.65s)"
+    ]
+  },
+  {
+    "index": 3,
+    "command": "npm.cmd run test:integration -- electron/services/importJobs.integration.test.ts electron/__qa__/product-spreadsheet.integration.test.ts electron/__qa__/security-fixes.integration.test.ts electron/__qa__/sync-reliability.integration.test.ts electron/__qa__/supplierQuotation.integration.test.ts",
+    "exit": 0,
+    "elapsedMs": 37778,
+    "summary": [
+      " Test Files  5 passed (5)",
+      "      Tests  151 passed (151)",
+      "   Duration  33.74s (transform 3.68s, setup 127ms, collect 2.01s, tests 28.50s, environment 2ms, prepare 972ms)",
+      "    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3)",
+      "    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3) {",
+      "    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3)",
+      "    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3)",
+      "    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3)",
+      "    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3)"
+    ]
+  },
+  {
+    "index": 4,
+    "command": "npm.cmd run test:unit -- src/lib/posQuantity.test.ts electron/services/uploadStorage.test.ts src/pages/admin/ProductsPage.pagination.test.tsx",
+    "exit": 0,
+    "elapsedMs": 7881,
+    "summary": [
+      " Test Files  3 passed (3)",
+      "      Tests  11 passed (11)",
+      "   Duration  4.72s (transform 896ms, setup 1.31s, collect 1.61s, tests 587ms, environment 4.24s, prepare 779ms)"
+    ]
+  },
+  {
+    "index": 5,
+    "command": "npm.cmd run test:integration -- electron/services/saleReturns.integration.test.ts electron/services/productReconcile.integration.test.ts electron/services/catalogueLayers.integration.test.ts",
+    "exit": 0,
+    "elapsedMs": 7042,
+    "summary": [
+      " Test Files  3 passed (3)",
+      "      Tests  20 passed (20)",
+      "   Duration  3.05s (transform 432ms, setup 89ms, collect 1.04s, tests 125ms, environment 1ms, prepare 561ms)"
+    ]
+  },
+  {
+    "index": 6,
+    "command": "node node_modules/typescript/bin/tsc --noEmit --incremental false",
+    "exit": 0,
+    "elapsedMs": 69059,
+    "summary": []
+  },
+  {
+    "index": 7,
+    "command": "node node_modules/typescript/bin/tsc -p tsconfig.electron.json --outDir .remediation/build-electron",
+    "exit": 0,
+    "elapsedMs": 16452,
+    "summary": []
+  },
+  {
+    "index": 8,
+    "command": "npm.cmd run build:web",
+    "exit": 0,
+    "elapsedMs": 1015310,
+    "summary": [
+      "✓ built in 16m 52s"
+    ]
+  },
+  {
+    "index": 9,
+    "command": "node node_modules/typescript/bin/tsc -p backend/tsconfig.json --noEmit --incremental false",
+    "exit": 0,
+    "elapsedMs": 21016,
+    "summary": []
+  }
+]
