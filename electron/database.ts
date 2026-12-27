@@ -7,6 +7,8 @@ import { enqueuSync } from './services/syncQueue'
 import { createCompanyStore, getActiveWorkspaceDir } from './services/companyWorkspace'
 import { initPendingBranchStocksTable } from './services/pendingBranchStocks'
 import { migrateRelease210 } from './services/releaseMigration'
+import { initializeBillingOutbox } from './branchHub/billing'
+import { migrateSupermarketPurchases } from './services/supermarketSchema'
 
 let db: Database.Database
 
@@ -70,6 +72,11 @@ export async function initDatabase(): Promise<void> {
   runMigrations()
   initPendingBranchStocksTable(db)
   await migrateRelease210(db,path.join(userDataPath,'backups'),fs.readFileSync(path.join(path.dirname(schemaPath),'migrations/release-2.10.up.sql'),'utf8'))
+  const enrollment=path.join(userDataPath,'branch-hub-terminal.json')
+  if(fs.existsSync(enrollment)) {
+    const identity=JSON.parse(fs.readFileSync(enrollment,'utf8')) as {branchId:string;terminalId:string}
+    initializeBillingOutbox(db,identity.branchId,identity.terminalId)
+  }
 
   console.log('[DB] SQLite initialized at', dbPath)
 }
@@ -2187,6 +2194,7 @@ function runMigrations(): void {
   for (const [column, definition] of batchLedgerColumns) {
     if (!hasColumn('product_batches', column)) db.exec(`ALTER TABLE product_batches ADD COLUMN ${column} ${definition}`)
   }
+  migrateSupermarketPurchases(db)
   db.exec(`
     UPDATE product_batches
     SET original_quantity = CASE WHEN original_quantity <= 0 THEN quantity ELSE original_quantity END,

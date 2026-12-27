@@ -1,3 +1,4 @@
+import {resolveProductSku} from '../services/productSku'
 import { usesSupermarketStock } from '../services/supermarketModule'
 import type { IpcMain } from 'electron'
 import { dialog, app } from 'electron'
@@ -23,6 +24,7 @@ import { buildFurnitureImportReview, describeFurnitureSheet, furnitureImportFing
 
 import { getSellingLayers } from '../services/batchInventory'
 import {createOpeningBatch} from '../services/openingBatch'
+import { addProductBarcode, barcodeOwner, generateInternalBarcode } from '../services/productBarcodes'
 import { KeywordSearchIndex, type SearchKeyword, type SearchMaster } from '../lib/keywordSearch'
 import { KeywordService } from '../services/keywords'
 import { keywordActor } from './keywords'
@@ -168,6 +170,10 @@ async function ensureCategoryPath(
 
 function firstImage(value: string): string | null {
   return cleanText(value.split(',')[0]) || null
+}
+
+function hasExtraBarcodes(db: ReturnType<typeof getDb>): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='product_barcodes'").get())
 }
 
 export function registerProductHandlers(ipcMain: IpcMain) {
@@ -474,7 +480,8 @@ export function registerProductHandlers(ipcMain: IpcMain) {
                c.name as category_name,
                MAX(COALESCE(s.quantity, 0) - COALESCE(s.damaged_qty, 0), 0) as stock,
                b.name as branch_name,
-               (SELECT COUNT(*) FROM product_variants pv WHERE pv.product_id = p.id AND pv.is_active = 1) as variant_count
+               (SELECT COUNT(*) FROM product_variants pv WHERE pv.product_id = p.id AND pv.is_active = 1) as variant_count${hasExtraBarcodes(db) ? `,
+               (SELECT GROUP_CONCAT(pb.barcode, '|') FROM product_barcodes pb WHERE pb.product_id = p.id AND pb.is_active = 1) as extra_barcodes` : ''}
         FROM products p
         LEFT JOIN categories c ON c.id = p.category_id
         LEFT JOIN branches b ON b.id = p.branch_id
@@ -525,18 +532,22 @@ export function registerProductHandlers(ipcMain: IpcMain) {
         if((store.get('app_settings') as Record<string,unknown> | undefined)?.keywords_enabled===true) {
           const actor=keywordActor()
           const allSql=sql.replace('AND (p.name LIKE ? OR p.sku LIKE ? OR p.barcode LIKE ?)','')+' ORDER BY p.name'
-          const all=db.prepare(allSql).all(...(!superAdmin&&branchId?[branchId]:[])) as (SearchMaster & Record<string,unknown>)[]
           const fallback=db.prepare(sql+' ORDER BY p.name LIMIT 50').all(...params) as SearchMaster[]
           const revision=(db.prepare('SELECT total_changes() AS n').get() as {n:number}).n
           const cacheKey=JSON.stringify([revision,actor.userId,actor.branchId,actor.terminalId,actor.permissions])
           let index=keywordIndexes.get(db)?.key===cacheKey?keywordIndexes.get(db)!.index:undefined
           if(!index) {
+            const all=db.prepare(allSql).all(...(!superAdmin&&branchId?[branchId]:[])) as (SearchMaster & Record<string,unknown>)[]
             const keywords=new KeywordService(db,actor).snapshot()
             index=new KeywordSearchIndex(all,keywords as unknown as SearchKeyword[],actor)
             keywordIndexes.set(db,{key:cacheKey,index})
           }
           const ids=index.search(query,50,fallback).map(match=>match.productId)
-          const byId=new Map(all.map(row=>[row.id,row]))
+          if (!ids.length) return { success: true, data: [] }
+          // Fetch only matched products on a warm index, with current prices/stock.
+          const matchedSql=sql.replace('AND (p.name LIKE ? OR p.sku LIKE ? OR p.barcode LIKE ?)', `AND p.id IN (${ids.map(()=>'?').join(',')})`)
+          const matched=db.prepare(matchedSql).all(...(!superAdmin&&branchId?[branchId]:[]),...ids) as (SearchMaster & Record<string,unknown>)[]
+          const byId=new Map(matched.map(row=>[row.id,row]))
           return {success:true,data:ids.map(id=>withSellingLayers(byId.get(id)))}
         }
         sql += ' ORDER BY p.name LIMIT 50'
@@ -611,11 +622,29 @@ export function registerProductHandlers(ipcMain: IpcMain) {
                COALESCE(s.quantity, 0) as stock
         FROM products p
         ${stockJoin}
-        WHERE p.sku = ? OR p.barcode = ?
+        WHERE p.sku = ? OR p.barcode = ?${hasExtraBarcodes(db) ? ' OR p.id = (SELECT pb.product_id FROM product_barcodes pb WHERE pb.barcode = ? AND pb.is_active = 1 LIMIT 1)' : ''}
         LIMIT 1
       `
       const params: unknown[] = (!superAdmin && branchId) ? [branchId, sku, sku] : [sku, sku]
+      if (hasExtraBarcodes(db)) params.push(sku)
       return { success: true, data: withSellingLayers(db.prepare(sql).get(...params) || null) }
+  })
+
+  const canEditBarcodes = () => {
+    const perms = ((getAuthUser()?.role as Record<string, unknown>)?.permissions as Record<string, unknown>) || {}
+    return Boolean(perms.all || perms.inventory)
+  }
+  safeHandle(ipcMain, 'products:barcodeOwner', (_e, barcode: string) => ({ success: true, data: barcodeOwner(getDb(), String(barcode || '')) || null }))
+  safeHandle(ipcMain, 'products:generateBarcode', () => {
+    if (!canEditBarcodes()) throw new Error('Inventory permission required')
+    return { success: true, data: generateInternalBarcode(getDb()) }
+  })
+  safeHandle(ipcMain, 'products:addBarcode', (_e, payload: { product_id: string; barcode: string }) => {
+    if (!canEditBarcodes()) throw new Error('Inventory permission required')
+    const db = getDb()
+    const result = addProductBarcode(db, { productId: String(payload?.product_id || ''), barcode: String(payload?.barcode || ''), userId: (getAuthUser()?.id as string) || null })
+    logAudit(db, { userId: getAuthUser()?.id as string, action: 'ADD_PRODUCT_BARCODE', tableName: 'products', recordId: result.product_id, newValues: result })
+    return { success: true, data: result }
   })
 
   safeHandle(ipcMain, 'products:get', (_e, id: string) => {
@@ -671,7 +700,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
       const targetBranch = branch_id || (authUser?.branch_id as string) || 'b1111111-1111-4111-8111-111111111111'
       const rawSku = String((rest as Record<string, unknown>)?.sku || '').trim()
       const rawBarcode = String((rest as Record<string, unknown>)?.barcode || '').trim()
-      const sku = rawSku || (rawBarcode ? rawBarcode : `NO-SKU-${id.slice(0, 8).toUpperCase()}`)
+      let sku = ''
       const productType = (rest.product_type as string) || (Array.isArray(variants) && variants.length > 0 ? 'variable' : 'simple')
 
       db.transaction(() => {
@@ -685,13 +714,15 @@ export function registerProductHandlers(ipcMain: IpcMain) {
           db.prepare(`UPDATE edit_requests SET status='consumed', consumed_at=datetime('now'), updated_at=datetime('now') WHERE id=?`)
             .run(request.id)
         }
+        sku = resolveProductSku(db,id,rawSku,rawBarcode)
         const productRow = {
+          ...rest,
           id,
           branch_id: branch_id ?? null,
           category_id: (rest.category_id as string) || null,
           supplier_id: (rest.supplier_id as string) || null,
           sku,
-          barcode: (rest.barcode as string) || null,
+          barcode: rawBarcode || null,
           name: (rest.name as string) || 'Unnamed Product',
           description: (rest.description as string) || '',
           image_url: (rest.image_url as string) || null,
@@ -702,13 +733,14 @@ export function registerProductHandlers(ipcMain: IpcMain) {
           discount_pct: Number(rest.discount_pct) || 0,
           min_stock_level: Number(rest.min_stock_level) || 0,
           product_type: productType,
-          ...rest,
+            track_expiry:rest.track_expiry===true||rest.track_expiry===1?1:0,
+            track_batches:rest.track_batches===true||rest.track_batches===1||rest.track_expiry===true||rest.track_expiry===1?1:0,
         }
         db.prepare(`
           INSERT INTO products (id, branch_id, category_id, supplier_id, sku, barcode, name, description,
-            image_url, unit, cost_price, selling_price, tax_rate, discount_pct, min_stock_level, product_type)
+              image_url, unit, cost_price, selling_price, tax_rate, discount_pct, min_stock_level, product_type,track_expiry,track_batches)
           VALUES (@id, @branch_id, @category_id, @supplier_id, @sku, @barcode, @name, @description,
-            @image_url, @unit, @cost_price, @selling_price, @tax_rate, @discount_pct, @min_stock_level, @product_type)
+              @image_url, @unit, @cost_price, @selling_price, @tax_rate, @discount_pct, @min_stock_level, @product_type,@track_expiry,@track_batches)
         `).run(productRow)
         if(opening_batch){
           if(productType!=='simple')throw new Error('Use individual stock entries for variant batches')
@@ -759,14 +791,14 @@ export function registerProductHandlers(ipcMain: IpcMain) {
         }
       })()
 
-      await enqueuSync('products', id, 'INSERT', { id, branch_id, ...rest, sku, product_type: productType })
+      await enqueuSync('products', id, 'INSERT', db.prepare('SELECT * FROM products WHERE id=?').get(id) as Record<string,unknown>)
       if (Array.isArray(variants) && variants.length > 0) await enqueueProductVariantRows(id)
       // the aggregate stock row of a variant product is written locally above; without this push other devices and the cloud never get it
       if (Array.isArray(variants) && variants.length > 0) await syncStockRow(db, id, targetBranch)
       if (!isAdmin && edit_request_id) {
         await enqueuSync('edit_requests', edit_request_id, 'UPDATE', { id: edit_request_id, status: 'consumed' })
       }
-      return { success: true, data: { id } }
+      return { success: true, data: { id, sku } }
   })
 
   // Branch Managers must submit an edit request and have it approved by a
@@ -777,16 +809,16 @@ export function registerProductHandlers(ipcMain: IpcMain) {
       const db = getDb()
       const { edit_request_id, variants, ...rest } = (payload || {}) as Record<string, unknown> & { edit_request_id?: string; variants?: any[] }
       const nextPayload = { ...rest }
-      if (!String(nextPayload.sku || '').trim()) {
-        const rawBarcode = String(nextPayload.barcode || '').trim()
-        nextPayload.sku = rawBarcode || `NO-SKU-${id.slice(0, 8).toUpperCase()}`
-      }
 
       const caller = getAuthUser()
       const isAdmin = isSuperAdmin(caller)
       if (!isAdmin && !edit_request_id) {
         return { success: false, error: 'No approved edit request found — please request approval first' }
       }
+
+      const existingProduct = db.prepare('SELECT sku,barcode FROM products WHERE id=?').get(id) as {sku:string;barcode:string|null}|undefined
+      if(!existingProduct)throw new Error('Product not found')
+      // A price/status-only update must not silently replace its existing SKU.
 
       const targetBranch = (caller?.branch_id as string) || 'b1111111-1111-4111-8111-111111111111'
       const validCols = new Set(
@@ -810,6 +842,10 @@ export function registerProductHandlers(ipcMain: IpcMain) {
           db.prepare(`UPDATE edit_requests SET status='consumed', consumed_at=datetime('now'), updated_at=datetime('now') WHERE id=?`)
             .run(request.id)
         }
+        if(Object.prototype.hasOwnProperty.call(rest,'sku')){
+          const sku=resolveProductSku(db,id,rest.sku,rest.barcode===undefined?existingProduct.barcode:rest.barcode)
+          nextPayload.sku=sku;filteredPayload.sku=sku
+        }
         if (fields) {
           db.prepare(`UPDATE products SET ${fields}, updated_at = datetime('now') WHERE id = @id`)
             .run({ ...filteredPayload, id })
@@ -831,7 +867,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
           for (let idx = 0; idx < variants.length; idx++) {
             const v = variants[idx]
             const varId = v.id || crypto.randomUUID()
-            const varSku = String(v.sku || '').trim() || `${nextPayload.sku || 'SKU'}-${idx + 1}`
+            const varSku = String(v.sku || '').trim() || `${nextPayload.sku || existingProduct.sku || 'SKU'}-${idx + 1}`
             const varBarcode = String(v.barcode || '').trim() || null
             const varCost = Number(v.cost_price) || Number(nextPayload.cost_price) || 0
             const varPrice = Number(v.selling_price) || Number(nextPayload.selling_price) || 0
@@ -898,7 +934,7 @@ export function registerProductHandlers(ipcMain: IpcMain) {
         }
       })()
 
-      await enqueuSync('products', id, 'UPDATE', { id, ...nextPayload })
+      await enqueuSync('products', id, 'UPDATE', { ...nextPayload, id })
       if (Array.isArray(variants)) await enqueueProductVariantRows(id)
       if (Array.isArray(variants) && variants.length > 0) await syncStockRow(db, id, targetBranch)
       if (!isAdmin && edit_request_id) {

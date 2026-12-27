@@ -1,8 +1,8 @@
 {
   "name": "pos-erp",
-  "version": "2.10.0",
+  "version": "2.11.3",
   "description": "Enterprise Multi Branch Offline-First POS ERP for Furniture & Electronics",
-  "main": "dist-electron/main.js",
+  "main": "dist-electron/bootstrap.js",
   "author": "Enterprise POS ERP",
   "license": "MIT",
   "scripts": {

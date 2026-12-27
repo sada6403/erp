@@ -1,5 +1,6 @@
 import {allocateLoginId,backfillLoginIds,hasLoginIds} from '../services/loginIdentity'
 import type { IpcMain } from 'electron'
+import { claimBillingInvoice } from '../branchHub/billing'
 import { app, dialog, net } from 'electron'
 import { getDb } from '../database'
 import crypto from 'crypto'
@@ -14,6 +15,9 @@ import { validatePin, isAdminTypeRole } from '../services/pinPolicy'
 import { createCompanyStore, getWorkspaceDataPath } from '../services/companyWorkspace'
 import { categoryCodeFromName, titleCase } from '../lib/catalog'
 import { canManageProcurement } from '../services/branchAccess'
+import {allocateSupplierPayment} from '../services/purchaseAccounting'
+import {usesSupermarketStock} from '../services/supermarketModule'
+import {queueInventoryRecord} from '../services/inventoryOutbox'
 import { ensureLocalBranchIdentity } from '../services/branchReconcile'
 import { sendEmail } from '../services/emailService'
 import { applyPendingBranchStocks, getPendingBranchStocksSummary, dismissPendingBranchStocks } from '../services/pendingBranchStocks'
@@ -1071,8 +1075,8 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
     if(typeof p.password!=='string'||p.password.length<8||Buffer.byteLength(p.password)>72)throw new Error('Password must be at least 8 characters')
     const id = crypto.randomUUID()
     const hash = await bcrypt.hash(p.password, 10)
-    const loginId=allocateLoginId(db,p.login_id,p.email)
     const pinHash = p.pin ? await bcrypt.hash(String(p.pin), 10) : null
+    const loginId=allocateLoginId(db,p.login_id,p.email)
     db.prepare(`INSERT INTO users (id,branch_id,role_id,name,email,password_hash,pin_hash,login_id,login_id_generated)
       VALUES (?,?,?,?,?,?,?,?,?)`)
       .run(id, p.branch_id||null, p.role_id, p.name, p.email, hash, pinHash,loginId,p.login_id?0:1)
@@ -1598,6 +1602,9 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
         WHERE id=? AND due_balance=?
       `).run(balanceAfter, supplierId, balanceBefore)
       if (!changed.changes) throw new Error('Supplier balance changed. Refresh and try again.')
+      if(usesSupermarketStock(store.get('app_settings') as Record<string,unknown>))allocateSupplierPayment(db,supplierId,amount)
+      queueInventoryRecord(db,'supplier_payments',db.prepare('SELECT * FROM supplier_payments WHERE id=?').get(id) as Record<string,unknown>)
+      queueInventoryRecord(db,'suppliers',db.prepare('SELECT * FROM suppliers WHERE id=?').get(supplierId) as Record<string,unknown>,'UPDATE')
       logAudit(db, {
         userId: (caller.id as string) || null,
         branchId: (caller.branch_id as string) || null,
@@ -1887,6 +1894,7 @@ export function registerAdminHandlers(ipcMain: IpcMain) {
         )
       }
 
+      claimBillingInvoice(db,invoiceId)
       db.prepare(`
         INSERT INTO invoices (id, invoice_number, branch_id, customer_id, cashier_id, bill_type, status,
           subtotal, discount_amount, tax_amount, total_amount, paid_amount, due_amount, notes)

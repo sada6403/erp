@@ -1,6 +1,6 @@
 import { listPurchaseBills, type BillHistoryFilters } from '../services/purchaseBillHistory'
 import { applyReceiptProductPrices, repairMissingReceiptPrices } from '../services/receiptProductPricing'
-import { createStockPurchase } from '../services/purchaseEntry'
+import { createStockPurchase,replaceDraftPurchase } from '../services/purchaseEntry'
 import { stagePurchaseBills, persistStagedBills, completeStagedBills, discardStagedBills, requireSavedPurchaseBill } from '../services/purchaseBills'
 import { usesSupermarketStock } from '../services/supermarketModule'
 import { BrowserWindow, dialog, shell, type IpcMain } from 'electron'
@@ -16,9 +16,18 @@ import { insertStockMovement } from '../services/stockMovement'
 import { safeHandleModule } from './ipcHandler'
 import { sendEmail } from '../services/emailService'
 import { sendWhatsApp } from '../services/whatsappService'
-import { canManageProcurement, resolveMainBranchId } from '../services/branchAccess'
+import { canManageProcurement, resolveMainBranchId, permissionsFor } from '../services/branchAccess'
 import { importPOsFromExcel, downloadPOTemplate } from '../services/purchaseImportExport'
-import { createReceiptBatch } from '../services/batchInventory'
+import { createReceiptBatch, ensureLegacyOpeningLayer } from '../services/batchInventory'
+import { withStatementCache } from '../services/statementCache'
+import { assertQuotationReady, confirmQuotationPrices, quotationWhatsAppText, saveSupplierQuotation, supplierReorderPlan } from '../services/supplierQuotations'
+import { receiptQuantity, purchaseFullyReceived } from '../services/purchaseReceiving'
+import { batchDates } from '../services/batchIdentity'
+import { queueInventoryRecord } from '../services/inventoryOutbox'
+import {inventoryPricingContext,setInventoryPricing,adjustBatchSellingPrice, type InventoryPricingMode} from '../services/inventoryPricing'
+import {applyPurchaseBalance} from '../services/purchaseAccounting'
+import {returnPurchaseStock} from '../services/purchaseReturns'
+import {purchaseInventoryReport} from '../services/purchaseReports'
 
 const store = createCompanyStore()
 
@@ -68,6 +77,10 @@ function getNextPONumber(branchId: string): string {
   const updated = db.prepare('SELECT last_seq FROM bill_sequences WHERE branch_id=? AND bill_type=? AND year=?')
     .get(branchId, 'PO', year) as { last_seq: number }
   return `${branchCode}-PO-${year}-${String(updated.last_seq).padStart(4, '0')}`
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] as string))
 }
 
 export async function sendSupplierOrderNotification(
@@ -120,6 +133,7 @@ export async function sendSupplierOrderNotification(
         ? `94${phoneDigits}`
         : phoneDigits
 
+  const companyName = String(((store.get('app_settings') as Record<string, unknown>) || {}).company_name || 'Our store')
   // WhatsApp formatted text
   const itemsText = items.map((it, idx) => {
     const pName = String(it.product_name || 'Item')
@@ -131,7 +145,7 @@ export async function sendSupplierOrderNotification(
   }).join('\n\n')
 
   const waText =
-`🌱 *NEW PURCHASE ORDER — NATURAL PLANTATION ERP*
+`🌱 *NEW PURCHASE ORDER — ${companyName.toUpperCase()}*
 ────────────────────────────
 📋 *PO Number:* ${poNumber}
 🏢 *To Supplier:* ${supplierName}
@@ -145,7 +159,7 @@ ${itemsText}
 ${po.notes ? `📝 *Notes/Instructions:* ${po.notes}\n` : ''}
 Please confirm order acceptance and dispatch schedule at your earliest convenience.
 Thank you for your partnership!
-*Natural Plantation & Bio-Harvest Co.*`
+*${companyName}*`
 
   const encodedWhatsAppText = encodeURIComponent(waText)
   const whatsappAppUrl = cleanPhone ? `whatsapp://send?phone=${cleanPhone}&text=${encodedWhatsAppText}` : ''
@@ -179,7 +193,7 @@ Thank you for your partnership!
 <body>
   <div class="container">
     <div class="header">
-      <h1>🌱 Natural Plantation Co.</h1>
+      <h1>🌱 ${escapeHtml(companyName)}</h1>
       <p>Official Purchase Order: <strong>${poNumber}</strong></p>
       <span class="badge">OFFICIAL PURCHASE ORDER</span>
     </div>
@@ -225,13 +239,13 @@ Thank you for your partnership!
       <p style="font-size:13px;color:#475569;margin-top:20px;">If you have any questions regarding this order, please contact our procurement desk.</p>
     </div>
     <div class="footer">
-      Generated automatically by Natural Plantation ERP • Eco-Friendly & Automated Procurement
+      Generated automatically by ${escapeHtml(companyName)} POS
     </div>
   </div>
 </body>
 </html>`
 
-  const emailSubject = `Purchase Order ${poNumber} — Natural Plantation ERP`
+  const emailSubject = `Purchase Order ${poNumber} — ${companyName}`
   const supplierEmail = String(po.supplier_email || '').trim()
   const mailtoUrl = supplierEmail ? `mailto:${supplierEmail}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(waText)}` : ''
 
@@ -306,6 +320,35 @@ Thank you for your partnership!
 }
 
 export function registerPurchaseHandlers(ipcMain: IpcMain) {
+  safeHandleModule(ipcMain,'purchases:inventoryReport','purchase_orders',(_e,filters={})=>{
+    const {mainBranchId}=requireMainBranchProcurement();return {success:true,data:purchaseInventoryReport(getDb(),mainBranchId,filters)}
+  })
+  safeHandleModule(ipcMain,'purchases:returnContext','purchase_orders',(_e,id:string)=>{
+    const {mainBranchId}=requireMainBranchProcurement();const db=getDb()
+    const purchase=db.prepare('SELECT * FROM purchase_orders WHERE id=? AND branch_id=?').get(id,mainBranchId)
+    if(!purchase)throw new Error('Purchase not found')
+    return {success:true,data:{purchase,batches:db.prepare('SELECT b.*,p.name product_name,p.unit FROM product_batches b JOIN products p ON p.id=b.product_id WHERE b.po_id=? AND b.branch_id=? AND b.quantity>0 ORDER BY p.name,b.created_at').all(id,mainBranchId)}}
+  })
+  safeHandleModule(ipcMain,'purchases:returnStock','purchase_orders',async(_e,payload:{id:string;purchase_id:string;date:string;reason:string;items:{batch_id:string;quantity:number}[]})=>{
+    const {user,mainBranchId}=requireMainBranchProcurement()
+    const data=returnPurchaseStock(getDb(),{id:payload.id,purchaseId:payload.purchase_id,branchId:mainBranchId,userId:String(user.id),date:payload.date,reason:payload.reason,items:payload.items})
+    const products=getDb().prepare('SELECT DISTINCT product_id FROM purchase_return_items WHERE purchase_return_id=?').all(payload.id) as {product_id:string}[]
+    await publishProductPrices(products.map(row=>row.product_id));return {success:true,data}
+  })
+  safeHandleModule(ipcMain,'purchases:pricingContext','purchase_orders',(_e,productId:string)=>{
+    const {user,mainBranchId}=requireMainBranchProcurement()
+    return {success:true,data:{...inventoryPricingContext(getDb(),productId,mainBranchId),can_adjust:!!(permissionsFor(user).all||permissionsFor(user).inventory_price_adjust)}}
+  })
+  safeHandleModule(ipcMain,'purchases:setPricing','purchase_orders',async(_e,payload:{product_id:string;mode:InventoryPricingMode;markup:number;reason:string})=>{
+    const {user,mainBranchId}=requireMainBranchProcurement()
+    const data=setInventoryPricing(getDb(),{productId:payload.product_id,branchId:mainBranchId,userId:String(user.id),authorized:!!(permissionsFor(user).all||permissionsFor(user).inventory_price_adjust),mode:payload.mode,markup:Number(payload.markup),reason:String(payload.reason||'')})
+    await publishProductPrices([payload.product_id]);return {success:true,data}
+  })
+  safeHandleModule(ipcMain,'purchases:adjustBatchPrice','purchase_orders',async(_e,payload:{batch_id:string;price:number;reason:string})=>{
+    const {user,mainBranchId}=requireMainBranchProcurement()
+    const data=adjustBatchSellingPrice(getDb(),{batchId:payload.batch_id,branchId:mainBranchId,userId:String(user.id),authorized:!!(permissionsFor(user).all||permissionsFor(user).inventory_price_adjust),price:Number(payload.price),reason:String(payload.reason||'')})
+    await publishProductPrices([String(data.product_id)]);return {success:true,data}
+  })
   safeHandleModule(ipcMain,'purchases:billHistory','purchase_orders',(_e,filters:BillHistoryFilters={})=>{
     const {mainBranchId}=requireMainBranchProcurement();const db=getDb()
     return {success:true,data:{rows:listPurchaseBills(db,mainBranchId,filters),uploaders:db.prepare(`SELECT DISTINCT u.id,u.name FROM purchase_attachments a JOIN purchase_orders po ON po.id=a.purchase_id JOIN users u ON u.id=a.uploaded_by WHERE po.branch_id=? AND a.is_active=1 ORDER BY u.name`).all(mainBranchId)}}
@@ -516,7 +559,7 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
       // comment) on stockCounts:get in electron/ipc/stocks.ts — lets Receive
       // Items accept "N boxes + M pcs" for products with a configured pack unit.
       const items = db.prepare(`
-        SELECT pi.*, p.name as product_name, p.sku,
+        SELECT pi.*, p.name as product_name, p.sku, p.unit as product_unit, COALESCE(p.track_expiry,0) as track_expiry,
           pu.uom_name as pack_uom_name, pu.conversion_factor as pack_conversion_factor
         FROM purchase_items pi
         LEFT JOIN products p ON p.id = pi.product_id
@@ -546,7 +589,7 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
             supplierId:String(payload.supplier_id||''),purchaseType:payload.purchase_type==='direct'?'direct':'order',
             purchaseDate:String(payload.purchase_date||new Date().toISOString().slice(0,10)),invoiceNumber:payload.supplier_invoice_number,
             expectedDate:payload.expected_date,notes:payload.notes,
-            items:(payload.items||[]).map((item:Record<string,unknown>)=>({product_id:String(item.product_id||''),quantity:Number(item.quantity),unit_cost:Number(item.unit_cost),selling_price:item.selling_price==null||item.selling_price===''?null:Number(item.selling_price),batch_number:item.batch_number?String(item.batch_number):null,expiry_date:item.expiry_date?String(item.expiry_date):null,mfg_date:item.mfg_date?String(item.mfg_date):null,batch_resolution:item.batch_resolution as 'add_existing'|'acknowledge',existing_batch_id:String(item.existing_batch_id||''),acknowledge_dates:item.acknowledge_dates===true})),
+            items:(payload.items||[]).map((item:Record<string,unknown>)=>({product_id:String(item.product_id||''),quantity:Number(item.quantity),unit_cost:Number(item.unit_cost),free_quantity:Number(item.free_quantity||0),discount_amount:Number(item.discount_amount||0),mrp:item.mrp==null||item.mrp===''?null:Number(item.mrp),entry_unit:item.entry_unit?String(item.entry_unit):undefined,selling_price:item.selling_price==null||item.selling_price===''?null:Number(item.selling_price),batch_number:item.batch_number?String(item.batch_number):null,expiry_date:item.expiry_date?String(item.expiry_date):null,mfg_date:item.mfg_date?String(item.mfg_date):null,batch_resolution:item.batch_resolution as 'add_existing'|'acknowledge',existing_batch_id:String(item.existing_batch_id||''),acknowledge_dates:item.acknowledge_dates===true})),
           },id=>persistStagedBills(db,id,billsToken,String(user.id)))
           logAudit(db,{userId:String(user.id),branchId:mainBranchId,action:row.status==='RECEIVED'?'DIRECT_STOCK_RECEIVED':'PO_CREATE',tableName:'purchase_orders',recordId:purchaseId,newValues:row})
           return row
@@ -648,6 +691,62 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
   })
 
   // Update PO status (DRAFT→SENT→PARTIAL/RECEIVED/CANCELLED)
+  // ── Supplier quotation requests (RFQ) and automatic reordering ──────────
+  const managerOverride = (user: Record<string, unknown>) => {
+    const perms = ((user.role as Record<string, unknown>)?.permissions as Record<string, unknown>) || {}
+    return Boolean(perms.all || perms.employees)
+  }
+  safeHandleModule(ipcMain, 'purchases:reorderPlan', 'purchase_orders', (_e, supplierId: string, options: { branch_id?: string; exclude_purchase_id?: string } = {}) => {
+    const { mainBranchId } = requireMainBranchProcurement()
+    return { success: true, data: supplierReorderPlan(getDb(), { supplierId: String(supplierId || ''), branchId: options.branch_id || mainBranchId, excludePurchaseId: options.exclude_purchase_id }) }
+  })
+  safeHandleModule(ipcMain, 'purchases:saveQuotation', 'purchase_orders', (_e, payload: Record<string, any>) => {
+    const { user, mainBranchId } = requireMainBranchProcurement()
+    const db = getDb()
+    const id = String(payload.id || crypto.randomUUID())
+    const existing = db.prepare('SELECT po_number FROM purchase_orders WHERE id=?').get(id) as { po_number?: string } | undefined
+    const po = saveSupplierQuotation(db, {
+      id, poNumber: existing?.po_number || getNextPONumber(mainBranchId), supplierId: String(payload.supplier_id || ''), branchId: mainBranchId, userId: String(user.id || ''),
+      lines: (payload.lines || []).map((line: Record<string, any>) => ({ product_id: String(line.product_id), quantity: Number(line.quantity), estimated_cost: Number(line.estimated_cost || 0), remarks: line.remarks ? String(line.remarks) : '', link_supplier: line.link_supplier === true, override_pending: line.override_pending === true })),
+      requestedItems: (payload.requested_items || []).map((item: Record<string, any>) => ({ name: String(item.name || '').trim(), quantity: Number(item.quantity), unit: item.unit ? String(item.unit) : undefined, remarks: item.remarks ? String(item.remarks) : undefined })).filter((item: { name: string; quantity: number }) => item.name && item.quantity > 0),
+      deliveryRequirements: payload.delivery_requirements ? String(payload.delivery_requirements) : '', expectedDate: payload.expected_date ? String(payload.expected_date) : undefined,
+      notes: payload.notes ? String(payload.notes) : undefined, canOverride: managerOverride(user),
+    })
+    logAudit(db, { userId: String(user.id), branchId: mainBranchId, action: existing ? 'UPDATE_QUOTATION' : 'CREATE_QUOTATION', tableName: 'purchase_orders', recordId: id, newValues: { lines: (payload.lines || []).length } })
+    return { success: true, data: po }
+  })
+  safeHandleModule(ipcMain, 'purchases:confirmQuotationPrices', 'purchase_orders', (_e, id: string, lines: Record<string, any>[]) => {
+    const { user, mainBranchId } = requireMainBranchProcurement()
+    const db = getDb()
+    const po = confirmQuotationPrices(db, { id: String(id), branchId: mainBranchId, lines: (lines || []).map(line => ({ product_id: String(line.product_id), quantity: Number(line.quantity), unit_cost: Number(line.unit_cost), free_quantity: Number(line.free_quantity || 0), discount_amount: Number(line.discount_amount || 0), remarks: line.remarks ? String(line.remarks) : null })) })
+    logAudit(db, { userId: String(user.id), branchId: mainBranchId, action: 'CONFIRM_QUOTATION_PRICES', tableName: 'purchase_orders', recordId: String(id), newValues: { lines: (lines || []).length } })
+    return { success: true, data: po }
+  })
+  safeHandleModule(ipcMain, 'purchases:shareQuotation', 'purchase_orders', async (_e, id: string) => {
+    const { mainBranchId } = requireMainBranchProcurement()
+    const db = getDb()
+    const po = db.prepare(`SELECT po.branch_id, s.mobile_number, s.phone FROM purchase_orders po LEFT JOIN suppliers s ON s.id=po.supplier_id WHERE po.id=?`).get(id) as Record<string, any> | undefined
+    if (!po || String(po.branch_id) !== mainBranchId) throw new Error('Quotation not found')
+    const settings = (store.get('app_settings') as Record<string, unknown>) || {}
+    const text = quotationWhatsAppText(db, String(id), String(settings.company_name || 'Our store'))
+    const raw = String(po.mobile_number || po.phone || '').trim(), digits = raw.replace(/[^0-9]/g, '')
+    const phone = raw.startsWith('00') ? digits.slice(2) : digits.length === 10 && digits.startsWith('0') ? `94${digits.slice(1)}` : digits.length === 9 && digits.startsWith('7') ? `94${digits}` : digits
+    if (!phone) throw new Error('Add the supplier mobile number to share on WhatsApp')
+    await shell.openExternal(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`)
+    db.prepare("UPDATE purchase_orders SET quotation_sent_at=datetime('now'),updated_at=datetime('now') WHERE id=?").run(id)
+    queueInventoryRecord(db, 'purchase_orders', db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(id) as Record<string, unknown>, 'UPDATE')
+    return { success: true, data: { text } }
+  })
+  safeHandleModule(ipcMain, 'purchases:supplierHistory', 'purchase_orders', (_e, supplierId: string) => {
+    requireMainBranchProcurement()
+    const rows = getDb().prepare(`SELECT po.id, po.po_number, po.quotation_number, po.is_quotation, po.status, po.purchase_date, po.received_at, po.total_amount,
+        (SELECT COALESCE(SUM(pi.discount_amount),0) FROM purchase_items pi WHERE pi.po_id=po.id) discount_total,
+        (SELECT COALESCE(SUM(MAX(0,pi.quantity-COALESCE(pi.received_qty,0))),0) FROM purchase_items pi WHERE pi.po_id=po.id) pending_quantity,
+        (SELECT COALESCE(SUM(pi.received_qty),0) FROM purchase_items pi WHERE pi.po_id=po.id) received_quantity
+      FROM purchase_orders po WHERE po.supplier_id=? ORDER BY COALESCE(po.purchase_date, po.created_at) DESC, po.rowid DESC LIMIT 100`).all(String(supplierId || ''))
+    return { success: true, data: rows }
+  })
+
   safeHandleModule(ipcMain, 'purchases:updateStatus', 'purchase_orders', async (_e, id: string, status: string, payload: Record<string, unknown> = {}) => {
     const db = getDb()
       const { user, mainBranchId } = requireMainBranchProcurement()
@@ -660,6 +759,7 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
       if (!allowed?.includes(status)) {
         throw new Error(`Cannot move PO from '${po.status}' to '${status}'`)
       }
+      if (status === 'SENT') assertQuotationReady(db, id)
 
       // Receiving a PO adds stock only to the main branch.
       const now = new Date().toISOString()
@@ -672,25 +772,20 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
       const batchRecords: Record<string, unknown>[] = []
       if(usesSupermarketStock(store.get('app_settings') as Record<string,unknown>) && ['RECEIVED','PARTIAL'].includes(status) && (!Array.isArray(payload.items)||!payload.items.some((item:Record<string,unknown>)=>Number(item.received_qty)>0))) throw new Error('Select received stock and upload a supplier bill before confirming receipt.')
       if ((status === 'RECEIVED' || status === 'PARTIAL') && payload.items) {
-        db.transaction(() => {
-          let allFullyReceived = true
+        withStatementCache(db, () => db.transaction(() => {
+          const seenItems=new Set<string>()
 
           for (const item of payload.items as Record<string, unknown>[]) {
             const poItem = db.prepare('SELECT * FROM purchase_items WHERE id=? AND po_id=?')
               .get(String(item.id), id) as Record<string, unknown> | undefined
-            if (!poItem) continue
+            if (!poItem) throw new Error('Purchase item not found in this order')
+            if(seenItems.has(String(poItem.id)))throw new Error('Duplicate purchase item in receipt')
+            seenItems.add(String(poItem.id))
 
-            const newReceived = Number(item.received_qty) || 0
             const previouslyReceived = Number(poItem.received_qty || 0)
             // The UI sends the quantity it observed before this receipt. A
             // stale retry must not receive the same goods twice.
-            if (item.already_received !== undefined && Number(item.already_received) !== previouslyReceived) {
-              throw new Error('This purchase order was already updated. Refresh it before receiving more stock.')
-            }
-            const totalReceived = previouslyReceived + newReceived
-            if (totalReceived > Number(poItem.quantity)) {
-              throw new Error(`Received quantity exceeds ordered quantity for product`)
-            }
+            const {quantity:newReceived,total:totalReceived}=receiptQuantity(Number(poItem.quantity),previouslyReceived,item.received_qty,item.already_received,usesSupermarketStock(store.get('app_settings') as Record<string,unknown>))
 
             db.prepare(`UPDATE purchase_items SET received_qty=?, updated_at=datetime('now') WHERE id=?`)
               .run(totalReceived, poItem.id)
@@ -700,7 +795,11 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
             if (newReceived > 0) {
               const branchId = String(po.branch_id)
               const productId = String(poItem.product_id)
-              const existingStock = db.prepare('SELECT id FROM stocks WHERE product_id=? AND branch_id=?')
+              if(usesSupermarketStock(store.get('app_settings') as Record<string,unknown>)){
+                const opening=ensureLegacyOpeningLayer(db,productId,branchId)
+                if(opening)batchRecords.push(opening)
+              }
+              const existingStock = db.prepare('SELECT id FROM stocks WHERE product_id=? AND branch_id=? AND warehouse_id IS NULL')
                 .get(productId, branchId) as { id: string } | undefined
               if (existingStock) {
                 db.prepare(`UPDATE stocks SET quantity=quantity+?, updated_at=datetime('now') WHERE id=?`)
@@ -727,7 +826,7 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
                 .get(productId) as { track_batches?: number; selling_price?: number } | undefined
               if (usesSupermarketStock(settings)) {
                 applyReceiptProductPrices(db,productId,Number(poItem.unit_cost),item.selling_price !== undefined ? (item.selling_price === '' || item.selling_price == null ? null : Number(item.selling_price)) : poItem.selling_price == null ? null : Number(poItem.selling_price))
-                if (item.purchase_date && !/^\d{4}-\d{2}-\d{2}$/.test(String(item.purchase_date))) throw new Error('Invalid purchase date')
+                if(item.purchase_date)batchDates({product_id:productId,mfg_date:String(item.purchase_date)})
                 if (!po.purchase_date && !patch.purchase_date) patch.purchase_date = String(item.purchase_date || now).slice(0,10)
                 batchRecords.push(createReceiptBatch(db, {
                   productId,
@@ -737,6 +836,7 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
                   quantity: newReceived,
                   unitCost: Number(poItem.unit_cost || 0),
                   sellingPrice: item.selling_price !== undefined ? (item.selling_price === '' || item.selling_price == null ? null : Number(item.selling_price)) : poItem.selling_price == null ? null : Number(poItem.selling_price),
+                  mrp:poItem.mrp==null?null:Number(poItem.mrp),
                   batchNumber: String(item.batch_number || poItem.batch_number || '').trim() || null,
                   mfgDate:String(item.mfg_date||poItem.mfg_date||'')||null,batchResolution:item.batch_resolution as 'add_existing'|'acknowledge',existingBatchId:String(item.existing_batch_id||''),acknowledgeDates:item.acknowledge_dates===true,
                   expiryDate: String(item.expiry_date || poItem.expiry_date || '').trim() || null,
@@ -747,24 +847,33 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
               receivedProductIds.push(productId)
             }
 
-            if (totalReceived < Number(poItem.quantity)) allFullyReceived = false
           }
 
           persistStagedBills(db,id,payload.attachment_token ? String(payload.attachment_token) : undefined,String(user.id))
           if(usesSupermarketStock(store.get('app_settings') as Record<string,unknown>)) requireSavedPurchaseBill(db,id)
           // Auto-promote PARTIAL to RECEIVED if everything is now received
-          if (status === 'PARTIAL' && allFullyReceived) patch.status = 'RECEIVED'
-          if (status === 'RECEIVED') patch.received_at = now
+          patch.status=purchaseFullyReceived(db,id)?'RECEIVED':'PARTIAL'
+          if (patch.status === 'RECEIVED') patch.received_at = now
 
           db.prepare(`UPDATE purchase_orders SET status=?, purchase_date=COALESCE(purchase_date,?), received_at=COALESCE(?,received_at), updated_at=datetime('now') WHERE id=?`)
             .run(patch.status, patch.purchase_date || null, patch.status === 'RECEIVED' ? now : null, id)
+          if(usesSupermarketStock(store.get('app_settings') as Record<string,unknown>))applyPurchaseBalance(db,id)
+
+          queueInventoryRecord(db,'purchase_orders',db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(id) as Record<string,unknown>,'UPDATE')
+          for(const itemId of receivedItemIds)queueInventoryRecord(db,'purchase_items',db.prepare('SELECT * FROM purchase_items WHERE id=?').get(itemId) as Record<string,unknown>,'UPDATE')
+          for(const productId of new Set(receivedProductIds)){
+            queueInventoryRecord(db,'products',{...(db.prepare('SELECT * FROM products WHERE id=?').get(productId) as Record<string,unknown>),_purchase_ids:[id]},'UPDATE')
+            queueInventoryRecord(db,'stocks',{...(db.prepare('SELECT * FROM stocks WHERE product_id=? AND branch_id=? AND warehouse_id IS NULL').get(productId,String(po.branch_id)) as Record<string,unknown>),_purchase_ids:[id]},'UPDATE')
+          }
+          for(const movement of movementRecords)queueInventoryRecord(db,'stock_movements',{...movement,_purchase_ids:[id]})
+          for(const batch of batchRecords)queueInventoryRecord(db,'product_batches',{...batch,_purchase_ids:[id]})
 
           logAudit(db, {
             userId: user?.id as string, branchId: po.branch_id as string,
             action: `PO_${status}`, tableName: 'purchase_orders', recordId: id,
             newValues: { from: po.status, to: patch.status },
           })
-        })()
+        })())
         completeStagedBills(payload.attachment_token ? String(payload.attachment_token) : undefined)
         for (const itemId of receivedItemIds) {
           const row = db.prepare('SELECT * FROM purchase_items WHERE id=?').get(itemId)
@@ -786,8 +895,11 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
         if (status === 'CANCELLED') patch.cancelled_at = now
 
         const fields = Object.keys(patch).map(k => `${k}=@${k}`).join(',')
-        db.prepare(`UPDATE purchase_orders SET ${fields}, updated_at=datetime('now') WHERE id=@id`)
-          .run({ id, ...patch })
+        db.transaction(()=>{
+          db.prepare(`UPDATE purchase_orders SET ${fields}, updated_at=datetime('now') WHERE id=@id`).run({ id, ...patch })
+          if(status==='CANCELLED'&&usesSupermarketStock(store.get('app_settings') as Record<string,unknown>))applyPurchaseBalance(db,id,true,true)
+          queueInventoryRecord(db,'purchase_orders',db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(id) as Record<string,unknown>,'UPDATE')
+        })()
 
         logAudit(db, {
           userId: user?.id as string, branchId: po.branch_id as string,
@@ -809,7 +921,7 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
         }
       }
 
-      return { success: true }
+      return { success: true,data:{id,status:patch.status} }
   })
 
   // Update draft PO (add/remove/edit items before sending)
@@ -820,6 +932,14 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
       if (!po) throw new Error('Purchase order not found')
       if (String(po.branch_id) !== mainBranchId) throw new Error('Only main-branch purchase orders can be managed here')
       if (po.status !== 'DRAFT') throw new Error('Only DRAFT purchase orders can be edited')
+      if(usesSupermarketStock(store.get('app_settings') as Record<string,unknown>)){
+        const data=db.transaction(()=>{
+          const updated=replaceDraftPurchase(db,id,mainBranchId,payload)
+          logAudit(db,{userId:String(user.id),branchId:mainBranchId,action:'PO_UPDATE',tableName:'purchase_orders',recordId:id,oldValues:po,newValues:updated})
+          return updated
+        })()
+        return {success:true,data}
+      }
 
       if (payload.items) {
         for (const item of payload.items as Record<string, unknown>[]) {
@@ -903,20 +1023,21 @@ export function registerPurchaseHandlers(ipcMain: IpcMain) {
     const po = db.prepare('SELECT * FROM purchase_orders WHERE id=? AND branch_id=?').get(id, mainBranchId) as Record<string, unknown> | undefined
     if (!po) throw new Error('Purchase order not found')
     const invoiceNumber = String(payload.supplier_invoice_number || '').trim() || null
-    const paid = Math.round(Math.max(0, Number(payload.paid_amount || 0)) * 100) / 100
+    const rawPaid=Number(payload.paid_amount||0)
+    if(!Number.isFinite(rawPaid)||rawPaid<0)throw new Error('Paid amount must be a valid non-negative amount')
+    const paid = Math.round(rawPaid * 100) / 100
+    for(const date of [payload.purchase_date,payload.invoice_date])if(date)batchDates({product_id:'invoice',mfg_date:String(date)})
     const total = Number(po.total_amount || po.total || 0)
     if (paid > total) throw new Error('Paid amount cannot exceed the purchase total')
-    const outstanding = Math.round(Math.max(0, total - paid) * 100) / 100
-    const status = outstanding <= 0 ? 'paid' : paid > 0 ? 'partial' : 'unpaid'
-    const oldOutstanding = Number(po.outstanding_amount || 0)
     try {
       db.transaction(() => {
         db.prepare(`UPDATE purchase_orders SET supplier_invoice_number=?, purchase_date=?, invoice_date=?,
-          payment_status=?, paid_amount=?, outstanding_amount=?, updated_at=datetime('now') WHERE id=?`)
-          .run(invoiceNumber, payload.purchase_date || null, payload.invoice_date || null, status, paid, outstanding, id)
-        db.prepare('UPDATE suppliers SET due_balance=MAX(0,due_balance+?), updated_at=datetime(\'now\') WHERE id=?')
-          .run(outstanding - oldOutstanding, po.supplier_id)
-        logAudit(db, { userId: user.id as string, branchId: mainBranchId, action: 'PURCHASE_INVOICE_UPDATE', tableName: 'purchase_orders', recordId: id, oldValues: po, newValues: { invoiceNumber, paid, outstanding, status } })
+          paid_amount=?, updated_at=datetime('now') WHERE id=?`)
+          .run(invoiceNumber, payload.purchase_date || null, payload.invoice_date || null, paid, id)
+        applyPurchaseBalance(db,id,true,true)
+        queueInventoryRecord(db,'purchase_orders',db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(id) as Record<string,unknown>,'UPDATE')
+        queueInventoryRecord(db,'suppliers',db.prepare('SELECT * FROM suppliers WHERE id=?').get(po.supplier_id) as Record<string,unknown>,'UPDATE')
+        logAudit(db, { userId: user.id as string, branchId: mainBranchId, action: 'PURCHASE_INVOICE_UPDATE', tableName: 'purchase_orders', recordId: id, oldValues: po, newValues: db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(id) })
       })()
     } catch (error) {
       if (/UNIQUE constraint/i.test(String(error))) throw new Error('This supplier invoice number is already registered')

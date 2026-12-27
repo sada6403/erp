@@ -2,6 +2,11 @@ import { contextBridge, ipcRenderer } from 'electron'
 
 // Expose typed IPC bridge to the renderer process
 const api = {
+  testing: {
+    status:()=>ipcRenderer.invoke('testing:status'),
+    change:(action:'enable'|'reset'|'disable'|'clear_existing')=>ipcRenderer.invoke('testing:change',action),
+    restart:()=>ipcRenderer.invoke('testing:restart'),
+  },
   imports: {
     status: (id?:string) => ipcRenderer.invoke('imports:status',id),
     configure: (input:unknown) => ipcRenderer.invoke('imports:configure',input),
@@ -60,6 +65,9 @@ const api = {
   // Products
   products: {
     list:       (filters?: unknown) => ipcRenderer.invoke('products:list', filters),
+    barcodeOwner: (barcode: string) => ipcRenderer.invoke('products:barcodeOwner', barcode),
+    generateBarcode: () => ipcRenderer.invoke('products:generateBarcode'),
+    addBarcode: (payload: { product_id: string; barcode: string }) => ipcRenderer.invoke('products:addBarcode', payload),
     uomListAll: ()                  => ipcRenderer.invoke('products:uom:listAll'),
     get:        (id: string)        => ipcRenderer.invoke('products:get', id),
     search:     (query: string)     => ipcRenderer.invoke('products:search', query),
@@ -116,6 +124,7 @@ const api = {
   // (see held_carts table comment in electron/database.ts)
   holds: {
     hubStatus: () => ipcRenderer.invoke('holds:hubStatus'),
+    updateHubUrl: (url: string) => ipcRenderer.invoke('holds:updateHubUrl', url),
     acknowledgeRecall: (token: string) => ipcRenderer.invoke('holds:acknowledgeRecall', token),
     create: (payload: unknown) => ipcRenderer.invoke('holds:create', payload),
     list:   ()                 => ipcRenderer.invoke('holds:list'),
@@ -530,7 +539,18 @@ const api = {
 
   // Purchase Orders
   purchases: {
+    inventoryReport: (filters?:unknown) => ipcRenderer.invoke('purchases:inventoryReport',filters),
+    returnContext: (id:string) => ipcRenderer.invoke('purchases:returnContext',id),
+    returnStock: (payload:unknown) => ipcRenderer.invoke('purchases:returnStock',payload),
+    pricingContext: (productId:string) => ipcRenderer.invoke('purchases:pricingContext',productId),
+    setPricing: (payload:unknown) => ipcRenderer.invoke('purchases:setPricing',payload),
+    adjustBatchPrice: (payload:unknown) => ipcRenderer.invoke('purchases:adjustBatchPrice',payload),
     supplierLowStock: (supplierId: string, branchId?: string) => ipcRenderer.invoke('purchases:supplierLowStock', supplierId, branchId),
+    reorderPlan: (supplierId: string, options?: { branch_id?: string; exclude_purchase_id?: string }) => ipcRenderer.invoke('purchases:reorderPlan', supplierId, options),
+    saveQuotation: (payload: unknown) => ipcRenderer.invoke('purchases:saveQuotation', payload),
+    confirmQuotationPrices: (id: string, lines: unknown[]) => ipcRenderer.invoke('purchases:confirmQuotationPrices', id, lines),
+    shareQuotation: (id: string) => ipcRenderer.invoke('purchases:shareQuotation', id),
+    supplierHistory: (supplierId: string) => ipcRenderer.invoke('purchases:supplierHistory', supplierId),
     billHistory: (filters?: unknown) => ipcRenderer.invoke('purchases:billHistory',filters),
     refreshProductPrices: (id: string) => ipcRenderer.invoke('purchases:refreshProductPrices',id),
     chooseBills: () => ipcRenderer.invoke('purchases:chooseBills'),
@@ -595,6 +615,7 @@ const api = {
 
   // Coupons (balance-type gift vouchers)
   coupons: {
+    suggest:  (query: string, customerId?: string) => ipcRenderer.invoke('coupons:suggest', query, customerId),
     create:   (payload: unknown)              => ipcRenderer.invoke('coupons:create', payload),
     list:     (filters?: unknown)             => ipcRenderer.invoke('coupons:list', filters),
     get:      (idOrCode: string)              => ipcRenderer.invoke('coupons:get', idOrCode),

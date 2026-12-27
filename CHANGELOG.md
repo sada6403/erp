@@ -1,5 +1,73 @@
 # Changelog
 
+## 2.11.3 - 2026-11-26 - Barcode search fix
+
+- Product search lists a product while its barcode is being typed. With search keywords enabled, digits used to match only a complete SKU or barcode, so a partly typed barcode showed nothing. From 4 digits, any part of a barcode, SKU or additional barcode now matches; 1-3 digit quick codes stay exact.
+- Additional barcodes are also found by partial search when search keywords are off.
+
+## 2.11.2 - 2026-11-26 - Keyboard stock entry, supplier quotations and faster POS scanning
+
+- POS: a scanned barcode is added to the cart at once, even when the scanner sends no Enter, and never twice. Enter on an exact barcode/SKU always picks that product.
+- POS: while the loose-item quantity panel is open, every keystroke goes to the quantity; a scanned barcode is rejected instead of being added as a quantity.
+- POS: the sidebar is hidden on the billing screen for full-width billing; the menu button shows it again.
+- Bills: Admins and managers can cancel one or several bills with a reason. Stock, batches, credit, coupons and wallet are reversed, and the change is audited and synced.
+- Stock entry (supermarket): new keyboard-first workbench. Enter moves through product, quantity (12, 2 ctn, 500g), free qty, cost, supplier offer (10%, 150, 10+1), selling price, MRP, customer offer (90, 10%, -20) with dates, barcode, batch, MFD and expiry. It includes instant local search and scanner support, a stock and price comparison panel, F2-F9 and Ctrl shortcuts, a review step, F4 quick create, draft autosave and crash recovery.
+- Additional product barcodes, internal barcode generation and duplicate barcode validation. POS scanning finds additional barcodes.
+- Customer offers entered during stock entry become dated product discounts.
+- Supplier quotation and reorder: pick a supplier to see its low-stock products with stock, incoming orders, 30-day sales, last price and a recommended quantity. You can add products or new-item requests, save a request for quotation, print it or save it as a PDF, or send it on WhatsApp without any prices. Then record the prices the supplier confirms and convert the quotation into a purchase order. Products already on pending orders need a manager override.
+- Supplier order WhatsApp and email messages now use the company name from Settings.
+- A 500-line stock receipt saves in about 1 second instead of about 2.4 seconds.
+
+## 2.11.1 - 2026-11-26 - Supermarket purchasing, batch inventory and faster loose-item billing
+
+- POS: loose items (kg, g, l, ml, m) open a quantity panel docked in the cart sidebar instead of a centre popup. Enter adds, Esc cancels, Alt+1-4 adds quick amounts (250g/500g/1kg/2kg), and the line total shows while typing. F3 or Ctrl+Enter edits the selected cart line.
+- Purchases: barcode/SKU product search, create products inline linked to the supplier, free quantity, line discount, MRP, entry units with conversion, draft orders and partial receiving without duplicate stock.
+- Receiving: batch number, manufacture date and expiry date are entered per line when goods arrive. Orders no longer ask for them. Expiry-tracked products cannot be received without an expiry date.
+- Batch inventory: each receipt keeps its own cost, selling price, MRP and expiry. FEFO/FIFO allocation never sells expired batches in supermarket mode, and selling price cannot exceed MRP.
+- Pricing: previous/latest purchase price, stock after receipt, weighted average cost and suggested price are shown during entry. Pricing can be batch-wise, latest-price or weighted-average + markup. Manual price changes need a reason and are audit-logged.
+- Supplier returns, supplier due/credit balances, inventory alert reports (expired, near expiry, low stock) and stock movement history.
+- Bulk stock-in import includes supplier, free quantity, discount, MRP, batch and dates, with preview and transactional import.
+- Optional POS Testing Mode with a separate sandbox database. External services are blocked while it is active. An unreadable sandbox now shows an error instead of failing silently at startup.
+- Payment dialog: Alt+A agent, Alt+G coupon, Alt+M amount.
+- Purchase returns and new purchase/batch columns sync through additive cloud schema changes.
+
+## 2.11.0 - 2026-11-25 - Guided checkout and branch PostgreSQL billing replica
+
+- Agent suggestions prioritize exact codes; Enter/Tab advances agent → gift coupon → payment amount without submitting a sale. Typed coupon prefixes show bounded local suggestions, with customer/date/status filtering and final validation before applying.
+- Reuse the warm keyword search index without rereading the full product catalog on every key; matched products retain current prices and stock.
+- Add opt-in, per-terminal billing outboxes in the existing SQLite transaction, authenticated background delivery to branch Hub SQLite and a retry-safe PostgreSQL invoice snapshot projection. Cloud MySQL and existing product/stock sync remain unchanged.
+- Branch Hub 0.2.0 supports 1–5 terminals, separate terminal invoice prefixes, changeable server addresses, PostgreSQL backlog/status and a Windows setup/rollback guide. PostgreSQL credentials stay on the branch server.
+- Branch PostgreSQL support requires explicit enrollment and branch machine setup; it is not a full ERP database migration or a shared stock/wallet authority.
+
+## 2.10.3 - 2026-11-25 - HTTPS cloud endpoint recovery
+
+- Automatically migrate only the legacy service HTTP :4001 URL to the existing HTTPS POS API for sync, license refresh and saved settings. Custom server endpoints remain unchanged.
+- Includes the 2.10.2 product SKU save and offline sync handling fixes.
+
+
+## 2.10.2 - 2026-11-25 - Product SKU save and offline sync handling
+
+- Preserve generated SKUs when blank form values are submitted; normalize barcode-derived codes and reject duplicates with an existing-product warning.
+- Keep existing SKUs on partial price/status edits; retain product codes when a barcode matches a different product SKU. Inactive product codes remain reserved.
+- Keep approval and duplicate checks transactional; preserve canonical product identity in sync payloads.
+- Always release Sync Now loading state after rejected requests and skip extra remote diagnostic queries when the cloud health check has already failed.
+
+## 2.10.1 - 2026-11-25 - Keyboard checkout and cloud batch sync repair
+
+- Payment dialog: reliable amount focus, contained Tab/Shift+Tab navigation, agent Arrow/Enter selection, Ctrl+1-4 and F9/F10 method selection, F2 customer picker, and native Enter on buttons.
+- Prevent repeated Enter from creating duplicate payments; suspend parent shortcuts under the customer picker and keep the footer visible while payment fields scroll.
+- Add the missing cloud physical-batch identity schema through additive tenant compatibility; existing receipt quantities and costs are preserved.
+- Make Windows-1252 decoding consistent between Electron/Node 20 and newer development runtimes.
+- Fix standalone superadmin password-input imports so production deployment does not depend on desktop node_modules.
+
+## 2.10.0 - 2026-11-24
+
+- Keep email and add unique, case-insensitive User IDs with backup-first legacy ID generation. Login accepts either identifier; cashier passwords, admin identity editing and identifier-only remembering are supported.
+- Default-hidden password fields have visibility controls. Added expiring, single-use email reset links using hashed tokens, with admin reset remaining available.
+- Added manufacture/expiry/batch validation to product opening stock, batch entry, purchase receipt and bulk import. Duplicate batches require explicit Add quantity confirmation; mismatched dates and expired stock require acknowledgement.
+- Unique physical batch identities preserve all historic receipt quantities and purchase cost layers. Batch display aggregates quantities by physical batch and branch.
+- Added SQLite/MySQL staging migration and compatibility rollback runners. See docs/releases/2.10.0.md for deployment order and validation limits.
+
 ## 2.9.6 - 2026-11-23 - Mobile app orders, Smart Buy app features & sync fixes
 
 - App orders: convert a mobile-app order to a POS invoice with locked prices, delivery fee and extracted tax; the order's stock reservation is released at conversion (no double count); Cash on Delivery settles the invoice paid amount.
