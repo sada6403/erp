@@ -67,29 +67,97 @@ export async function finance(ctx:ManagementContext,q:URLSearchParams){
  if(principalReturned>investment)throw new ManagementError('Recorded principal returns exceed scoped investments. Review capital classifications or include the relevant investment branch.',409)
  const period=calculateFinance({...selected,investment,principalReturned})
  const total=calculateFinance({...cumulative,investment,principalReturned})
- const people=(await ctx.client.query<Row>(`SELECT u.id,u.name,u.is_active,a.status,a.role_code,a.scope_type,a.scope_id FROM management_access a JOIN users u ON u.id=a.user_id
-  WHERE a.role_code<>'director' AND (${scope('a.scope_id')} OR (?=1 AND a.scope_type='company'))`,[...ids,companyWide?1:0])).rows
+ const regionIds=[...new Set(branches.map(b=>b.region_id).filter(Boolean).map(String))]
+ const zoneIds=[...new Set(branches.map(b=>b.zone_id).filter(Boolean).map(String))]
+ const inList=(col:string,vals:string[])=>vals.length?`${col} IN (${vals.map(()=>'?').join(',')})`:'1=0'
+ const people=(await ctx.client.query<Row>(`SELECT u.id,u.name,u.is_active,a.status,a.role_code,a.scope_type,a.scope_id,a.manager_user_id FROM management_access a JOIN users u ON u.id=a.user_id
+  WHERE a.role_code<>'director' AND ((a.scope_type='branch' AND ${inList('a.scope_id',ids.map(String))}) OR (a.scope_type='region' AND ${inList('a.scope_id',regionIds)}) OR (a.scope_type='zone' AND ${inList('a.scope_id',zoneIds)}) OR (?=1 AND a.scope_type='company'))`,[...ids,...regionIds,...zoneIds,companyWide?1:0])).rows
  const performance=[]
  const creditedUser=await attributionExpression(ctx)
  const joins=await attributionJoins(ctx)
  const targetRows=(await ctx.client.query<Row>("SELECT user_id,SUM(amount) target FROM management_targets WHERE period_start<=? AND period_end>=? AND status='active' GROUP BY user_id",[to,from])).rows
  const targetMap=new Map(targetRows.map(t=>[String(t.user_id),num(t.target)]))
- const credited=(await ctx.client.query<Row>(`SELECT ${creditedUser} employee_id,SUM((s.quantity-s.returned_quantity)*s.unit_selling_price) sales
+ const credited=(await ctx.client.query<Row>(`SELECT ${creditedUser} employee_id,
+  SUM((s.quantity-s.returned_quantity)*s.unit_selling_price) sales,
+  SUM((s.quantity-s.returned_quantity)*s.unit_cost) cogs,
+  SUM(CASE WHEN s.cost_known=0 THEN s.quantity-s.returned_quantity ELSE 0 END) unknown_cost
   FROM invoices i ${joins} JOIN sale_batch_allocations s ON s.invoice_id=i.id
   WHERE i.status NOT IN ('draft','held','cancelled') AND ${scope('i.branch_id')} AND ${date('i.created_at')}
   AND (NOT EXISTS(SELECT 1 FROM management_targets t WHERE t.user_id=${creditedUser} AND t.status='active' AND t.period_start<=? AND t.period_end>=?)
    OR EXISTS(SELECT 1 FROM management_targets t WHERE t.user_id=${creditedUser} AND t.status='active'
     AND DATE(CONVERT_TZ(i.created_at,'+00:00','+05:30')) BETWEEN t.active_from AND COALESCE(t.active_to,t.period_end)))
   GROUP BY employee_id`,[...ids,from,to,to,from])).rows
- const creditedMap=new Map(credited.map(r=>[String(r.employee_id),num(r.sales)]))
+ const creditedMap=new Map(credited.map(r=>[String(r.employee_id),{sales:num(r.sales),cogs:num(r.cogs),unknownCost:num(r.unknown_cost)}]))
+ const perfById=new Map<string,{target:number;achieved:number;cogs:number;unknownCost:number;grossProfit:number;marginPct:number|null;achievement:number|null}>()
  for(const person of people){
-  const target=targetMap.get(String(person.id))||0,achieved=creditedMap.get(String(person.id))||0
-  performance.push({...person,target,achieved,achievement:target>0?achieved/target*100:null})
+  const stats=creditedMap.get(String(person.id))||{sales:0,cogs:0,unknownCost:0}
+  const target=targetMap.get(String(person.id))||0
+  const achieved=money(stats.sales),empCogs=money(stats.cogs),grossProfit=money(achieved-empCogs)
+  const marginPct=achieved>0?money((grossProfit/achieved)*100):null
+  const achievement=target>0?achieved/target*100:null
+  const entry={target,achieved,achievement,cogs:empCogs,unknownCost:stats.unknownCost,grossProfit,marginPct}
+  perfById.set(String(person.id),entry)
+  performance.push({...person,...entry})
+ }
+ const branchFinanceMap=new Map(selected.branches.map(b=>[String(b.id),b]))
+ const directReports=new Map<string,string[]>()
+ for(const p of people){
+  if(p.manager_user_id){
+   const mgr=String(p.manager_user_id)
+   directReports.set(mgr,[...(directReports.get(mgr)||[]),String(p.id)])
+  }
+ }
+ const collectSubordinates=(rootId:string)=>{
+  const seen=new Set<string>(),queue=[...(directReports.get(rootId)||[])]
+  while(queue.length){
+   const cur=queue.shift()!
+   if(cur===rootId||seen.has(cur))continue
+   seen.add(cur)
+   for(const child of directReports.get(cur)||[])if(!seen.has(child))queue.push(child)
+  }
+  return [...seen]
+ }
+ const managerPerformance=[]
+ for(const person of people){
+  const uid=String(person.id),subs=collectSubordinates(uid)
+  if(person.role_code==='field_officer'&&!subs.length)continue
+  const scopedBranches=branches.filter(b=>{
+   if(person.scope_type==='company')return true
+   if(person.scope_type==='zone')return b.zone_id===person.scope_id
+   if(person.scope_type==='region')return b.region_id===person.scope_id
+   return b.id===person.scope_id
+  })
+  let scopeSales=0,scopeCogs=0,scopeGrossProfit=0,scopeExpenses=0,scopeNetProfit=0
+  for(const b of scopedBranches){
+   const bf=branchFinanceMap.get(String(b.id))
+   if(!bf)continue
+   scopeSales+=num(bf.netSales);scopeCogs+=num(bf.cogs);scopeGrossProfit+=num(bf.grossProfit)
+   scopeExpenses+=num(bf.expenses);scopeNetProfit+=num(bf.netProfit)
+  }
+  const own=perfById.get(uid)||{target:0,achieved:0,cogs:0,unknownCost:0,grossProfit:0,marginPct:null,achievement:null}
+  let teamTarget=own.target,teamSales=own.achieved,teamCogs=own.cogs
+  for(const sid of subs){
+   const sp=perfById.get(sid)
+   if(!sp)continue
+   teamTarget+=sp.target;teamSales+=sp.achieved;teamCogs+=sp.cogs
+  }
+  const teamGrossProfit=money(teamSales-teamCogs)
+  managerPerformance.push({
+   id:person.id,name:person.name,is_active:person.is_active,status:person.status,
+   role_code:person.role_code,scope_type:person.scope_type,scope_id:person.scope_id,manager_user_id:person.manager_user_id??null,
+   branchCount:scopedBranches.length,
+   scopeSales:money(scopeSales),scopeCogs:money(scopeCogs),scopeGrossProfit:money(scopeGrossProfit),
+   scopeExpenses:money(scopeExpenses),scopeNetProfit:money(scopeNetProfit),
+   scopeMarginPct:scopeSales>0?money((scopeGrossProfit/scopeSales)*100):null,
+   directTarget:own.target,directAchieved:own.achieved,directAchievement:own.achievement,
+   teamSize:subs.length,teamTarget:money(teamTarget),teamSales:money(teamSales),teamCogs:money(teamCogs),
+   teamGrossProfit,teamAchievement:teamTarget>0?(teamSales/teamTarget)*100:null,
+  })
  }
  const purchase=(await ctx.client.query<Row>(`SELECT COALESCE(SUM(original_quantity*cost_price),0) cost FROM product_batches WHERE po_id IS NOT NULL AND ${scope('branch_id')} AND purchase_date BETWEEN ? AND ?`,[...ids,from,to])).rows[0]
  const complete=period.complete&&total.complete&&!selected.unclassifiedExpenses&&!cumulative.unclassifiedExpenses&&!unclassifiedWithdrawals
  return {from,to,...period,roi:complete?total.roi:null,cumulativeNetProfit:total.netProfit,complete,
-  purchaseCost:num(purchase.cost),totalSales:selected.totalSales,grossSales:selected.grossSales,branches:selected.branches,capitalByBranch:capital,employees:performance,
+  purchaseCost:num(purchase.cost),totalSales:selected.totalSales,grossSales:selected.grossSales,branches:selected.branches,capitalByBranch:capital,employees:performance,managerPerformance,
   employeeCount:people.length,activeEmployees:people.filter(p=>Number(p.is_active)&&p.status==='active').length,totalBranches:branches.length,
   warnings:{unknownCostQuantity:total.unknownCostQuantity,unclassifiedExpenses:cumulative.unclassifiedExpenses,unclassifiedWithdrawals,unallocatedPayroll:selected.unallocatedPayroll},
   generatedAt:new Date().toISOString(),basis:'Net of tax and discounts; returns restate original sale period. Approved payroll payable recognized at month end; expenses by record date. ROI uses cumulative profit / total invested capital through end date.',

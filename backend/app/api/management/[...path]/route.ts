@@ -1,6 +1,8 @@
 import { NextRequest,NextResponse } from 'next/server'
 import { authorize,login,ManagementError,sessionCookie,requireBrowserOrigin,type ManagementContext,type ManagementPlatform } from '@/lib/management/access'
-import { readManagement,writeManagement } from '@/lib/management/service'
+import { readManagement,resetAppUserPassword,resetStaffCredentials,writeManagement } from '@/lib/management/service'
+import { getAlertsMonitor,getAppActivityMonitor,getAppOverview,getCustomerDetail,getCustomersMonitor,getCustomerStatement,getSmartBuyMonitor,parseMonitoringFilters } from '@/lib/management/monitoring'
+import { exportManagementReport } from '@/lib/management/export'
 import { authLimiter } from '@/lib/rateLimit'
 
 export const dynamic='force-dynamic'
@@ -26,8 +28,31 @@ async function handle(req:NextRequest,params:Promise<{path:string[]}>) {
    await ctx.client.query('UPDATE management_sessions SET revoked_at=NOW() WHERE user_id=? AND platform=? AND revoked_at IS NULL',[ctx.userId,ctx.platform])
    const res=response({success:true});res.cookies.set(sessionCookie,'',{httpOnly:true,sameSite:'strict',path:'/api/management',maxAge:0});return res
   }
-  if(req.method==='GET')return response({success:true,data:await readManagement(ctx,resource,req.nextUrl.searchParams)})
-  if(req.method==='POST')return response({success:true,data:await writeManagement(ctx,resource,await req.json())})
+  if(req.method==='GET'){
+   const q=req.nextUrl.searchParams
+   if(resource==='app-overview')return response({success:true,data:await getAppOverview(ctx.companyId,parseMonitoringFilters(q),ctx)})
+   if(resource==='smartbuy')return response({success:true,data:await getSmartBuyMonitor(ctx.companyId,parseMonitoringFilters(q),ctx)})
+   if(resource==='customers'){
+    const customerId=q.get('customerId')?.trim()
+    if(customerId&&q.get('statement')==='1')return response({success:true,data:await getCustomerStatement(ctx.companyId,customerId,parseMonitoringFilters(q),ctx)})
+    return response({success:true,data:customerId?await getCustomerDetail(ctx.companyId,customerId,ctx):await getCustomersMonitor(ctx.companyId,parseMonitoringFilters(q),ctx)})
+   }
+   if(resource==='export'){
+    const report=q.get('report')?.trim()||''
+    const format=q.get('format')?.trim()||'xlsx'
+    const {buffer,filename,contentType}=await exportManagementReport(ctx,report,format,q)
+    return new NextResponse(new Uint8Array(buffer),{status:200,headers:{'Content-Type':contentType,'Content-Disposition':`attachment; filename="${filename}"`,'Cache-Control':'no-store','Pragma':'no-cache'}})
+   }
+   if(resource==='app-monitor')return response({success:true,data:await getAppActivityMonitor(ctx.companyId,parseMonitoringFilters(q),ctx)})
+   if(resource==='alerts')return response({success:true,data:await getAlertsMonitor(ctx.companyId,parseMonitoringFilters(q),ctx)})
+   return response({success:true,data:await readManagement(ctx,resource,q)})
+  }
+  if(req.method==='POST'){
+   const body=await req.json()
+   if(resource==='reset-app-password')return response({success:true,data:await resetAppUserPassword(ctx,body)})
+   if(resource==='reset-staff-credentials')return response({success:true,data:await resetStaffCredentials(ctx,body)})
+   return response({success:true,data:await writeManagement(ctx,resource,body)})
+  }
   return response({success:false,error:'Method not allowed'},405)
  }catch(error){
   console.error('[management error]', error)
