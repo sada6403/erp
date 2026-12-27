@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 import type { NextRequest } from 'next/server'
 import { pool,tenantPool,type QueryClient } from '../db'
 import { ensureTenantCompatibility } from '../auth'
+import { supportsLoginIds } from '../loginIdentity'
 
 export const managementRoles = ['director','assistant_general_manager','general_manager','zonal_manager','regional_manager','branch_manager','field_officer'] as const
 export type ManagementRole = typeof managementRoles[number]
@@ -44,8 +45,10 @@ export async function login(companySlug:string,email:string,password:string,plat
  if(found.rows.length!==1) throw new ManagementError('Invalid credentials',401)
  const companyId=found.rows[0].id,client=await tenant(companyId)
  try {
+  const hasLoginId=await supportsLoginIds(client)
+  const identifier=email.trim().toLowerCase()
   const {rows}=await client.query<Record<string,unknown>>(`SELECT u.id,u.password_hash,u.is_active,u.role_id,r.permissions,a.role_code,a.platform,a.status,a.session_version
-   FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN management_access a ON a.user_id=u.id WHERE LOWER(u.email)=?`,[email.trim().toLowerCase()])
+   FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN management_access a ON a.user_id=u.id WHERE ${hasLoginId?'(LOWER(u.email)=? OR LOWER(u.login_id)=?)':'LOWER(u.email)=?'}`,hasLoginId?[identifier,identifier]:[identifier])
   const u=rows[0]
   if(!u || !Number(u.is_active) || !(await bcrypt.compare(password,String(u.password_hash||'')))) throw new ManagementError('Invalid credentials',401)
   const permissions=jsonValue<Record<string,boolean>>(u.permissions)
@@ -81,6 +84,7 @@ export async function authorize(req:NextRequest):Promise<ManagementContext>{
  }catch(error){client.release();throw error}
 }
 export function requireControl(ctx:ManagementContext){if(ctx.platform!=='control')throw new ManagementError('POS management control required',403)}
+export function requireDirectorOrControl(ctx:ManagementContext){if(ctx.platform!=='director'&&ctx.platform!=='control')throw new ManagementError('Director or POS management control required',403)}
 export async function allowedBranches(ctx:ManagementContext):Promise<string[]>{
  const {rows}=await ctx.client.query<{id:string}>(`SELECT b.id FROM branches b
   LEFT JOIN management_branch_regions br ON br.branch_id=b.id LEFT JOIN regions r ON r.id=br.region_id

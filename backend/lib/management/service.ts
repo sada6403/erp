@@ -1,9 +1,12 @@
 import { randomUUID } from 'crypto'
 import bcrypt from 'bcryptjs'
-import { allowedBranches,audit,jsonValue,ManagementError,managementRoles,requireControl,transaction,type ManagementContext } from './access'
+import { pool } from '../db'
+import { allowedBranches,audit,jsonValue,ManagementError,managementRoles,requireControl,requireDirectorOrControl,transaction,type ManagementContext } from './access'
 import { calculatePay,validatePolicy,validDate,stableJson,type CustomerDay } from './calculations'
 import { finance } from './finance'
 import { attributionExpression,attributionJoins } from './attribution'
+import { inviteAppUsers,TEMP_PASSWORD_DAYS } from '../app/invite'
+import { generateTempPassword,hashPassword,normalizePhone,toWhatsAppNumber } from '../app/security'
 
 type Row=Record<string,unknown>
 const dateOnly=(value:unknown)=>value instanceof Date?value.toISOString().slice(0,10):String(value).slice(0,10)
@@ -15,6 +18,7 @@ const amount=(value:unknown)=>{
  const n=Number(value);if(value==null||value===''||!Number.isFinite(n)||n<0||n>1e12)throw new ManagementError('Invalid amount');return Math.round(n*100)/100
 }
 const text=(value:unknown,max=255)=>{if(typeof value!=='string'||!value.trim()||value.length>max)throw new ManagementError('Required text is missing or too long');return value.trim()}
+const optText=(value:unknown,max=500)=>{if(value===undefined||value===null||value==='')return null;if(typeof value!=='string')throw new ManagementError('Invalid text value');const s=value.trim();if(s.length>max)throw new ManagementError('Text is too long');return s||null}
 function period(start:unknown,end:unknown){
  const a=validDate(start),b=validDate(end)
  if(a>b||a.slice(0,7)!==b.slice(0,7)||!a.endsWith('-01')||new Date(new Date(b+'T00:00:00Z').getTime()+86400000).getUTCDate()!==1)throw new ManagementError('Select one complete calendar month')
@@ -95,6 +99,12 @@ export async function readManagement(ctx:ManagementContext,resource:string,query
 }
 export async function writeManagement(ctx:ManagementContext,resource:string,body:Row){
  if(resource==='register-customer' && ctx.platform==='employee' && ctx.role==='field_officer')return registerCustomer(ctx,body)
+ if(resource==='customer-status')return toggleCustomerStatus(ctx,body)
+ if(resource==='staff-status')return toggleStaffStatus(ctx,body)
+ if(resource==='customer-credentials')return createCustomerCredentials(ctx,body)
+ if(resource==='app-user-reset-password')return resetAppUserPassword(ctx,body)
+ if(resource==='staff-reset-credentials')return resetStaffCredentials(ctx,body)
+ if(resource==='target')return saveTarget(ctx,body)
  requireControl(ctx)
  return transaction(ctx.client,async()=>{
   // Serializes empty-range policy inserts and concurrent hierarchy/approval edits.
@@ -185,94 +195,6 @@ export async function writeManagement(ctx:ManagementContext,resource:string,body
    const policyId=randomUUID();await ctx.client.query('INSERT INTO management_policies (id,role_code,user_id,effective_from,effective_to,policy,created_by) VALUES (?,?,?,?,?,?,?)',[policyId,role,userId,from,to,JSON.stringify(policy),ctx.userId])
    await audit(ctx,'POLICY_CREATED',policyId,{role,from,to,policy});return {id:policyId}
   }
-  if(resource==='target'){
-   const userId=id(body.userId);await employee(ctx,userId)
-   const dates=period(body.from,body.to),activeFrom=validDate(body.activeFrom),activeTo=body.activeTo?validDate(body.activeTo):null,status=text(body.status)
-   if(!['active','inactive'].includes(status)||activeFrom<dates.start||activeFrom>dates.end||activeTo&&(activeTo<activeFrom||activeTo>dates.end))throw new ManagementError('Invalid target activation dates/status')
-   const old=await ctx.client.query<Row>('SELECT * FROM management_targets WHERE user_id=? AND period_start=? FOR UPDATE',[userId,dates.start])
-   const targetId=old.rows[0]?.id||randomUUID(),targetAmount=amount(body.amount)
-   await ctx.client.query(`INSERT INTO management_targets (id,user_id,period_start,period_end,amount,active_from,active_to,status) VALUES (?,?,?,?,?,?,?,?)
-    ON DUPLICATE KEY UPDATE amount=VALUES(amount),active_from=VALUES(active_from),active_to=VALUES(active_to),status=VALUES(status),revision=revision+1`,[targetId,userId,dates.start,dates.end,targetAmount,activeFrom,activeTo,status])
-   await audit(ctx,'TARGET_UPDATED',String(targetId),{previous:old.rows[0]||null,next:body});return {id:targetId}
-  }
-  if(resource==='branch-region'){
-   const branch=id(body.branchId),region=id(body.regionId)
-   if(!(await ctx.client.query('SELECT id FROM branches WHERE id=?',[branch])).rows.length||!(await ctx.client.query('SELECT id FROM regions WHERE id=?',[region])).rows.length)throw new ManagementError('Location not found')
-   await ctx.client.query('INSERT INTO management_branch_regions (branch_id,region_id) VALUES (?,?) ON DUPLICATE KEY UPDATE region_id=VALUES(region_id)',[branch,region])
-   await audit(ctx,'BRANCH_REGION_ASSIGNED',branch,{region});return {branch}
-  }
-  if(resource==='attribute-sale'){
-   const invoice=id(body.invoiceId),userId=id(body.userId),access=await employee(ctx,userId)
-   const sale=(await ctx.client.query<Row>('SELECT id,branch_id,status FROM invoices WHERE id=? FOR UPDATE',[invoice])).rows[0]
-   if(!sale||['draft','held','cancelled'].includes(String(sale.status))||access.scope_type!=='branch'||sale.branch_id!==access.scope_id)throw new ManagementError('Sale must belong to the assigned employee branch')
-   // One invoice can credit one employee. Corrections require explicit audit.
-   await ctx.client.query('INSERT INTO management_attributions (invoice_id,user_id,assigned_by) VALUES (?,?,?)',[invoice,userId,ctx.userId])
-   await audit(ctx,'SALE_ATTRIBUTED',invoice,{userId});return {invoice}
-  }
-  if(resource==='verify-customer'){
-   const customer=id(body.customerId),status=text(body.status)
-   if(!['valid','rejected'].includes(status))throw new ManagementError('Invalid customer verification')
-   const row=(await ctx.client.query<Row>('SELECT * FROM management_customer_activity WHERE customer_id=? FOR UPDATE',[customer])).rows[0]
-   if(!row)throw new ManagementError('Customer activity not found',404)
-   if(row.user_id===ctx.userId)throw new ManagementError('Cannot verify your own registration')
-   await ctx.client.query('UPDATE management_customer_activity SET status=?,verified_by=? WHERE customer_id=?',[status,ctx.userId,customer])
-   await audit(ctx,'CUSTOMER_VERIFIED',customer,{status});return {customer}
-  }
-  if(resource==='payroll-draft'){
-   const userId=id(body.userId),dates=period(body.from,body.to)
-   const calculated=await estimate(ctx,userId,dates.start,dates.end)
-   if(!calculated.configured||!('policyId'in calculated))throw new ManagementError('Configure a policy covering this month first')
-   const payrollId=randomUUID()
-   const access=await employee(ctx,userId)
-   if(!['company','branch'].includes(String(access.scope_type)))throw new ManagementError('Assign payroll costs to a branch or company scope before drafting')
-   await ctx.client.query('INSERT INTO management_payroll (id,user_id,employee_name,period_start,period_end,policy_id,policy_snapshot,breakdown,scope_type,scope_id,status,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,\'draft\',?)',[payrollId,userId,access.name,dates.start,dates.end,calculated.policyId,JSON.stringify(calculated.policySnapshot),JSON.stringify(calculated),access.scope_type,access.scope_id,ctx.userId])
-   await audit(ctx,'PAYROLL_DRAFTED',payrollId,{userId,from:dates.start,to:dates.end});return {id:payrollId}
-  }
-  if(resource==='payroll-status'){
-   const payrollId=id(body.id),status=text(body.status)
-   const row=(await ctx.client.query<Row>('SELECT * FROM management_payroll WHERE id=? FOR UPDATE',[payrollId])).rows[0]
-   if(!row)throw new ManagementError('Payroll not found',404)
-   if(ctx.userId===row.user_id)throw new ManagementError('Cannot approve/pay your own payroll')
-   if(row.status==='draft'&&status==='approved'){
-    const current=await estimate(ctx,String(row.user_id),dateOnly(row.period_start),dateOnly(row.period_end))
-    if(stableJson(current)!==stableJson(jsonValue(row.breakdown)))throw new ManagementError('Calculation changed; discard and recreate the draft before approval')
-    await ctx.client.query("UPDATE management_payroll SET status='approved',approved_by=? WHERE id=?",[ctx.userId,payrollId])
-   }else if(row.status==='approved'&&status==='paid')await ctx.client.query("UPDATE management_payroll SET status='paid',paid_by=?,paid_at=NOW() WHERE id=?",[ctx.userId,payrollId])
-   else if(row.status==='draft'&&status==='discard')await ctx.client.query('DELETE FROM management_payroll WHERE id=?',[payrollId])
-   else throw new ManagementError('Invalid payroll transition; finalized records cannot be edited')
-   await audit(ctx,'PAYROLL_'+status.toUpperCase(),payrollId);return {id:payrollId}
-  }
-  if(resource==='classify-finance'){
-   const source=text(body.sourceType),sourceId=id(body.sourceId),classification=text(body.classification),payrollId=body.payrollId?id(body.payrollId):null,commissionId=body.commissionId?id(body.commissionId):null
-   if(payrollId&&commissionId)throw new ManagementError('Link to payroll or an existing commission, not both')
-   const tables:Record<string,string>={expense:'expenses',capital:'capital_transactions',commission:'commission_ledger'}
-   const classes:Record<string,string[]>={expense:['operating','salary','commission','payroll','other'],capital:['principal-return','profit-distribution','other-withdrawal'],commission:['commission']}
-   if(!tables[source]||!classes[source].includes(classification))throw new ManagementError('Invalid financial classification')
-   const row=(await ctx.client.query<Row>(`SELECT * FROM ${tables[source]} WHERE id=?`,[sourceId])).rows[0]
-   if(!row)throw new ManagementError('Financial source not found',404)
-   if(classification==='payroll'&&!payrollId)throw new ManagementError('Combined payroll classification requires a linked approved payroll')
-   if(source==='capital'&&row.transaction_type!=='withdrawal')throw new ManagementError('Only withdrawals require principal/distribution classification')
-   if(commissionId){
-    if(source!=='expense'||classification!=='commission')throw new ManagementError('Commission links require a commission expense')
-    const ledger=(await ctx.client.query<Row>("SELECT * FROM commission_ledger WHERE id=? AND status IN ('approved','admin_approved','paid')",[commissionId])).rows[0]
-    if(!ledger||(ledger.branch_id||null)!==(row.branch_id||null))throw new ManagementError('Approved commission and expense must have the same branch')
-    const linked=(await ctx.client.query<Row>("SELECT COALESCE(SUM(e.amount),0) total FROM management_finance_classifications f JOIN expenses e ON e.id=f.source_id WHERE f.source_type='expense' AND f.commission_id=? AND f.source_id<>?",[commissionId,sourceId])).rows[0]
-    if(amount(row.amount)+Number(linked.total)>Number(ledger.total_commission)+0.001)throw new ManagementError('Linked expenses exceed the recorded commission')
-   }
-   if(payrollId){
-    const p=(await ctx.client.query<Row>("SELECT id,breakdown,scope_type,scope_id FROM management_payroll WHERE id=? AND status IN ('approved','paid')",[payrollId])).rows[0]
-    if(!p||source==='capital')throw new ManagementError('Link only an existing approved payroll expense/commission')
-    if(!['salary','commission','payroll'].includes(classification))throw new ManagementError('Payroll links require salary, commission or combined payroll classification')
-    if((p.scope_type==='branch'?p.scope_id:null)!==(row.branch_id||null))throw new ManagementError('Payroll and source must have the same cost branch')
-    const breakdown=jsonValue<Row>(p.breakdown),limit=classification==='payroll'?Number(breakdown.net):classification==='commission'?Number(breakdown.commission):Number(breakdown.net)-Number(breakdown.commission)
-    const linked=(await ctx.client.query<Row>(`SELECT f.classification,SUM(e.amount) total FROM management_finance_classifications f JOIN expenses e ON f.source_type='expense' AND e.id=f.source_id WHERE f.payroll_id=? AND NOT (f.source_type=? AND f.source_id=?) GROUP BY f.classification`,[payrollId,source,sourceId])).rows
-    const commissions=(await ctx.client.query<Row>(`SELECT f.classification,SUM(l.total_commission) total FROM management_finance_classifications f JOIN commission_ledger l ON f.source_type='commission' AND l.id=f.source_id WHERE f.payroll_id=? AND NOT (f.source_type=? AND f.source_id=?) GROUP BY f.classification`,[payrollId,source,sourceId])).rows
-    const linkedRows=[...linked,...commissions],value=amount(row.amount??row.total_commission)
-    if(value+linkedRows.reduce((sum,r)=>sum+Number(r.total),0)>Number(breakdown.net)+0.001 || value+linkedRows.filter(r=>r.classification===classification).reduce((sum,r)=>sum+Number(r.total),0)>limit+0.001)throw new ManagementError('Linked sources exceed the payroll component amount')
-   }
-   await ctx.client.query('INSERT INTO management_finance_classifications (source_type,source_id,classification,payroll_id,commission_id) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE classification=VALUES(classification),payroll_id=VALUES(payroll_id),commission_id=VALUES(commission_id)',[source,sourceId,classification,payrollId,commissionId])
-   await audit(ctx,'FINANCE_CLASSIFIED',sourceId,{source,classification,payrollId,commissionId});return {sourceId}
-  }
   if(resource==='close-policy'){
    const policyId=id(body.id),to=validDate(body.to)
    const row=(await ctx.client.query<Row>('SELECT * FROM management_policies WHERE id=? FOR UPDATE',[policyId])).rows[0]
@@ -305,5 +227,265 @@ async function registerCustomer(ctx:ManagementContext,body:Row){
   await ctx.client.query('INSERT INTO customers (id,branch_id,name,phone) VALUES (?,?,?,?)',[customerId,ctx.scopeId,name,normalized])
   await ctx.client.query("INSERT INTO management_customer_activity (customer_id,user_id,branch_id,activity_date,normalized_phone) VALUES (?,?,?,DATE(CONVERT_TZ(NOW(),'+00:00','+05:30')),?)",[customerId,ctx.userId,ctx.scopeId,normalized])
   await audit(ctx,'CUSTOMER_REGISTERED',customerId,{branch:ctx.scopeId});return {customerId,status:'pending'}
+ })
+}
+
+async function hasColumn(ctx:ManagementContext,table:string,column:string){
+ const {rows}=await ctx.client.query<Row>(`SHOW COLUMNS FROM \`${table}\` LIKE ?`,[column])
+ return rows.length>0
+}
+
+async function assertCustomerInScope(ctx:ManagementContext,customerId:string,forUpdate=false){
+ const hasBranchCol=await hasColumn(ctx,'customers','branch_id')
+ const cols=hasBranchCol?'id,name,phone,is_active,branch_id':'id,name,phone,is_active'
+ const cust=(await ctx.client.query<Row>(`SELECT ${cols} FROM customers WHERE id=?${forUpdate?' FOR UPDATE':''}`,[customerId])).rows[0]
+ if(!cust)throw new ManagementError('Customer not found',404)
+ if(ctx.scopeType!=='company'){
+  const allowed=await allowedBranches(ctx)
+  if(hasBranchCol){
+   if(!cust.branch_id||!allowed.includes(String(cust.branch_id)))throw new ManagementError('Customer outside assigned scope',403)
+  }else{
+   const inList=allowed.length?allowed.map(()=>'?').join(','):'NULL'
+   const match=(await ctx.client.query<Row>(`SELECT 1 FROM invoices WHERE customer_id=? AND branch_id IN (${inList}) LIMIT 1`,[customerId,...allowed])).rows[0]
+    ||(await ctx.client.query<Row>(`SELECT 1 FROM management_customer_activity WHERE customer_id=? AND branch_id IN (${inList}) LIMIT 1`,[customerId,...allowed])).rows[0]
+   if(!match)throw new ManagementError('Customer outside assigned scope',403)
+  }
+ }
+ return cust
+}
+
+async function assertUserInScope(ctx:ManagementContext,userId:string,forUpdate=false){
+ const target=(await ctx.client.query<Row>(
+  `SELECT u.id,u.name,u.email,u.branch_id,u.is_active,u.role_id,r.permissions,a.role_code,a.platform,a.status,a.scope_type,a.scope_id
+   FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN management_access a ON a.user_id=u.id
+   WHERE u.id=?${forUpdate?' FOR UPDATE':''}`,
+  [userId]
+ )).rows[0]
+ if(!target)throw new ManagementError('User not found',404)
+ if(jsonValue<Record<string,boolean>>(target.permissions).all)throw new ManagementError('Cannot modify Company Admin account',403)
+ if(ctx.scopeType!=='company'){
+  const allowed=await allowedBranches(ctx)
+  if(target.role_code){
+   if(target.scope_type==='company')throw new ManagementError('Employee outside assigned scope',403)
+   if(target.scope_type==='branch'&&(!target.scope_id||!allowed.includes(String(target.scope_id))))throw new ManagementError('Employee outside assigned scope',403)
+   if(target.scope_type==='region'){
+    const rb=(await ctx.client.query<Row>('SELECT branch_id FROM management_branch_regions WHERE region_id=?',[target.scope_id])).rows
+    if(!rb.length||rb.some(r=>!allowed.includes(String(r.branch_id))))throw new ManagementError('Employee outside assigned scope',403)
+   }
+   if(target.scope_type==='zone'){
+    const zb=(await ctx.client.query<Row>('SELECT br.branch_id FROM management_branch_regions br JOIN regions r ON r.id=br.region_id WHERE r.zone_id=?',[target.scope_id])).rows
+    if(!zb.length||zb.some(r=>!allowed.includes(String(r.branch_id))))throw new ManagementError('Employee outside assigned scope',403)
+   }
+  }else if(!target.branch_id||!allowed.includes(String(target.branch_id))){
+   throw new ManagementError('Staff member outside assigned scope',403)
+  }
+ }
+ return target
+}
+
+export async function toggleCustomerStatus(ctx:ManagementContext,body:Row){
+ requireDirectorOrControl(ctx)
+ const customerId=id(body.customerId)
+ const explicit=typeof body.isActive==='boolean'?body.isActive:undefined
+ const reason=optText(body.reason,500)
+ return transaction(ctx.client,async()=>{
+  const cust=await assertCustomerInScope(ctx,customerId,true)
+  const nextActive=explicit!==undefined?explicit:!Number(cust.is_active)
+  const nextAppStatus=nextActive?'active':'disabled'
+  await ctx.client.query('UPDATE customers SET is_active=? WHERE id=?',[nextActive?1:0,customerId])
+  const appUsers=(await ctx.client.query<Row>('SELECT id FROM app_users WHERE customer_id=? AND deleted_at IS NULL FOR UPDATE',[customerId])).rows
+  if(appUsers.length){
+   const appUserIds=appUsers.map(u=>String(u.id))
+   const placeholders=appUserIds.map(()=>'?').join(',')
+   await ctx.client.query(`UPDATE app_users SET status=? WHERE id IN (${placeholders})`,[nextAppStatus,...appUserIds])
+   if(!nextActive){
+    await ctx.client.query(`UPDATE app_refresh_tokens SET revoked_at=NOW() WHERE user_id IN (${placeholders}) AND revoked_at IS NULL`,appUserIds)
+    await ctx.client.query(`DELETE FROM app_devices WHERE user_id IN (${placeholders})`,appUserIds)
+   }
+  }
+  await audit(ctx,nextActive?'CUSTOMER_ACTIVATED':'CUSTOMER_DEACTIVATED',customerId,{isActive:nextActive,appStatus:appUsers.length?nextAppStatus:null,reason})
+  return {customerId,isActive:nextActive,appStatus:appUsers.length?nextAppStatus:null}
+ })
+}
+
+export async function toggleStaffStatus(ctx:ManagementContext,body:Row){
+ requireDirectorOrControl(ctx)
+ const userId=id(body.userId)
+ const explicit=typeof body.isActive==='boolean'?body.isActive:undefined
+ const reason=optText(body.reason,500)
+ return transaction(ctx.client,async()=>{
+  const target=await assertUserInScope(ctx,userId,true)
+  const nextActive=explicit!==undefined?explicit:!Number(target.is_active)
+  if(!nextActive&&userId===ctx.userId)throw new ManagementError('Cannot deactivate your own account',400)
+  await ctx.client.query('UPDATE users SET is_active=? WHERE id=?',[nextActive?1:0,userId])
+  const accessStatus=target.role_code?(nextActive?'active':'inactive'):null
+  if(target.role_code){
+   if(!nextActive){
+    await ctx.client.query("UPDATE management_access SET status='inactive',session_version=session_version+1 WHERE user_id=?",[userId])
+    await ctx.client.query('UPDATE management_sessions SET revoked_at=NOW() WHERE user_id=? AND revoked_at IS NULL',[userId])
+   }else{
+    await ctx.client.query("UPDATE management_access SET status='active' WHERE user_id=?",[userId])
+   }
+  }
+  await audit(ctx,nextActive?'STAFF_ACTIVATED':'STAFF_DEACTIVATED',userId,{isActive:nextActive,accessStatus,reason})
+  return {userId,isActive:nextActive,accessStatus}
+ })
+}
+
+export async function createCustomerCredentials(ctx:ManagementContext,body:Row){
+ requireDirectorOrControl(ctx)
+ const customerId=id(body.customerId)
+ const downloadLink=optText(body.downloadLink,300)
+ const comp=await pool.query<{name:string}>('SELECT name FROM companies WHERE id=? LIMIT 1',[ctx.companyId])
+ const companyName=comp.rows[0]?.name?String(comp.rows[0].name):'POS ERP'
+ return transaction(ctx.client,async()=>{
+  await assertCustomerInScope(ctx,customerId,true)
+  const inviteRes=await inviteAppUsers({
+   tp:ctx.client,
+   companyName,
+   targets:[{customer_id:customerId}],
+   downloadLink,
+   sentBy:ctx.name||ctx.userId,
+  })
+  const item=inviteRes.results[0]
+  if(!item||!item.ok){
+   if(item?.skipped_reason==='NOT_FOUND')throw new ManagementError('Customer not found',404)
+   if(item?.skipped_reason==='NO_VALID_PHONE')throw new ManagementError('Customer does not have a valid mobile number',400)
+   throw new ManagementError('Failed to create customer credentials',400)
+  }
+  await audit(ctx,'CUSTOMER_CREDENTIALS_CREATED',customerId,{appUserId:item.user_id,phone:item.phone,loginIds:item.login_ids,roles:item.roles,dispatchId:item.dispatch_id})
+  return {
+   customerId,
+   userId:item.user_id!,
+   name:item.name!,
+   phone:item.phone!,
+   loginIds:item.login_ids||[],
+   roles:item.roles||[],
+   message:item.message!,
+   whatsappUrl:item.whatsapp_url!,
+   dispatchId:item.dispatch_id!,
+   channel:inviteRes.channel,
+  }
+ })
+}
+
+export async function resetAppUserPassword(ctx:ManagementContext,body:Row){
+ requireDirectorOrControl(ctx)
+ const appUserId=body.appUserId?id(body.appUserId):null
+ const customerId=body.customerId?id(body.customerId):null
+ if(!appUserId&&!customerId)throw new ManagementError('appUserId or customerId is required')
+ const downloadLink=optText(body.downloadLink,300)
+ const comp=await pool.query<{name:string}>('SELECT name FROM companies WHERE id=? LIMIT 1',[ctx.companyId])
+ const companyName=comp.rows[0]?.name?String(comp.rows[0].name):'POS ERP'
+ return transaction(ctx.client,async()=>{
+  const appUser=(await ctx.client.query<Row>(
+   appUserId
+    ?'SELECT * FROM app_users WHERE id=? AND deleted_at IS NULL FOR UPDATE'
+    :'SELECT * FROM app_users WHERE customer_id=? AND deleted_at IS NULL LIMIT 1 FOR UPDATE',
+   [appUserId||customerId]
+  )).rows[0]
+  if(!appUser)throw new ManagementError('App user not found',404)
+  if(ctx.scopeType!=='company'){
+   if(appUser.customer_id){
+    await assertCustomerInScope(ctx,String(appUser.customer_id))
+   }else if(appUser.agent_id){
+    const allowed=await allowedBranches(ctx)
+    const ag=(await ctx.client.query<Row>('SELECT branch_id FROM agents WHERE id=?',[appUser.agent_id])).rows[0]
+    if(!ag?.branch_id||!allowed.includes(String(ag.branch_id)))throw new ManagementError('App user outside assigned scope',403)
+   }else{
+    throw new ManagementError('App user outside assigned scope',403)
+   }
+  }
+  const resolvedAppUserId=String(appUser.id)
+  const temp=generateTempPassword()
+  const hash=await hashPassword(temp)
+  await ctx.client.query(
+   `UPDATE app_users SET password_hash=?, must_change_password=1, temp_password_expires_at=DATE_ADD(NOW(),INTERVAL ${TEMP_PASSWORD_DAYS} DAY), failed_logins=0, locked_until=NULL WHERE id=?`,
+   [hash,resolvedAppUserId]
+  )
+  await ctx.client.query(
+   "UPDATE app_password_reset_requests SET status='resolved', resolved_at=NOW(), resolved_by=? WHERE user_id=? AND status='pending'",
+   [ctx.name||ctx.userId,resolvedAppUserId]
+  )
+  await ctx.client.query('UPDATE app_refresh_tokens SET revoked_at=NOW() WHERE user_id=? AND revoked_at IS NULL',[resolvedAppUserId])
+  const phone=appUser.phone?normalizePhone(String(appUser.phone)):null
+  const loginIds=[...(phone?[phone]:[]),...(appUser.member_no?[String(appUser.member_no)]:[])]
+  const message=`Hello ${appUser.name}, your ${companyName} app password has been reset.\n`
+   +(downloadLink?`Download: ${downloadLink}\n`:'')
+   +(loginIds.length?`Login: ${loginIds.join(' or ')}\n`:'')
+   +`Temporary password: ${temp}\n`
+   +`You will be asked to set a new password at next login (valid ${TEMP_PASSWORD_DAYS} days).`
+  let whatsappUrl:string|null=null
+  let dispatchId:string|null=null
+  if(phone){
+   whatsappUrl=`https://wa.me/${toWhatsAppNumber(phone)}?text=${encodeURIComponent(message)}`
+   dispatchId=randomUUID()
+   await ctx.client.query(
+    "INSERT INTO app_credential_dispatches (id,user_id,channel,status,sent_by) VALUES (?,?,'whatsapp_click','prepared',?)",
+    [dispatchId,resolvedAppUserId,ctx.name||ctx.userId]
+   )
+  }
+  await audit(ctx,'APP_USER_PASSWORD_RESET',resolvedAppUserId,{customerId:appUser.customer_id||null,phone:phone||null,dispatchId})
+  return {
+   appUserId:resolvedAppUserId,
+   customerId:appUser.customer_id?String(appUser.customer_id):null,
+   name:String(appUser.name),
+   phone,
+   tempPassword:temp,
+   message,
+   whatsappUrl,
+   dispatchId,
+  }
+ })
+}
+
+export async function resetStaffCredentials(ctx:ManagementContext,body:Row){
+ requireDirectorOrControl(ctx)
+ const userId=id(body.userId)
+ const hasPassword=body.password!==undefined&&body.password!==null&&body.password!==''
+ const hasPin=body.pin!==undefined&&body.pin!==null&&body.pin!==''
+ if(!hasPassword&&!hasPin)throw new ManagementError('Provide a new password and/or PIN')
+ let passwordHash:string|null=null
+ let pinHash:string|null=null
+ if(hasPassword){
+  const password=text(body.password,256)
+  if(password.length<12)throw new ManagementError('Password must have at least 12 characters')
+  passwordHash=await bcrypt.hash(password,12)
+ }
+ if(hasPin){
+  const pin=text(body.pin,16)
+  if(!/^\d{4,8}$/.test(pin))throw new ManagementError('PIN must be 4 to 8 digits')
+  pinHash=await bcrypt.hash(pin,12)
+ }
+ return transaction(ctx.client,async()=>{
+  const target=await assertUserInScope(ctx,userId,true)
+  const updates:string[]=[],params:unknown[]=[]
+  if(passwordHash){updates.push('password_hash=?');params.push(passwordHash)}
+  if(pinHash){updates.push('pin_hash=?');params.push(pinHash)}
+  params.push(userId)
+  await ctx.client.query(`UPDATE users SET ${updates.join(', ')} WHERE id=?`,params)
+  if(target.role_code){
+   await ctx.client.query('UPDATE management_access SET session_version=session_version+1 WHERE user_id=?',[userId])
+   await ctx.client.query('UPDATE management_sessions SET revoked_at=NOW() WHERE user_id=? AND revoked_at IS NULL',[userId])
+  }
+  await audit(ctx,'STAFF_CREDENTIALS_RESET',userId,{passwordReset:hasPassword,pinReset:hasPin})
+  return {userId,passwordReset:hasPassword,pinReset:hasPin}
+ })
+}
+
+export async function saveTarget(ctx:ManagementContext,body:Row){
+ requireDirectorOrControl(ctx)
+ const userId=id(body.userId)
+ const dates=period(body.from,body.to),activeFrom=validDate(body.activeFrom),activeTo=body.activeTo?validDate(body.activeTo):null,status=text(body.status)
+ if(!['active','inactive'].includes(status)||activeFrom<dates.start||activeFrom>dates.end||activeTo&&(activeTo<activeFrom||activeTo>dates.end))throw new ManagementError('Invalid target activation dates/status')
+ const targetAmount=amount(body.amount)
+ return transaction(ctx.client,async()=>{
+  await assertUserInScope(ctx,userId,true)
+  const old=await ctx.client.query<Row>('SELECT * FROM management_targets WHERE user_id=? AND period_start=? FOR UPDATE',[userId,dates.start])
+  const targetId=old.rows[0]?.id||randomUUID()
+  await ctx.client.query(`INSERT INTO management_targets (id,user_id,period_start,period_end,amount,active_from,active_to,status) VALUES (?,?,?,?,?,?,?,?)
+   ON DUPLICATE KEY UPDATE amount=VALUES(amount),active_from=VALUES(active_from),active_to=VALUES(active_to),status=VALUES(status),revision=revision+1`,[targetId,userId,dates.start,dates.end,targetAmount,activeFrom,activeTo,status])
+  await audit(ctx,'TARGET_UPDATED',String(targetId),{previous:old.rows[0]||null,next:{userId,from:dates.start,to:dates.end,amount:targetAmount,activeFrom,activeTo,status}})
+  return {id:targetId}
  })
 }

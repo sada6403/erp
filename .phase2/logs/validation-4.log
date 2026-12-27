@@ -1,0 +1,21 @@
+
+> pos-erp@2.11.6 test:unit
+> vitest run --project=unit src/lib/posQuantity.test.ts electron/services/uploadStorage.test.ts src/pages/admin/ProductsPage.pagination.test.tsx src/components/pos/ProductGrid.pagination.test.tsx
+
+
+ RUN  v2.1.9 C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp
+
+ ✓ |unit| src/lib/posQuantity.test.ts (7 tests) 11ms
+ ✓ |unit| electron/services/uploadStorage.test.ts (3 tests) 26ms
+ ✓ |unit| src/components/pos/ProductGrid.pagination.test.tsx (2 tests) 485ms
+   ✓ bounds grid rows and requests branch-scoped pages with one lookahead row 457ms
+ ✓ |unit| src/pages/admin/ProductsPage.pagination.test.tsx (1 test) 568ms
+   ✓ AUD-019/020 requests bounded pages once and never reloads the whole catalogue for masters 565ms
+
+ Test Files  4 passed (4)
+      Tests  13 passed (13)
+   Start at  13:48:14
+   Duration  4.48s (transform 1.11s, setup 1.05s, collect 2.38s, tests 1.09s, environment 5.57s, prepare 1.42s)
+
+
+[33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m

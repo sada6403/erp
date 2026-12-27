@@ -1,0 +1,22 @@
+
+> pos-erp@2.11.6 test:integration
+> cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/vitest/vitest.mjs run --project=integration --no-file-parallelism electron/services/saleReturns.integration.test.ts electron/services/productReconcile.integration.test.ts electron/services/catalogueLayers.integration.test.ts electron/services/saleSubmission.integration.test.ts electron/branchHub/stockAuthority.integration.test.ts
+
+
+ RUN  v2.1.9 C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp
+
+ ✓ |integration| electron/branchHub/stockAuthority.integration.test.ts (10 tests) 2735ms
+   ✓ recovers after forced process termination before-commit 971ms
+   ✓ recovers after forced process termination after-commit 903ms
+ ✓ |integration| electron/services/saleReturns.integration.test.ts (13 tests) 57ms
+ ✓ |integration| electron/services/saleSubmission.integration.test.ts (4 tests) 37ms
+ ✓ |integration| electron/services/catalogueLayers.integration.test.ts (5 tests) 31ms
+ ✓ |integration| electron/services/productReconcile.integration.test.ts (2 tests) 17ms
+
+ Test Files  5 passed (5)
+      Tests  34 passed (34)
+   Start at  13:48:21
+   Duration  6.76s (transform 467ms, setup 103ms, collect 1.24s, tests 2.88s, environment 1ms, prepare 794ms)
+
+
+[33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
