@@ -473,6 +473,41 @@ export async function resetStaffCredentials(ctx:ManagementContext,body:Row){
  })
 }
 
+export async function updateSelfAccount(ctx:ManagementContext,body:{currentPassword?:string;email?:string;newPassword?:string}){
+ requireDirectorOrControl(ctx)
+ const currentPassword=typeof body.currentPassword==='string'?body.currentPassword:''
+ if(!currentPassword)throw new ManagementError('Current password is required',400)
+ if(body.email!==undefined&&body.email!==null&&typeof body.email!=='string')throw new ManagementError('Use a valid email address',400)
+ if(body.newPassword!==undefined&&body.newPassword!==null&&typeof body.newPassword!=='string')throw new ManagementError('Invalid new password',400)
+ const nextEmail=typeof body.email==='string'?body.email.trim().toLowerCase():''
+ const nextPassword=typeof body.newPassword==='string'?body.newPassword:''
+ const emailUpdated=nextEmail.length>0
+ const passwordUpdated=nextPassword.length>0
+ if(!emailUpdated&&!passwordUpdated)throw new ManagementError('Provide a new email or password',400)
+ if(emailUpdated&&(nextEmail.length>255||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)))throw new ManagementError('Use a valid email address',400)
+ if(passwordUpdated&&(nextPassword.length<8||Buffer.byteLength(nextPassword,'utf8')>72))throw new ManagementError('New password must be between 8 characters and 72 bytes',400)
+ return transaction(ctx.client,async()=>{
+  const user=(await ctx.client.query<Row>('SELECT id,email,password_hash FROM users WHERE id=? FOR UPDATE',[ctx.userId])).rows[0]
+  if(!user)throw new ManagementError('User not found',404)
+  if(!(await bcrypt.compare(currentPassword,String(user.password_hash||''))))throw new ManagementError('Current password is incorrect',401)
+  const updates:string[]=[],params:unknown[]=[]
+  if(emailUpdated){
+   const dup=(await ctx.client.query<Row>('SELECT id FROM users WHERE LOWER(email)=? AND id<>?',[nextEmail,ctx.userId])).rows[0]
+   if(dup)throw new ManagementError('Email address is already in use by another account',409)
+   updates.push('email=?');params.push(nextEmail)
+  }
+  if(passwordUpdated){
+   const passwordHash=await bcrypt.hash(nextPassword,10)
+   updates.push('password_hash=?');params.push(passwordHash)
+  }
+  params.push(ctx.userId)
+  await ctx.client.query(`UPDATE users SET ${updates.join(', ')} WHERE id=?`,params)
+  const updatedEmail=emailUpdated?nextEmail:String(user.email||'')
+  await audit(ctx,'SELF_ACCOUNT_UPDATED',ctx.userId,{emailUpdated,passwordUpdated,...(emailUpdated?{email:nextEmail}:{})})
+  return {userId:ctx.userId,email:updatedEmail,emailUpdated,passwordUpdated}
+ })
+}
+
 export async function saveTarget(ctx:ManagementContext,body:Row){
  requireDirectorOrControl(ctx)
  const userId=id(body.userId)
