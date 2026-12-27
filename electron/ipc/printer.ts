@@ -60,6 +60,22 @@ export function registerPrinterHandlers(ipcMain: IpcMain) {
       },
     } : payload
     const design = normalizeInvoiceDesign(trustedPayload.invoice_design || settings.invoice_active_design || 'thermal')
+    const branchId = getCurrentBranchId()
+    const deviceId = getCurrentDeviceId()
+    if (branchId) {
+      const assignedRow = resolvePrinterForModule('invoice', { branchId, deviceId })
+        || (design === 'thermal' ? resolvePrinterForModule('receipt', { branchId, deviceId }) : null)
+      if (assignedRow && assignedRow.connection_type === 'network_escpos' && assignedRow.ip_address) {
+        const buffer = buildEscPos(trustedPayload, settings)
+        const copies = Math.max(1, Math.trunc(Number(assignedRow.copies) || 1))
+        for (let i = 0; i < copies; i++) {
+          const result = await sendRawToPrinter(assignedRow.ip_address, assignedRow.port || 9100, buffer)
+          if (!result.success) return result
+        }
+        return { success: true }
+      }
+    }
+
     let html = await resolveInvoiceHtml(trustedPayload, settings, design)
     // Advanced/pre-printed layouts do not render the built-in invoice's
     // SmartBuy block. Append a compact fallback so every invoice design still
@@ -80,9 +96,8 @@ export function registerPrinterHandlers(ipcMain: IpcMain) {
       </div>`
       html = html.includes('</body>') ? html.replace('</body>', `${slip}</body>`) : `${html}${slip}`
     }
-    const branchId = getCurrentBranchId()
     if (branchId) {
-      await printHtmlForModule(html, 'invoice', { design, paperType: selectedPaperType(settings, design), branchId, deviceId: getCurrentDeviceId() })
+      await printHtmlForModule(html, 'invoice', { design, paperType: selectedPaperType(settings, design), branchId, deviceId })
     } else {
       await printHtml(html, design, selectedPaperType(settings, design))
     }
@@ -570,7 +585,26 @@ function padLine(left: string, right: string, width = 42): string {
   return l + ' '.repeat(space) + right
 }
 
-function buildEscPos(payload: InvoicePayload, settings: Record<string, unknown>): Buffer {
+export function formatEscPosDate(raw?: string): string {
+  if (!raw) return ''
+  const trimmed = String(raw).trim()
+  if (!trimmed) return ''
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed)) {
+    const parsed = new Date(trimmed)
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    }
+  }
+  return trimmed
+}
+
+export function buildEscPos(payload: InvoicePayload, settings: Record<string, unknown>): Buffer {
   const W = 42
   const currency = String(settings.currency_symbol || 'Rs.')
   const fmt = (n: number) => `${currency}${Number(n || 0).toFixed(2)}`
@@ -580,7 +614,7 @@ function buildEscPos(payload: InvoicePayload, settings: Record<string, unknown>)
   if (settings.company_phone) parts.push(escText(String(settings.company_phone) + '\n'))
   parts.push(escText('-'.repeat(W) + '\n'), escAlign(0))
   parts.push(escText(`Invoice: ${payload.invoice_number}\n`))
-  parts.push(escText(`Date: ${payload.invoice_date || ''}\n`))
+  parts.push(escText(`Date: ${formatEscPosDate(payload.invoice_date)}\n`))
   if (payload.cashier_name) parts.push(escText(`Cashier: ${payload.cashier_name}\n`))
   if (payload.customer_name && payload.customer_name !== 'Walk-in') parts.push(escText(`Customer: ${payload.customer_name}\n`))
   parts.push(escText('-'.repeat(W) + '\n'))

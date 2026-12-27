@@ -138,6 +138,17 @@ export function resolvePrinterForModule(
 
 export type PrintDesign = 'dot' | 'thermal' | 'a4' | 'b5' | 'label'
 
+const THERMAL_MIN_HEIGHT_MICRONS = 50000
+const THERMAL_BOTTOM_MARGIN_MICRONS = 8000
+const THERMAL_FALLBACK_HEIGHT_MICRONS = 150000
+
+/** Converts rendered DOM height in CSS pixels (96 DPI) to microns with a small feed margin. */
+export function pxToThermalHeightMicrons(px: number): number {
+  if (!Number.isFinite(px) || px <= 0) return THERMAL_FALLBACK_HEIGHT_MICRONS
+  const microns = Math.ceil((px * 25400) / 96) + THERMAL_BOTTOM_MARGIN_MICRONS
+  return Math.max(THERMAL_MIN_HEIGHT_MICRONS, microns)
+}
+
 export async function printHtml(
   html: string,
   design: PrintDesign = 'thermal',
@@ -161,8 +172,25 @@ export async function printHtml(
 
     win.loadFile(tmpPath)
 
-    win.webContents.on('did-finish-load', () => {
-      win.webContents.print(printOptionsForDesign(design, paperType, opts), (success, errorType) => {
+    win.webContents.on('did-finish-load', async () => {
+      let contentHeightMicrons: number | undefined
+      if (design === 'thermal') {
+        try {
+          const px = await win.webContents.executeJavaScript(`
+            (() => {
+              const body = document.body;
+              const docEl = document.documentElement;
+              if (!body) return docEl ? docEl.scrollHeight : 0;
+              return Math.max(body.scrollHeight, Math.ceil(body.getBoundingClientRect().height));
+            })()
+          `)
+          contentHeightMicrons = pxToThermalHeightMicrons(Number(px))
+        } catch {
+          contentHeightMicrons = THERMAL_FALLBACK_HEIGHT_MICRONS
+        }
+      }
+
+      win.webContents.print(printOptionsForDesign(design, paperType, { ...opts, contentHeightMicrons }), (success, errorType) => {
         win.close()
         try { fs.unlinkSync(tmpPath) } catch { /* ignore */ }
         if (success) resolve()
@@ -177,10 +205,10 @@ export async function printHtml(
   })
 }
 
-function printOptionsForDesign(
+export function printOptionsForDesign(
   design: PrintDesign,
   paperType = '80mm',
-  opts: { deviceName?: string; silent?: boolean; copies?: number } = {}
+  opts: { deviceName?: string; silent?: boolean; copies?: number; contentHeightMicrons?: number } = {}
 ): WebContentsPrintOptions {
   const base = {
     silent: opts.silent ?? false,
@@ -192,10 +220,13 @@ function printOptionsForDesign(
   }
 
   if (design === 'thermal') {
+    const height = opts.contentHeightMicrons && Number.isFinite(opts.contentHeightMicrons) && opts.contentHeightMicrons > 0
+      ? Math.max(THERMAL_MIN_HEIGHT_MICRONS, Math.ceil(opts.contentHeightMicrons))
+      : THERMAL_FALLBACK_HEIGHT_MICRONS
     return {
       ...base,
       margins: { marginType: 'none' },
-      pageSize: { width: paperType === '58mm' ? 58000 : 80000, height: 297000 },
+      pageSize: { width: paperType === '58mm' ? 58000 : 80000, height },
     }
   }
   if (design === 'dot') {

@@ -85,6 +85,272 @@ export function selectedPaperType(settings: Record<string, unknown>, design: 'do
   return scoped === 'A5' ? 'A5' : scoped === 'B5' ? 'B5' : 'A4'
 }
 
+const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  cash: 'Cash',
+  card: 'Card',
+  bank_transfer: 'Bank Transfer',
+  installment: 'Installment',
+  gift_voucher: 'Gift Voucher',
+  coupon: 'Coupon',
+  split: 'Split Payment',
+}
+
+export function formatReceiptDate(raw?: string): string {
+  const formatOpts: Intl.DateTimeFormatOptions = {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }
+  const normalize = (d: Date) =>
+    d.toLocaleString('en-GB', formatOpts).replace(/\b(am|pm)\b/i, m => m.toUpperCase())
+
+  if (!raw || !raw.trim()) return normalize(new Date())
+  const trimmed = raw.trim()
+  // Only reformat ISO-like timestamps (e.g. 2026-12-27T03:15:25.000Z or 2026-12-27 03:15:25);
+  // keep already-formatted human-readable date strings as-is.
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(trimmed)) {
+    const parsed = new Date(trimmed)
+    if (!Number.isNaN(parsed.getTime())) return normalize(parsed)
+  }
+  return trimmed
+}
+
+function resolvePaymentRows(payload: InvoicePayload) {
+  const payments = (payload.payments || []).filter(p => Number(p.amount) > 0)
+  const paymentRows = payments.length > 0
+    ? payments
+    : [{ method: payload.payment_method, amount: payload.paid_amount, reference: payload.payment_reference }]
+  const pmLabel = paymentRows.length > 1
+    ? 'Split Payment'
+    : (PAYMENT_METHOD_LABEL[payload.payment_method] || payload.payment_method)
+  return { paymentRows, pmLabel }
+}
+
+function buildSmartBuyVoucherHtml(
+  voucher: InvoicePayload['smartbuy_voucher'],
+  fmt: (n: number) => string,
+  thermal = false,
+): string {
+  if (!voucher) return ''
+  if (thermal) {
+    return `
+    <div class="sb-voucher" data-smartbuy-voucher="true">
+      <div class="sb-title">Smart Buy Voucher Balance</div>
+      <div class="sb-code">${esc(voucher.code)}</div>
+      ${voucher.scheme_name ? `<div class="sb-meta">${esc(voucher.scheme_name)}</div>` : ''}
+      <div class="sb-meta">Used on this bill: <strong>${fmt(voucher.amount_used)}</strong></div>
+      <div class="sb-bal">Remaining: ${fmt(voucher.balance)}</div>
+      <div class="sb-note">Keep this bill and voucher number for the next purchase.</div>
+    </div>`
+  }
+  return `
+    <div class="note" data-smartbuy-voucher="true" style="border:2px solid #d97706;background:#fffbeb;color:#78350f;margin-top:16px;padding:12px;text-align:center">
+      <p style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.8px">Smart Buy Voucher Balance</p>
+      <p style="font-size:15px;font-weight:800;margin-top:5px">${esc(voucher.code)}</p>
+      ${voucher.scheme_name ? `<p style="font-size:10px;margin-top:3px">${esc(voucher.scheme_name)}</p>` : ''}
+      <p style="font-size:12px;margin-top:5px">Used on this bill: <strong>${fmt(voucher.amount_used)}</strong></p>
+      <p style="font-size:18px;font-weight:900;margin-top:3px">Remaining: ${fmt(voucher.balance)}</p>
+      <p style="font-size:9px;margin-top:5px">Keep this bill and voucher number for the next purchase.</p>
+    </div>`
+}
+
+export async function buildThermalReceiptHtml(payload: InvoicePayload, settings: Record<string, unknown>): Promise<string> {
+  const companyName    = (settings.company_name    as string) || 'Nature Plantation'
+  const companyAddress = (settings.company_address as string) || ''
+  const companyPhone   = (settings.company_phone   as string) || ''
+  const companyEmail   = (settings.company_email   as string) || ''
+  const companyWebsite = (settings.company_website as string) || ''
+  const companyTin     = (settings.company_tin     as string) || ''
+  const invoiceNote    = (settings.invoice_note    as string) || 'Goods once sold will not be taken back or exchanged.'
+  const currency       = (settings.currency_symbol as string) || 'Rs.'
+  const taxLabel       = (settings.tax_label       as string) || 'VAT'
+  const branchName     = (settings.branch_name     as string) || ''
+  const isQuotation    = payload.bill_type === 'QUOTATION'
+  const docTitle       = isQuotation ? 'QUOTATION' : 'SALES RECEIPT'
+  const paperType      = selectedPaperType(settings, 'thermal')
+  const is58           = paperType === '58mm'
+  const paperWidthMm   = is58 ? '58mm' : '80mm'
+
+  const headerMessage  = String(invoiceSetting(settings, 'thermal', 'header_message', ''))
+  const footerMessage  = String(invoiceSetting(settings, 'thermal', 'footer_message', `Thank you for choosing ${companyName}!`))
+  const invoiceTerms   = String(invoiceSetting(settings, 'thermal', 'terms', invoiceNote))
+  const showCompany    = invoiceBool(settings, 'thermal', 'show_company', true)
+  const showBranch     = invoiceBool(settings, 'thermal', 'show_branch', true)
+  const showAddress    = invoiceBool(settings, 'thermal', 'show_address', true)
+  const showPhone      = invoiceBool(settings, 'thermal', 'show_phone', true)
+  const showTaxNo      = invoiceBool(settings, 'thermal', 'show_tax_no', true)
+  const showBarcode    = invoiceBool(settings, 'thermal', 'show_barcode', true)
+  const showQr         = invoiceBool(settings, 'thermal', 'show_qr', true)
+  const showSignature  = invoiceBool(settings, 'thermal', 'show_signature', false)
+  const showSkuColumn  = invoiceBool(settings, 'thermal', 'show_sku_column', true)
+  const showDiscountColumn = invoiceBool(settings, 'thermal', 'show_discount_column', true)
+
+  const receiptDate = formatReceiptDate(payload.invoice_date)
+  const fmt = (n: number) =>
+    `${esc(currency)}${Number(n).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+  const { paymentRows, pmLabel } = resolvePaymentRows(payload)
+
+  const itemRowsHtml = payload.items.map(item => {
+    const discText = showDiscountColumn && item.discount_amount
+      ? ` (Disc: -${fmt(item.discount_amount)})`
+      : ''
+    return `
+      <div class="item">
+        <div class="item-name">${esc(item.product_name)}</div>
+        ${showSkuColumn && item.sku ? `<div class="item-sku">SKU: ${esc(item.sku)}</div>` : ''}
+        <div class="item-meta">
+          <span class="item-qty">${item.quantity} x ${fmt(item.unit_price)}${discText}</span>
+          <span class="item-total"> ${fmt(item.line_total)}</span>
+        </div>
+      </div>`
+  }).join('')
+
+  const paymentRowsHtml = paymentRows.map(payment => `
+    <div class="kv">
+      <span class="k">${esc(PAYMENT_METHOD_LABEL[payment.method] || payment.method)}: </span>
+      <span class="v">${fmt(payment.amount)}</span>
+    </div>
+    ${payment.reference
+      ? `<div class="kv ref"><span class="k">${payment.method === 'gift_voucher' ? 'Voucher No.' : payment.method === 'coupon' ? 'Coupon No.' : 'Ref'}: </span><span class="v">${esc(payment.reference)}</span></div>`
+      : ''}`).join('')
+
+  const barcodeSvg = showBarcode ? buildBarcodeSvg(String(payload.invoice_number || '')) : ''
+  const money = (n: unknown) => `${currency}${Number(n || 0).toFixed(2)}`
+  const payLabelForQr = String(payload.payment_method || '').replace(/_/g, ' ')
+  const qrText = [
+    companyName,
+    `Receipt: ${payload.invoice_number}`,
+    `Date: ${receiptDate}`,
+    payload.cashier_name ? `Cashier: ${payload.cashier_name}` : '',
+    branchName ? `Branch: ${branchName}` : '',
+    payload.customer_name && payload.customer_name !== 'Walk-in' ? `Customer: ${payload.customer_name}` : '',
+    `Total: ${money(payload.total_amount)}`,
+    `Paid: ${money(payload.paid_amount)}${payLabelForQr ? ' (' + payLabelForQr + ')' : ''}`,
+    '--- Items ---',
+    ...payload.items.slice(0, 20).map(i => `${i.product_name} x${i.quantity} = ${money(i.line_total)}`),
+    payload.items.length > 20 ? `...+${payload.items.length - 20} more` : '',
+  ].filter(Boolean).join('\n')
+  let qrSvg = ''
+  if (showQr) {
+    try { qrSvg = await QRCode.toString(qrText, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) } catch { /* ignore */ }
+  }
+
+  const contactParts = [companyEmail, companyWebsite].filter(Boolean).map(esc)
+  const smartBuyVoucherHtml = buildSmartBuyVoucherHtml(payload.smartbuy_voucher, fmt, true)
+  const baseFontSize = is58 ? '10px' : '11px'
+  const coFontSize = is58 ? '14px' : '16px'
+  const totalFontSize = is58 ? '13px' : '14px'
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>${docTitle} ${esc(payload.invoice_number)}</title>
+<style>
+@page{size:${paperWidthMm} auto;margin:0}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;margin:0;padding:0;background:#fff;color:#000;font-family:'Arial','Helvetica Neue',sans-serif;font-size:${baseFontSize};line-height:1.35}
+.receipt{width:100%;max-width:${paperWidthMm};margin:0 auto;padding:${is58 ? '2mm' : '3mm'};background:#fff}
+.center{text-align:center}
+.co-name{font-size:${coFontSize};font-weight:800;letter-spacing:0.2px;line-height:1.15}
+.co-line{font-size:${is58 ? '9.5px' : '10px'};margin-top:2px}
+.hdr-msg{font-size:${is58 ? '9.5px' : '10px'};margin-top:3px;font-weight:600}
+.doc-title{font-size:${is58 ? '11px' : '12px'};font-weight:800;letter-spacing:1px;text-transform:uppercase;margin:5px 0 3px;padding:3px 0;border-top:1px dashed #000;border-bottom:1px dashed #000}
+.sep{border-top:1px dashed #000;margin:5px 0}
+.sep-solid{border-top:1.5px solid #000;margin:5px 0}
+.kv{display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:1.5px 0}
+.kv .k{font-weight:600;white-space:nowrap}
+.kv .v{text-align:right;font-weight:500;word-break:break-word}
+.kv.ref{font-size:${is58 ? '9.5px' : '10px'}}
+.cust{margin:3px 0}
+.items-hdr{display:flex;justify-content:space-between;font-weight:700;font-size:${is58 ? '9.5px' : '10px'};text-transform:uppercase;padding:2px 0;border-bottom:1px solid #000;margin-bottom:3px}
+.item{padding:3px 0;border-bottom:1px dotted #999;break-inside:avoid}
+.item:last-child{border-bottom:none}
+.item-name{font-weight:700;font-size:${is58 ? '10.5px' : '11.5px'};word-break:break-word}
+.item-sku{font-size:9.5px;font-family:monospace}
+.item-meta{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-top:1px;font-size:${baseFontSize}}
+.item-total{font-weight:700;white-space:nowrap}
+.grand{display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:4px 0;margin:3px 0;border-top:1.5px solid #000;border-bottom:1.5px solid #000;font-size:${totalFontSize};font-weight:800}
+.pay-hdr{font-size:${is58 ? '9.5px' : '10px'};font-weight:700;text-transform:uppercase;margin-bottom:2px}
+.sb-voucher{border:1.5px solid #000;padding:6px;margin:6px 0;text-align:center;break-inside:avoid}
+.sb-title{font-size:10px;font-weight:800;text-transform:uppercase}
+.sb-code{font-size:13px;font-weight:800;margin-top:3px}
+.sb-meta{font-size:10px;margin-top:2px}
+.sb-bal{font-size:14px;font-weight:900;margin-top:3px}
+.sb-note{font-size:9px;margin-top:3px}
+.terms{text-align:center;font-size:9.5px;font-style:italic;margin:5px 0}
+.foot{text-align:center;margin-top:6px;break-inside:avoid}
+.barcode{margin:5px auto 2px;max-width:${is58 ? '120px' : '160px'};line-height:0}
+.barcode svg{width:100%;height:28px;display:block}
+.bc-num{font-size:9.5px;font-family:monospace;letter-spacing:1.5px;margin-bottom:4px}
+.qr{width:${is58 ? '64px' : '76px'};height:${is58 ? '64px' : '76px'};margin:5px auto;line-height:0}
+.qr svg{width:100%;height:100%;display:block}
+.sig{width:70%;margin:16px auto 4px;border-top:1px solid #000;padding-top:3px;font-size:9.5px}
+.ty{font-size:${is58 ? '11px' : '12px'};font-weight:700;margin-top:4px}
+.contact{font-size:9.5px;margin-top:3px}
+@media print{
+  html,body{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+}
+</style>
+</head>
+<body class="design-thermal paper-${paperType}">
+<div class="receipt">
+  <div class="center">
+    ${showCompany ? `<div class="co-name">${esc(companyName)}</div>` : ''}
+    ${showAddress && companyAddress ? `<div class="co-line">${esc(companyAddress)}</div>` : ''}
+    ${showPhone && companyPhone ? `<div class="co-line">Tel: ${esc(companyPhone)}</div>` : ''}
+    ${showTaxNo && companyTin ? `<div class="co-line">TIN / Reg: ${esc(companyTin)}</div>` : ''}
+    ${headerMessage ? `<div class="hdr-msg">${esc(headerMessage)}</div>` : ''}
+    <div class="doc-title">${docTitle}</div>
+  </div>
+
+  <div class="kv"><span class="k">Receipt No: </span><span class="v">${esc(payload.invoice_number)}</span></div>
+  <div class="kv"><span class="k">Date: </span><span class="v">${esc(receiptDate)}</span></div>
+  ${payload.cashier_name ? `<div class="kv"><span class="k">Cashier: </span><span class="v">${esc(payload.cashier_name)}</span></div>` : ''}
+  ${showBranch && branchName ? `<div class="kv"><span class="k">Branch: </span><span class="v">${esc(branchName)}</span></div>` : ''}
+
+  ${payload.customer_name && payload.customer_name !== 'Walk-in' ? `
+  <div class="sep"></div>
+  <div class="cust">
+    <div class="kv"><span class="k">Customer: </span><span class="v">${esc(payload.customer_name)}</span></div>
+    ${payload.customer_phone ? `<div class="kv"><span class="k">Phone: </span><span class="v">${esc(payload.customer_phone)}</span></div>` : ''}
+  </div>` : ''}
+
+  <div class="sep"></div>
+  <div class="items-hdr"><span>Item / Qty x Price</span><span>Amount</span></div>
+  <div class="items">${itemRowsHtml}</div>
+
+  <div class="sep"></div>
+  <div class="kv"><span class="k">Subtotal: </span><span class="v">${fmt(payload.subtotal)}</span></div>
+  ${payload.discount_amount > 0 ? `<div class="kv"><span class="k">Discount: </span><span class="v">-${fmt(payload.discount_amount)}</span></div>` : ''}
+  ${payload.tax_amount > 0 ? `<div class="kv"><span class="k">${esc(taxLabel)}: </span><span class="v">${fmt(payload.tax_amount)}</span></div>` : ''}
+  <div class="grand"><span>TOTAL: </span><span>${fmt(payload.total_amount)}</span></div>
+
+  <div class="pay-hdr">Payment (${esc(pmLabel)})</div>
+  ${paymentRowsHtml}
+  <div class="kv"><span class="k">Amount Paid: </span><span class="v">${fmt(payload.paid_amount)}</span></div>
+  ${payload.change_amount > 0 ? `<div class="kv"><span class="k">Change: </span><span class="v">${fmt(payload.change_amount)}</span></div>` : ''}
+
+  ${smartBuyVoucherHtml}
+
+  ${invoiceTerms ? `<div class="sep"></div><div class="terms">${esc(invoiceTerms)}</div>` : ''}
+
+  <div class="foot">
+    ${showBarcode && barcodeSvg ? `<div class="barcode">${barcodeSvg}</div><div class="bc-num">${esc(payload.invoice_number)}</div>` : ''}
+    ${showQr && qrSvg ? `<div class="qr">${qrSvg}</div>` : ''}
+    ${showSignature ? `<div class="sig">Authorized Signature</div>` : ''}
+    <div class="ty">${esc(footerMessage)}</div>
+    ${contactParts.length > 0 ? `<div class="contact">${contactParts.join(' | ')}</div>` : ''}
+  </div>
+</div>
+</body>
+</html>`
+}
+
 async function buildInvoiceHtml(payload: InvoicePayload, settings: Record<string, unknown>): Promise<string> {
   const companyName    = (settings.company_name    as string) || 'Nature Plantation'
   const companyAddress = (settings.company_address as string) || ''
@@ -795,6 +1061,9 @@ export async function resolveInvoiceHtml(
   if (design === 'dot' && Boolean(settings.invoice_dot_preprinted_mode)) {
     return buildPreprintedInvoiceHtml(payload, settings,
       Number(settings.invoice_dot_preprinted_offset_x) || 0, Number(settings.invoice_dot_preprinted_offset_y) || 0)
+  }
+  if (design === 'thermal') {
+    return buildThermalReceiptHtml(payload, settings)
   }
   return buildInvoiceHtml(payload, settings)
 }

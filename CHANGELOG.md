@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.11.15 - 2026-12-27 - Thermal receipt layout, dynamic paper height, and network ESC/POS printing
+
+- Printing: added a dedicated 80mm/58mm thermal receipt template (`buildThermalReceiptHtml`) with proper spacing and date formatting (`formatReceiptDate`), replacing the A4 letterhead layout for thermal receipts.
+- Printing: `printHtml()` now measures the rendered thermal receipt height dynamically instead of hardcoding a 297mm A4 page height, eliminating blank paper and footer-before-header wrapping.
+- Printing: `printer:printInvoice` now routes `network_escpos` printer assignments directly to `buildEscPos()` + raw TCP port 9100 (honoring `copies` and formatted dates) while preserving USB/Windows driver, A4, B5, dot-matrix, custom layouts, and SmartBuy voucher printing.
+
 ## 2.11.14 - 2026-12-22 - Optional manager email on branch creation and User ID login
 
 - Branches: creating a branch no longer requires a manager email address (`manager_email` is now optional). Admins can specify a Manager User ID or let it auto-generate from the manager name.
