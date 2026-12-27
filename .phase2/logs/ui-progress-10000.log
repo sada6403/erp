@@ -1,0 +1,42 @@
+created isolated fixture
+Electron ready
+database initialized
+seeded 10000 products
+loading renderer
+renderer ready
+benchmark timeout
+created isolated fixture
+Electron ready
+database initialized
+seeded 10000 products
+loading renderer
+renderer ready
+UI phase: scan 15
+UI phase: scan 24
+UI phase: scan 30
+UI phase: search 4
+UI phase: search 8
+UI phase: search 12
+UI phase: search 16
+UI phase: search 19
+complete
+created isolated fixture
+Electron ready
+database initialized
+seeded 10000 products
+loading renderer
+renderer ready
+UI phase: scan 20
+UI phase: search 2
+UI phase: search 12
+complete
+created isolated fixture
+Electron ready
+database initialized
+seeded 10000 products
+loading renderer
+renderer ready
+UI phase: scan 19
+UI phase: search 5
+UI phase: search 20
+complete

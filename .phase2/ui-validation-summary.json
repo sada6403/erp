@@ -1,0 +1,12 @@
+[
+  {
+    "count": 50000,
+    "exit": 0,
+    "elapsed_ms": 30870
+  },
+  {
+    "count": 100000,
+    "exit": 0,
+    "elapsed_ms": 39199
+  }
+]

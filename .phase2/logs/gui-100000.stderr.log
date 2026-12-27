@@ -1,0 +1,8 @@
+[DB] Backfill failed for credit_ledger: SqliteError: no such table: credit_ledger
+    at Database.prepare (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\better-sqlite3\lib\methods\wrappers.js:5:21)
+    at runMigrations (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\database.ts:304:37)
+    at initDatabase (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\database.ts:76:5)
+    at C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\.phase2\perf-electron.cjs:30:8 {
+  code: 'SQLITE_ERROR'
+}
+[DB] Default admin is still on the shipped password — a password change is now required at next login.

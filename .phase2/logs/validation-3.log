@@ -1,0 +1,552 @@
+
+> pos-erp@2.11.6 test:integration
+> cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/vitest/vitest.mjs run --project=integration --no-file-parallelism electron/services/importJobs.integration.test.ts electron/__qa__/product-spreadsheet.integration.test.ts electron/__qa__/security-fixes.integration.test.ts electron/__qa__/sync-reliability.integration.test.ts electron/__qa__/supplierQuotation.integration.test.ts
+
+
+ RUN  v2.1.9 C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp
+
+stdout | electron/__qa__/security-fixes.integration.test.ts
+[DB] Default data seeded
+[DB] Migration: added products.branch_id
+[DB] Migration: added invoices.bill_type
+[DB] Migration: added invoices.valid_until
+[DB] Migration: added invoices.due_date
+[DB] Migration: added invoices.approved_by
+[DB] Migration: added invoices.locked_at
+[DB] Migration: added stock_transfers.reject_reason
+[DB] Migration: added stock_transfers.discrepancy_note
+[DB] Migration: added stock_transfers.rejected_by
+[DB] Migration: added stock_transfers.discrepancy_by
+[DB] Migration: added products.sort_name
+[DB] Migration: added products.isbn
+[DB] Migration: added products.brand
+[DB] Migration: added products.rack_no
+[DB] Migration: added products.alert_qty
+[DB] Migration: added products.weight
+[DB] Migration: added products.wholesale_price
+[DB] Migration: added products.not_for_sale
+[DB] Migration: added products.enable_emi
+[DB] Migration: added products.is_manage_stock
+[DB] Migration: added products.fast_product
+[DB] Migration: added products.sale_as_latest_price
+[DB] Migration: added products.product_type
+[DB] Migration: added products.sale_by
+[DB] Migration: added products.employee_commission
+[DB] Migration: added products.commission_type
+[DB] Migration: added products.custom_field1
+[DB] Migration: added products.custom_field2
+[DB] Migration: added products.custom_field3
+[DB] Migration: added categories.short_code
+[DB] Migration: added categories.image_url
+[DB] Migration: added categories.show_in_menu
+[DB] Migration: added categories.exclude_service_charge
+[DB] Migration: added categories.issue_token
+[DB] Migration: added suppliers.first_name
+[DB] Migration: added suppliers.last_name
+[DB] Migration: added suppliers.middle_name
+[DB] Migration: added suppliers.business_name
+[DB] Migration: added suppliers.mobile_number
+[DB] Migration: added suppliers.alt_mobile
+[DB] Migration: added suppliers.landline
+[DB] Migration: added suppliers.pay_terms
+[DB] Migration: added suppliers.city
+[DB] Migration: added suppliers.state
+[DB] Migration: added suppliers.country
+[DB] Migration: added suppliers.zip_code
+[DB] Migration: added stock_movements.variant_id
+[DB] Migration: added products.is_online
+[DB] Migration: added products.is_featured
+[DB] Migration: added products.slug
+[DB] Migration: added products.gallery
+[DB] Migration: added products.short_description
+[DB] Migration: added branches.latitude
+[DB] Migration: added branches.longitude
+[DB] Migration: added branches.delivery_eta_min_days
+[DB] Migration: added branches.delivery_eta_max_days
+[DB] Migration: added branches.delivery_eta_text
+[DB] Migration: added customer_orders.channel
+[DB] Migration: added customer_orders.app_user_id
+[DB] Migration: added customer_orders.assigned_agent_id
+[DB] Migration: added customer_orders.delivery_fee
+[DB] Migration: added customer_orders.payment_method
+[DB] Migration: added customer_orders.wallet_amount
+[DB] Migration: added customer_orders.delivery_otp_hash
+[DB] Migration: added customer_orders.needs_call_confirmation
+[DB] Migration: added customer_orders.estimated_delivery_date
+[DB] Migration: added customer_orders.status_history
+[DB] Migration: added customer_orders.payment_reference
+[DB] Migration: added customer_orders.invoice_id
+[DB] Migration: added invoices.source_order_id
+[DB] Migration: added invoices.delivery_fee
+[DB] Migration: added customer_order_items.net_unit_price
+[DB] Migration: added customer_order_items.tax_rate
+[DB] Migration: added customer_order_items.tax_amount
+[DB] Migration: added customer_order_items.variant_id
+[DB] Migration: added customer_order_items.variant_name
+[DB] Migration: added customer_order_items.product_name
+[DB] Migration: added purchase_orders.total_amount
+[DB] Migration: added purchase_orders.received_at
+[DB] Migration: added purchase_orders.sent_at
+[DB] Migration: added purchase_orders.cancelled_at
+[DB] Migration: added purchase_items.quantity
+[DB] Migration: added purchase_items.notes
+[DB] Migration: added purchase_orders.purchase_type
+[DB] Migration: added purchase_items.selling_price
+[DB] Migration: added purchase_orders.supplier_invoice_number
+[DB] Migration: added purchase_orders.purchase_date
+[DB] Migration: added purchase_orders.invoice_date
+[DB] Migration: added purchase_orders.payment_status
+[DB] Migration: added purchase_orders.paid_amount
+[DB] Migration: added purchase_orders.outstanding_amount
+[DB] Migration: queued 0 stock row(s) and 0 customer row(s) for cloud sync backfill
+[DB] Migration: installments.invoice_id relaxed to nullable (Smart Buy repayment schedules)
+[DB] Seeded business-specific default product attributes
+
+stdout | electron/__qa__/security-fixes.integration.test.ts
+[DB] SQLite initialized at C:\Users\USER\AppData\Local\Temp\security-qa-5DC0Iv\pos-erp.db
+
+ ✓ |integration| electron/__qa__/security-fixes.integration.test.ts (76 tests) 20308ms
+   ✓ Agent Management as Staff Master — createUserForAgent, live sync, security > 3: agents:createUserForAgent creates a login linked via agents.user_id — never a second staff record 420ms
+   ✓ Agent Management as Staff Master — createUserForAgent, live sync, security > 10: commission_ledger stays keyed to the Agent id — creating a login neither duplicates nor re-keys the commission row 526ms
+   ✓ Requested admin-boundary and own-password regressions > auth:changePassword rejects a renderer-supplied different user id 836ms
+stdout | electron/__qa__/sync-reliability.integration.test.ts > Sync recovery and durable outbox
+[DB] Default data seeded
+[DB] Migration: added products.branch_id
+[DB] Migration: added invoices.bill_type
+[DB] Migration: added invoices.valid_until
+[DB] Migration: added invoices.due_date
+[DB] Migration: added invoices.approved_by
+[DB] Migration: added invoices.locked_at
+[DB] Migration: added stock_transfers.reject_reason
+[DB] Migration: added stock_transfers.discrepancy_note
+[DB] Migration: added stock_transfers.rejected_by
+[DB] Migration: added stock_transfers.discrepancy_by
+[DB] Migration: added products.sort_name
+[DB] Migration: added products.isbn
+[DB] Migration: added products.brand
+[DB] Migration: added products.rack_no
+[DB] Migration: added products.alert_qty
+[DB] Migration: added products.weight
+[DB] Migration: added products.wholesale_price
+[DB] Migration: added products.not_for_sale
+[DB] Migration: added products.enable_emi
+[DB] Migration: added products.is_manage_stock
+[DB] Migration: added products.fast_product
+[DB] Migration: added products.sale_as_latest_price
+[DB] Migration: added products.product_type
+[DB] Migration: added products.sale_by
+[DB] Migration: added products.employee_commission
+[DB] Migration: added products.commission_type
+[DB] Migration: added products.custom_field1
+[DB] Migration: added products.custom_field2
+[DB] Migration: added products.custom_field3
+[DB] Migration: added categories.short_code
+[DB] Migration: added categories.image_url
+[DB] Migration: added categories.show_in_menu
+[DB] Migration: added categories.exclude_service_charge
+[DB] Migration: added categories.issue_token
+[DB] Migration: added suppliers.first_name
+[DB] Migration: added suppliers.last_name
+[DB] Migration: added suppliers.middle_name
+[DB] Migration: added suppliers.business_name
+[DB] Migration: added suppliers.mobile_number
+[DB] Migration: added suppliers.alt_mobile
+[DB] Migration: added suppliers.landline
+[DB] Migration: added suppliers.pay_terms
+[DB] Migration: added suppliers.city
+[DB] Migration: added suppliers.state
+[DB] Migration: added suppliers.country
+[DB] Migration: added suppliers.zip_code
+[DB] Migration: added stock_movements.variant_id
+[DB] Migration: added products.is_online
+[DB] Migration: added products.is_featured
+[DB] Migration: added products.slug
+[DB] Migration: added products.gallery
+[DB] Migration: added products.short_description
+[DB] Migration: added branches.latitude
+[DB] Migration: added branches.longitude
+[DB] Migration: added branches.delivery_eta_min_days
+[DB] Migration: added branches.delivery_eta_max_days
+[DB] Migration: added branches.delivery_eta_text
+[DB] Migration: added customer_orders.channel
+[DB] Migration: added customer_orders.app_user_id
+[DB] Migration: added customer_orders.assigned_agent_id
+[DB] Migration: added customer_orders.delivery_fee
+[DB] Migration: added customer_orders.payment_method
+[DB] Migration: added customer_orders.wallet_amount
+[DB] Migration: added customer_orders.delivery_otp_hash
+[DB] Migration: added customer_orders.needs_call_confirmation
+[DB] Migration: added customer_orders.estimated_delivery_date
+[DB] Migration: added customer_orders.status_history
+[DB] Migration: added customer_orders.payment_reference
+[DB] Migration: added customer_orders.invoice_id
+[DB] Migration: added invoices.source_order_id
+[DB] Migration: added invoices.delivery_fee
+[DB] Migration: added customer_order_items.net_unit_price
+[DB] Migration: added customer_order_items.tax_rate
+[DB] Migration: added customer_order_items.tax_amount
+[DB] Migration: added customer_order_items.variant_id
+[DB] Migration: added customer_order_items.variant_name
+[DB] Migration: added customer_order_items.product_name
+[DB] Migration: added purchase_orders.total_amount
+[DB] Migration: added purchase_orders.received_at
+[DB] Migration: added purchase_orders.sent_at
+[DB] Migration: added purchase_orders.cancelled_at
+[DB] Migration: added purchase_items.quantity
+[DB] Migration: added purchase_items.notes
+[DB] Migration: added purchase_orders.purchase_type
+[DB] Migration: added purchase_items.selling_price
+[DB] Migration: added purchase_orders.supplier_invoice_number
+[DB] Migration: added purchase_orders.purchase_date
+[DB] Migration: added purchase_orders.invoice_date
+[DB] Migration: added purchase_orders.payment_status
+[DB] Migration: added purchase_orders.paid_amount
+[DB] Migration: added purchase_orders.outstanding_amount
+[DB] Migration: queued 0 stock row(s) and 0 customer row(s) for cloud sync backfill
+[DB] Migration: installments.invoice_id relaxed to nullable (Smart Buy repayment schedules)
+[DB] Seeded business-specific default product attributes
+
+stdout | electron/__qa__/sync-reliability.integration.test.ts > Sync recovery and durable outbox
+[DB] SQLite initialized at C:\Users\USER\AppData\Local\Temp\sync-reliability-3qpYLK\pos-erp.db
+
+stdout | electron/__qa__/sync-reliability.integration.test.ts > Sync recovery and durable outbox > completes a healthy cycle while failed uploads remain isolated for retry
+[SyncService] Auto-retrying 1 failed sync item(s)
+
+stdout | electron/__qa__/sync-reliability.integration.test.ts > Sync recovery and durable outbox > commits maintenance changes and their outbox together
+Maintenance saved with 1 durable sync events. Cloud delivery is pending app synchronization.
+
+ ✓ |integration| electron/__qa__/sync-reliability.integration.test.ts (26 tests) 3221ms
+   ✓ Sync recovery and durable outbox > does not send a later deletion while its earlier create is failing 337ms
+stdout | electron/__qa__/product-spreadsheet.integration.test.ts
+[DB] Default data seeded
+[DB] Migration: added products.branch_id
+[DB] Migration: added invoices.bill_type
+[DB] Migration: added invoices.valid_until
+[DB] Migration: added invoices.due_date
+[DB] Migration: added invoices.approved_by
+[DB] Migration: added invoices.locked_at
+[DB] Migration: added stock_transfers.reject_reason
+[DB] Migration: added stock_transfers.discrepancy_note
+[DB] Migration: added stock_transfers.rejected_by
+[DB] Migration: added stock_transfers.discrepancy_by
+[DB] Migration: added products.sort_name
+[DB] Migration: added products.isbn
+[DB] Migration: added products.brand
+[DB] Migration: added products.rack_no
+[DB] Migration: added products.alert_qty
+[DB] Migration: added products.weight
+[DB] Migration: added products.wholesale_price
+[DB] Migration: added products.not_for_sale
+[DB] Migration: added products.enable_emi
+[DB] Migration: added products.is_manage_stock
+[DB] Migration: added products.fast_product
+[DB] Migration: added products.sale_as_latest_price
+[DB] Migration: added products.product_type
+[DB] Migration: added products.sale_by
+[DB] Migration: added products.employee_commission
+[DB] Migration: added products.commission_type
+[DB] Migration: added products.custom_field1
+[DB] Migration: added products.custom_field2
+[DB] Migration: added products.custom_field3
+[DB] Migration: added categories.short_code
+[DB] Migration: added categories.image_url
+[DB] Migration: added categories.show_in_menu
+[DB] Migration: added categories.exclude_service_charge
+[DB] Migration: added categories.issue_token
+[DB] Migration: added suppliers.first_name
+[DB] Migration: added suppliers.last_name
+[DB] Migration: added suppliers.middle_name
+[DB] Migration: added suppliers.business_name
+[DB] Migration: added suppliers.mobile_number
+[DB] Migration: added suppliers.alt_mobile
+[DB] Migration: added suppliers.landline
+[DB] Migration: added suppliers.pay_terms
+[DB] Migration: added suppliers.city
+[DB] Migration: added suppliers.state
+[DB] Migration: added suppliers.country
+[DB] Migration: added suppliers.zip_code
+[DB] Migration: added stock_movements.variant_id
+[DB] Migration: added products.is_online
+[DB] Migration: added products.is_featured
+[DB] Migration: added products.slug
+[DB] Migration: added products.gallery
+[DB] Migration: added products.short_description
+[DB] Migration: added branches.latitude
+[DB] Migration: added branches.longitude
+[DB] Migration: added branches.delivery_eta_min_days
+[DB] Migration: added branches.delivery_eta_max_days
+[DB] Migration: added branches.delivery_eta_text
+[DB] Migration: added customer_orders.channel
+[DB] Migration: added customer_orders.app_user_id
+[DB] Migration: added customer_orders.assigned_agent_id
+[DB] Migration: added customer_orders.delivery_fee
+[DB] Migration: added customer_orders.payment_method
+[DB] Migration: added customer_orders.wallet_amount
+[DB] Migration: added customer_orders.delivery_otp_hash
+[DB] Migration: added customer_orders.needs_call_confirmation
+[DB] Migration: added customer_orders.estimated_delivery_date
+[DB] Migration: added customer_orders.status_history
+[DB] Migration: added customer_orders.payment_reference
+[DB] Migration: added customer_orders.invoice_id
+[DB] Migration: added invoices.source_order_id
+[DB] Migration: added invoices.delivery_fee
+[DB] Migration: added customer_order_items.net_unit_price
+[DB] Migration: added customer_order_items.tax_rate
+[DB] Migration: added customer_order_items.tax_amount
+[DB] Migration: added customer_order_items.variant_id
+[DB] Migration: added customer_order_items.variant_name
+[DB] Migration: added customer_order_items.product_name
+[DB] Migration: added purchase_orders.total_amount
+[DB] Migration: added purchase_orders.received_at
+[DB] Migration: added purchase_orders.sent_at
+[DB] Migration: added purchase_orders.cancelled_at
+[DB] Migration: added purchase_items.quantity
+[DB] Migration: added purchase_items.notes
+[DB] Migration: added purchase_orders.purchase_type
+[DB] Migration: added purchase_items.selling_price
+[DB] Migration: added purchase_orders.supplier_invoice_number
+[DB] Migration: added purchase_orders.purchase_date
+[DB] Migration: added purchase_orders.invoice_date
+[DB] Migration: added purchase_orders.payment_status
+[DB] Migration: added purchase_orders.paid_amount
+[DB] Migration: added purchase_orders.outstanding_amount
+[DB] Migration: queued 0 stock row(s) and 0 customer row(s) for cloud sync backfill
+[DB] Migration: installments.invoice_id relaxed to nullable (Smart Buy repayment schedules)
+[DB] Seeded business-specific default product attributes
+
+stdout | electron/__qa__/product-spreadsheet.integration.test.ts
+[DB] SQLite initialized at C:\Users\USER\AppData\Local\Temp\product-spreadsheet-u8Gntx\pos-erp.db
+
+ ✓ |integration| electron/__qa__/product-spreadsheet.integration.test.ts (31 tests) 3619ms
+ ✓ |integration| electron/services/importJobs.integration.test.ts (17 tests) 595ms
+stdout | electron/__qa__/supplierQuotation.integration.test.ts
+[DB] Default data seeded
+[DB] Migration: added products.branch_id
+[DB] Migration: added invoices.bill_type
+[DB] Migration: added invoices.valid_until
+[DB] Migration: added invoices.due_date
+[DB] Migration: added invoices.approved_by
+[DB] Migration: added invoices.locked_at
+[DB] Migration: added stock_transfers.reject_reason
+[DB] Migration: added stock_transfers.discrepancy_note
+[DB] Migration: added stock_transfers.rejected_by
+[DB] Migration: added stock_transfers.discrepancy_by
+[DB] Migration: added products.sort_name
+[DB] Migration: added products.isbn
+[DB] Migration: added products.brand
+[DB] Migration: added products.rack_no
+[DB] Migration: added products.alert_qty
+[DB] Migration: added products.weight
+[DB] Migration: added products.wholesale_price
+[DB] Migration: added products.not_for_sale
+[DB] Migration: added products.enable_emi
+[DB] Migration: added products.is_manage_stock
+[DB] Migration: added products.fast_product
+[DB] Migration: added products.sale_as_latest_price
+[DB] Migration: added products.product_type
+[DB] Migration: added products.sale_by
+[DB] Migration: added products.employee_commission
+[DB] Migration: added products.commission_type
+[DB] Migration: added products.custom_field1
+[DB] Migration: added products.custom_field2
+[DB] Migration: added products.custom_field3
+[DB] Migration: added categories.short_code
+[DB] Migration: added categories.image_url
+[DB] Migration: added categories.show_in_menu
+[DB] Migration: added categories.exclude_service_charge
+[DB] Migration: added categories.issue_token
+[DB] Migration: added suppliers.first_name
+[DB] Migration: added suppliers.last_name
+[DB] Migration: added suppliers.middle_name
+[DB] Migration: added suppliers.business_name
+[DB] Migration: added suppliers.mobile_number
+[DB] Migration: added suppliers.alt_mobile
+[DB] Migration: added suppliers.landline
+[DB] Migration: added suppliers.pay_terms
+[DB] Migration: added suppliers.city
+[DB] Migration: added suppliers.state
+[DB] Migration: added suppliers.country
+[DB] Migration: added suppliers.zip_code
+[DB] Migration: added stock_movements.variant_id
+[DB] Migration: added products.is_online
+[DB] Migration: added products.is_featured
+[DB] Migration: added products.slug
+[DB] Migration: added products.gallery
+[DB] Migration: added products.short_description
+[DB] Migration: added branches.latitude
+[DB] Migration: added branches.longitude
+[DB] Migration: added branches.delivery_eta_min_days
+[DB] Migration: added branches.delivery_eta_max_days
+[DB] Migration: added branches.delivery_eta_text
+[DB] Migration: added customer_orders.channel
+[DB] Migration: added customer_orders.app_user_id
+[DB] Migration: added customer_orders.assigned_agent_id
+[DB] Migration: added customer_orders.delivery_fee
+[DB] Migration: added customer_orders.payment_method
+[DB] Migration: added customer_orders.wallet_amount
+[DB] Migration: added customer_orders.delivery_otp_hash
+[DB] Migration: added customer_orders.needs_call_confirmation
+[DB] Migration: added customer_orders.estimated_delivery_date
+[DB] Migration: added customer_orders.status_history
+[DB] Migration: added customer_orders.payment_reference
+[DB] Migration: added customer_orders.invoice_id
+[DB] Migration: added invoices.source_order_id
+[DB] Migration: added invoices.delivery_fee
+[DB] Migration: added customer_order_items.net_unit_price
+[DB] Migration: added customer_order_items.tax_rate
+[DB] Migration: added customer_order_items.tax_amount
+[DB] Migration: added customer_order_items.variant_id
+[DB] Migration: added customer_order_items.variant_name
+[DB] Migration: added customer_order_items.product_name
+[DB] Migration: added purchase_orders.total_amount
+[DB] Migration: added purchase_orders.received_at
+[DB] Migration: added purchase_orders.sent_at
+[DB] Migration: added purchase_orders.cancelled_at
+[DB] Migration: added purchase_items.quantity
+[DB] Migration: added purchase_items.notes
+[DB] Migration: added purchase_orders.purchase_type
+[DB] Migration: added purchase_items.selling_price
+[DB] Migration: added purchase_orders.supplier_invoice_number
+[DB] Migration: added purchase_orders.purchase_date
+[DB] Migration: added purchase_orders.invoice_date
+[DB] Migration: added purchase_orders.payment_status
+[DB] Migration: added purchase_orders.paid_amount
+[DB] Migration: added purchase_orders.outstanding_amount
+[DB] Migration: queued 0 stock row(s) and 0 customer row(s) for cloud sync backfill
+[DB] Migration: installments.invoice_id relaxed to nullable (Smart Buy repayment schedules)
+[DB] Seeded business-specific default product attributes
+
+stdout | electron/__qa__/supplierQuotation.integration.test.ts
+[DB] SQLite initialized at C:\Users\USER\AppData\Local\Temp\rfq-qa-L1z0y9\pos-erp.db
+
+ ✓ |integration| electron/__qa__/supplierQuotation.integration.test.ts (9 tests) 5139ms
+
+ Test Files  5 passed (5)
+      Tests  159 passed (159)
+   Start at  13:47:32
+   Duration  37.61s (transform 4.51s, setup 103ms, collect 1.99s, tests 32.88s, environment 1ms, prepare 784ms)
+
+
+[33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
+stderr | electron/__qa__/security-fixes.integration.test.ts
+[DB] Backfill failed for credit_ledger: SqliteError: no such table: credit_ledger
+    at Database.prepare (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\better-sqlite3\lib\methods\wrappers.js:5:21)
+    at runMigrations (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\database.ts:315:27)
+    at initDatabase (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\database.ts:75:3)
+    at C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\__qa__\security-fixes.integration.test.ts:92:9
+    at processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at callSuiteHook (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:964:22)
+    at runSuite (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1175:29)
+    at runFiles (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1262:5)
+    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3)
+    at file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11 {
+  code: 'SQLITE_ERROR'
+}
+[DB] Default admin is still on the shipped password — a password change is now required at next login.
+
+stderr | electron/__qa__/security-fixes.integration.test.ts > Agent Management as Staff Master — createUserForAgent, live sync, security > 3: agents:createUserForAgent creates a login linked via agents.user_id — never a second staff record
+[SyncService] Error: Cloud API is not configured
+    at SyncService.runOnce (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\services\syncService.ts:209:25)
+    at Timeout._onTimeout (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\services\syncService.ts:374:12)
+    at listOnTimeout (node:internal/timers:581:17)
+    at processTimers (node:internal/timers:519:7)
+
+stderr | electron/__qa__/security-fixes.integration.test.ts > Requested admin-boundary and own-password regressions > auth:changePassword rejects a renderer-supplied different user id
+[SyncService] Error: Cloud API is not configured
+    at SyncService.runOnce (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\services\syncService.ts:209:25)
+    at Timeout._onTimeout (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\services\syncService.ts:374:12)
+    at listOnTimeout (node:internal/timers:581:17)
+    at processTimers (node:internal/timers:519:7)
+
+stderr | electron/__qa__/security-fixes.integration.test.ts
+[SyncService] Error: Cloud API is not configured
+    at SyncService.runOnce (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\services\syncService.ts:209:25)
+    at Timeout._onTimeout (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\services\syncService.ts:374:12)
+    at listOnTimeout (node:internal/timers:581:17)
+    at processTimers (node:internal/timers:519:7)
+
+stderr | electron/__qa__/sync-reliability.integration.test.ts > Sync recovery and durable outbox
+[DB] Backfill failed for credit_ledger: SqliteError: no such table: credit_ledger
+    at Database.prepare (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\better-sqlite3\lib\methods\wrappers.js:5:21)
+    at runMigrations (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\database.ts:315:27)
+    at Module.initDatabase (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\database.ts:75:3)
+    at C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\__qa__\sync-reliability.integration.test.ts:37:20
+    at processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at callSuiteHook (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:964:22)
+    at runSuite (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1175:29)
+    at runSuite (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1205:15)
+    at runFiles (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1262:5)
+    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3) {
+  code: 'SQLITE_ERROR'
+}
+[DB] Default admin is still on the shipped password — a password change is now required at next login.
+
+stderr | electron/__qa__/sync-reliability.integration.test.ts > Sync recovery and durable outbox > quarantines a failed row while applying unrelated valid rows and advancing the cursor
+[SyncService] Isolated 1 customers row(s); continuing the sync cycle
+
+stderr | electron/__qa__/sync-reliability.integration.test.ts > Sync recovery and durable outbox > still isolates the row when the parent lookup itself fails
+[SyncService] Isolated 1 product_attributes row(s); continuing the sync cycle
+
+stderr | electron/__qa__/sync-reliability.integration.test.ts > Sync recovery and durable outbox > isolates ambiguous duplicate balances without blocking unrelated sync
+[SyncService] Isolated 2 stocks row(s); continuing the sync cycle
+
+stderr | electron/__qa__/sync-reliability.integration.test.ts > Sync recovery and durable outbox > isolates a blocked deletion, advances its cursor, and repairs it later
+[SyncService] Isolated blocked deletion branches(delete-parent); background repair will retry it: SqliteError: FOREIGN KEY constraint failed
+    at SyncService.pullDeletions (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\services\syncService.ts:1126:64)
+    at C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\__qa__\sync-reliability.integration.test.ts:320:5
+    at file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:533:5
+    at runTest (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1056:11)
+    at runSuite (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1205:15)
+    at runSuite (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1205:15)
+    at runFiles (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1262:5)
+    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3)
+    at file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11
+    at withEnv (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:90:5) {
+  code: 'SQLITE_CONSTRAINT_FOREIGNKEY'
+}
+
+stderr | electron/__qa__/sync-reliability.integration.test.ts > Sync recovery and durable outbox > does not claim success when cloud configuration is absent
+[SyncService] Error: Cloud API is not configured
+    at SyncService.runOnce (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\services\syncService.ts:209:25)
+    at C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\__qa__\sync-reliability.integration.test.ts:362:26
+    at file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:146:14
+    at file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:533:11
+    at runWithTimeout (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:39:7)
+    at runTest (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1056:17)
+    at runSuite (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1205:15)
+    at runSuite (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1205:15)
+    at runFiles (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1262:5)
+    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3)
+
+stderr | electron/__qa__/product-spreadsheet.integration.test.ts
+[DB] Backfill failed for credit_ledger: SqliteError: no such table: credit_ledger
+    at Database.prepare (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\better-sqlite3\lib\methods\wrappers.js:5:21)
+    at runMigrations (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\database.ts:315:27)
+    at initDatabase (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\database.ts:75:3)
+    at C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\__qa__\product-spreadsheet.integration.test.ts:47:9
+    at processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at callSuiteHook (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:964:22)
+    at runSuite (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1175:29)
+    at runFiles (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1262:5)
+    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3)
+    at file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11 {
+  code: 'SQLITE_ERROR'
+}
+[DB] Default admin is still on the shipped password — a password change is now required at next login.
+
+stderr | electron/__qa__/supplierQuotation.integration.test.ts
+[DB] Backfill failed for credit_ledger: SqliteError: no such table: credit_ledger
+    at Database.prepare (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\node_modules\better-sqlite3\lib\methods\wrappers.js:5:21)
+    at runMigrations (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\database.ts:315:27)
+    at Module.initDatabase (C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\database.ts:75:3)
+    at C:\Users\USER\OneDrive\Documents\Desktop\POS_ERP\erp\electron\__qa__\supplierQuotation.integration.test.ts:44:18
+    at processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at callSuiteHook (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:964:22)
+    at runSuite (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1175:29)
+    at runFiles (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1262:5)
+    at startTests (file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/@vitest/runner/dist/index.js:1271:3)
+    at file:///C:/Users/USER/OneDrive/Documents/Desktop/POS_ERP/erp/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11 {
+  code: 'SQLITE_ERROR'
+}
+[DB] Default admin is still on the shipped password — a password change is now required at next login.
+
