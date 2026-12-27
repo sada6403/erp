@@ -1,6 +1,6 @@
 import { NextRequest,NextResponse } from 'next/server'
 import { authorize,login,ManagementError,sessionCookie,requireBrowserOrigin,type ManagementContext,type ManagementPlatform } from '@/lib/management/access'
-import { readManagement,resetAppUserPassword,resetStaffCredentials,writeManagement } from '@/lib/management/service'
+import { readManagement,resetAppUserPassword,resetStaffCredentials,updateSelfAccount,writeManagement } from '@/lib/management/service'
 import { getAlertsMonitor,getAppActivityMonitor,getAppOverview,getCustomerDetail,getCustomersMonitor,getCustomerStatement,getSmartBuyMonitor,parseMonitoringFilters } from '@/lib/management/monitoring'
 import { exportManagementReport } from '@/lib/management/export'
 import { authLimiter } from '@/lib/rateLimit'
@@ -51,6 +51,7 @@ async function handle(req:NextRequest,params:Promise<{path:string[]}>) {
    const body=await req.json()
    if(resource==='reset-app-password')return response({success:true,data:await resetAppUserPassword(ctx,body)})
    if(resource==='reset-staff-credentials')return response({success:true,data:await resetStaffCredentials(ctx,body)})
+   if(resource==='self-account')return response({success:true,data:await updateSelfAccount(ctx,body)})
    return response({success:true,data:await writeManagement(ctx,resource,body)})
   }
   return response({success:false,error:'Method not allowed'},405)

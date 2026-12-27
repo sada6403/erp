@@ -637,12 +637,30 @@ function normalizeAlerts(raw: any): AlertsMonitorData {
   }
 }
 
+const DIRECTOR_SAVED_LOGIN_KEY = 'director_saved_login'
+
+interface SavedDirectorLogin {
+  company: string
+  email: string
+}
+
 export default function DirectorPage() {
   const [session, setSession] = useState<Row | null>(null)
   const [checking, setChecking] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [login, setLogin] = useState({ company: '', email: '', password: '' })
+  const [savedLogin, setSavedLogin] = useState<SavedDirectorLogin | null>(null)
+  const passwordInputRef = useRef<HTMLInputElement>(null)
+
+  const [accountModalOpen, setAccountModalOpen] = useState(false)
+  const [accountEmail, setAccountEmail] = useState('')
+  const [accountCurrentPassword, setAccountCurrentPassword] = useState('')
+  const [accountNewPassword, setAccountNewPassword] = useState('')
+  const [accountBusy, setAccountBusy] = useState(false)
+  const [accountError, setAccountError] = useState('')
+  const [accountSuccess, setAccountSuccess] = useState('')
+  const [accountToast, setAccountToast] = useState('')
 
   const [locations, setLocations] = useState<{
     branches: LocationItem[]
@@ -734,6 +752,28 @@ export default function DirectorPage() {
       setSession(null)
     }
   }, [])
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(DIRECTOR_SAVED_LOGIN_KEY)
+      if (!raw) return
+      const parsed = JSON.parse(raw)
+      const company = typeof parsed?.company === 'string' ? parsed.company.trim() : ''
+      const email = typeof parsed?.email === 'string' ? parsed.email.trim() : ''
+      if (company && email) {
+        setSavedLogin({ company, email })
+        setLogin({ company, email, password: '' })
+      }
+    } catch {
+      // Ignore malformed localStorage entry
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!checking && !session && savedLogin) {
+      passwordInputRef.current?.focus()
+    }
+  }, [checking, session, savedLogin])
 
   useEffect(() => {
     let live = true
@@ -1097,6 +1137,13 @@ export default function DirectorPage() {
     }
   }
 
+  const appActivityRef = useRef(appActivity)
+  appActivityRef.current = appActivity
+  const smartBuyRef = useRef(smartBuy)
+  smartBuyRef.current = smartBuy
+  const customersRef = useRef(customers)
+  customersRef.current = customers
+
   // Core 60s auto-refresh + active section fetch
   useEffect(() => {
     if (!session) return
@@ -1119,20 +1166,11 @@ export default function DirectorPage() {
       loadCustomers()
     }
     if (section === 'reports') {
-      if (!appActivity) loadAppMonitor()
-      if (!smartBuy) loadSmartBuy()
-      if (!customers) loadCustomers()
+      if (!appActivityRef.current) loadAppMonitor()
+      if (!smartBuyRef.current) loadSmartBuy()
+      if (!customersRef.current) loadCustomers()
     }
-  }, [
-    session,
-    section,
-    loadAppMonitor,
-    loadSmartBuy,
-    loadCustomers,
-    appActivity,
-    smartBuy,
-    customers,
-  ])
+  }, [session, section, loadAppMonitor, loadSmartBuy, loadCustomers])
 
   const refreshActiveSection = () => {
     loadCoreOverview()
@@ -1176,12 +1214,119 @@ export default function DirectorPage() {
       await api('login', { ...login, platform: 'director' })
       const user = await api<Row>('me')
       if (user.platform !== 'director') throw new Error('Director website account required')
-      setLogin((l) => ({ ...l, password: '' }))
+      const remembered: SavedDirectorLogin = {
+        company: login.company.trim(),
+        email: String(user.email || login.email).trim(),
+      }
+      if (remembered.company && remembered.email) {
+        try {
+          localStorage.setItem(DIRECTOR_SAVED_LOGIN_KEY, JSON.stringify(remembered))
+        } catch {
+          // Ignore storage errors
+        }
+        setSavedLogin(remembered)
+      }
+      setLogin({ company: remembered.company, email: remembered.email, password: '' })
       setSession(user)
     } catch (err) {
       setError((err as Error).message)
     } finally {
       setBusy(false)
+    }
+  }
+
+  const handleSwitchAccount = () => {
+    try {
+      localStorage.removeItem(DIRECTOR_SAVED_LOGIN_KEY)
+    } catch {
+      // Ignore storage errors
+    }
+    setSavedLogin(null)
+    setLogin({ company: '', email: '', password: '' })
+    setError('')
+  }
+
+  const openAccountModal = () => {
+    setAccountEmail(String(session?.email || ''))
+    setAccountCurrentPassword('')
+    setAccountNewPassword('')
+    setAccountError('')
+    setAccountSuccess('')
+    setAccountModalOpen(true)
+  }
+
+  const submitSelfAccount = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!session) return
+    const currentPassword = accountCurrentPassword
+    const nextEmail = accountEmail.trim().toLowerCase()
+    const currentEmail = String(session.email || '').trim().toLowerCase()
+    const emailChanged = nextEmail.length > 0 && nextEmail !== currentEmail
+    const passwordChanged = accountNewPassword.length > 0
+
+    if (!currentPassword) {
+      setAccountError('Current password is required.')
+      return
+    }
+    if (!emailChanged && !passwordChanged) {
+      setAccountError('Enter a new email address or a new password.')
+      return
+    }
+    if (emailChanged && (nextEmail.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail))) {
+      setAccountError('Enter a valid email address.')
+      return
+    }
+    if (passwordChanged && accountNewPassword.length < 8) {
+      setAccountError('New password must be at least 8 characters.')
+      return
+    }
+
+    setAccountBusy(true)
+    setAccountError('')
+    setAccountSuccess('')
+    try {
+      const payload: { currentPassword: string; email?: string; newPassword?: string } = {
+        currentPassword,
+      }
+      if (emailChanged) payload.email = nextEmail
+      if (passwordChanged) payload.newPassword = accountNewPassword
+
+      const res = await api<{
+        userId: string
+        email: string
+        emailUpdated: boolean
+        passwordUpdated: boolean
+      }>('self-account', payload)
+
+      const updatedEmail = res?.email || (emailChanged ? nextEmail : String(session.email || ''))
+      setSession((prev) => (prev ? { ...prev, email: updatedEmail } : prev))
+
+      try {
+        const raw = localStorage.getItem(DIRECTOR_SAVED_LOGIN_KEY)
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (parsed && typeof parsed.company === 'string' && parsed.company.trim()) {
+            const updatedSaved = { company: parsed.company.trim(), email: updatedEmail }
+            localStorage.setItem(DIRECTOR_SAVED_LOGIN_KEY, JSON.stringify(updatedSaved))
+            setSavedLogin(updatedSaved)
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      setAccountCurrentPassword('')
+      setAccountNewPassword('')
+      const updatedParts: string[] = []
+      if (res?.emailUpdated || emailChanged) updatedParts.push('email')
+      if (res?.passwordUpdated || passwordChanged) updatedParts.push('password')
+      const msg = `Updated ${updatedParts.join(' and ') || 'account'} successfully.`
+      setAccountSuccess(msg)
+      setAccountToast(msg)
+    } catch (err) {
+      setAccountError((err as Error).message || 'Failed to update account settings')
+    } finally {
+      setAccountBusy(false)
     }
   }
 
@@ -1233,35 +1378,60 @@ export default function DirectorPage() {
         </div>
         <form className={styles.loginForm} onSubmit={signIn}>
           <span className={styles.eyebrow}>SECURE DIRECTOR ACCESS</span>
-          <h2>Sign in</h2>
-          <label>
-            Company name / ID
-            <input
-              required
-              type="text"
-              autoComplete="organization"
-              placeholder="Enter company name or ID"
-              value={login.company}
-              onChange={(e) => setLogin((l) => ({ ...l, company: e.target.value }))}
-            />
-          </label>
-          <label>
-            Director email / User ID
-            <input
-              required
-              type="text"
-              autoComplete="username"
-              placeholder="Director email / User ID"
-              value={login.email}
-              onChange={(e) => setLogin((l) => ({ ...l, email: e.target.value }))}
-            />
-          </label>
+          <h2>{savedLogin ? 'Welcome back' : 'Sign in'}</h2>
+          {savedLogin ? (
+            <div className={styles.rememberedCard}>
+              <div className={styles.rememberedRow}>
+                <span>Company</span>
+                <strong>{savedLogin.company}</strong>
+              </div>
+              <div className={styles.rememberedRow}>
+                <span>Director / Email</span>
+                <strong>{savedLogin.email}</strong>
+              </div>
+              <button
+                type="button"
+                className={styles.switchAccountBtn}
+                onClick={handleSwitchAccount}
+                disabled={busy}
+              >
+                Switch Company / Account
+              </button>
+            </div>
+          ) : (
+            <>
+              <label>
+                Company name / ID
+                <input
+                  required
+                  type="text"
+                  autoComplete="organization"
+                  placeholder="Enter company name or ID"
+                  value={login.company}
+                  onChange={(e) => setLogin((l) => ({ ...l, company: e.target.value }))}
+                />
+              </label>
+              <label>
+                Director email / User ID
+                <input
+                  required
+                  type="text"
+                  autoComplete="username"
+                  placeholder="Director email / User ID"
+                  value={login.email}
+                  onChange={(e) => setLogin((l) => ({ ...l, email: e.target.value }))}
+                />
+              </label>
+            </>
+          )}
           <label>
             Password
             <input
+              ref={passwordInputRef}
               required
               type="password"
               autoComplete="current-password"
+              autoFocus={Boolean(savedLogin)}
               placeholder="••••••••"
               value={login.password}
               onChange={(e) => setLogin((l) => ({ ...l, password: e.target.value }))}
@@ -1358,6 +1528,14 @@ export default function DirectorPage() {
 
         <div className={styles.sidebarFoot}>
           {!sidebarCollapsed && <span>Read-only access</span>}
+          <button
+            type="button"
+            className={styles.sidebarAccountBtn}
+            title="Account Settings"
+            onClick={openAccountModal}
+          >
+            {sidebarCollapsed ? 'Acct' : 'Account Settings'}
+          </button>
           <button
             type="button"
             onClick={async () => {
@@ -1561,6 +1739,19 @@ export default function DirectorPage() {
             ))}
           </div>
         </section>
+
+        {accountToast && (
+          <div role="status" className={styles.toastSuccess}>
+            <span>{accountToast}</span>
+            <button
+              type="button"
+              className={styles.miniBtn}
+              onClick={() => setAccountToast('')}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {error && (
           <p role="alert" className={styles.error}>
@@ -2559,6 +2750,96 @@ export default function DirectorPage() {
               </button>
               <button type="submit" className={styles.miniBtnPrimary} disabled={targetBusy}>
                 {targetBusy ? 'Saving…' : 'Save Target'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {accountModalOpen && (
+        <div
+          className={styles.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Account Settings"
+          onClick={() => !accountBusy && setAccountModalOpen(false)}
+        >
+          <form
+            className={styles.modalCard}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={submitSelfAccount}
+          >
+            <div className={styles.modalHeader}>
+              <div>
+                <div className={styles.eyebrow}>DIRECTOR ACCOUNT</div>
+                <h3>Account Settings</h3>
+              </div>
+              <button
+                type="button"
+                className={styles.miniBtn}
+                disabled={accountBusy}
+                onClick={() => setAccountModalOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <div className={styles.fieldGroup}>
+                <label htmlFor="self-account-email">Email</label>
+                <input
+                  id="self-account-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={accountEmail}
+                  onChange={(e) => setAccountEmail(e.target.value)}
+                  placeholder="director@company.com"
+                />
+              </div>
+              <div className={styles.fieldGroup}>
+                <label htmlFor="self-account-current-password">Current Password (required)</label>
+                <input
+                  id="self-account-current-password"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={accountCurrentPassword}
+                  onChange={(e) => setAccountCurrentPassword(e.target.value)}
+                  placeholder="Enter current password"
+                />
+              </div>
+              <div className={styles.fieldGroup}>
+                <label htmlFor="self-account-new-password">New Password (min 8 characters, optional)</label>
+                <input
+                  id="self-account-new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={accountNewPassword}
+                  onChange={(e) => setAccountNewPassword(e.target.value)}
+                  placeholder="Leave blank to keep current password"
+                />
+              </div>
+              {accountError && (
+                <p role="alert" className={styles.error}>
+                  {accountError}
+                </p>
+              )}
+              {accountSuccess && (
+                <p className={styles.muted} style={{ color: 'var(--success)', margin: 0 }}>
+                  {accountSuccess}
+                </p>
+              )}
+            </div>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.miniBtn}
+                disabled={accountBusy}
+                onClick={() => setAccountModalOpen(false)}
+              >
+                Close
+              </button>
+              <button type="submit" className={styles.miniBtnPrimary} disabled={accountBusy}>
+                {accountBusy ? 'Saving…' : 'Save Changes'}
               </button>
             </div>
           </form>
