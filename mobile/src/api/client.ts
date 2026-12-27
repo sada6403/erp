@@ -47,7 +47,8 @@ export interface ApiClientOptions {
   deviceId?: () => string | undefined;
   /** Called when the refresh token is rejected: the user must sign in again. */
   /** `reason` is set to the error code when the server ended the session (ACCOUNT_DISABLED / ACCOUNT_LOCKED). */
-  onSessionExpired?: (reason?: string) => void;
+  /** `refreshToken` is the one just discarded, so the app can still detach this phone from that session. */
+  onSessionExpired?: (reason?: string, refreshToken?: string) => void;
   /** Called with false on network error / 5xx, true on any successful response. */
   onReachability?: (reachable: boolean) => void;
   onTokensRotated?: (tokens: AuthTokens) => void;
@@ -132,8 +133,9 @@ export function createApiClient(opts: ApiClientOptions): AxiosInstance {
         (appError.code === 'ACCOUNT_DISABLED' || appError.code === 'ACCOUNT_LOCKED') &&
         !url.startsWith('/auth/login')
       ) {
+        const ended = (await opts.tokens.get())?.refreshToken;
         await opts.tokens.clear();
-        opts.onSessionExpired?.(appError.code);
+        opts.onSessionExpired?.(appError.code, ended);
         throw appError;
       }
       const canRefresh =
@@ -145,23 +147,27 @@ export function createApiClient(opts: ApiClientOptions): AxiosInstance {
 
       if (!canRefresh || !config) throw appError;
 
+      let fresh: StoredTokens;
       try {
         refreshing ??= refreshTokens().finally(() => {
           refreshing = null;
         });
-        const fresh = await refreshing;
-        config._retried = true;
-        config.headers.set('Authorization', `Bearer ${fresh.accessToken}`);
-        return await instance.request(config);
+        fresh = await refreshing;
       } catch (refreshErr) {
         const e = toAppError(refreshErr);
         // A dead phone line must not log the user out; only a rejected refresh token does.
         if (!e.isUnreachable) {
+          const ended = (await opts.tokens.get())?.refreshToken;
           await opts.tokens.clear();
-          opts.onSessionExpired?.();
+          opts.onSessionExpired?.(undefined, ended);
         }
         throw e;
       }
+      // The retry is OUTSIDE the try above: when the refresh worked, whatever the retried request answers (a 400 "code expired", a 404, a 409...)
+      // is that request's own error and must never sign the user out. (Before, every error of the retried request ended the session.)
+      config._retried = true;
+      config.headers.set('Authorization', `Bearer ${fresh.accessToken}`);
+      return await instance.request(config);
     },
   );
 

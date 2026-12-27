@@ -1,3 +1,5 @@
+import i18n from 'i18next';
+
 /**
  * Money and quantity helpers.
  * Money is a plain number of rupees. Quantities are REAL numbers (weight items sell in 0.25 kg steps),
@@ -37,16 +39,45 @@ export function lineTotal(unitPrice: number, qty: number): number {
   return round2(unitPrice * qty);
 }
 
-/** "0.25 kg", "1.5 kg", "3" (pieces have no unit label). */
-export function formatQty(qty: number, unit?: string | null): string {
-  const q = roundQty(qty);
-  const text = Number.isInteger(q) ? String(q) : String(q);
-  return unit && unit !== 'pcs' && unit !== 'unit' ? `${text} ${unit}` : text;
+// The server already sends these spellings; older cached products and cart lines may not.
+const UNIT_LABELS: Record<string, string> = { l: 'L', ltr: 'L', litre: 'L', liter: 'L', packet: 'pack', packs: 'pack', pkt: 'pack', pc: 'pcs', unit: 'pcs' };
+
+export function unitLabel(unit?: string | null): string {
+  const raw = (unit ?? '').trim();
+  return UNIT_LABELS[raw.toLowerCase()] ?? raw;
 }
 
-/** "Rs 450 / kg" for weight items. */
+/** Weighed goods are labelled "Weight"; litres, millilitres and the rest are a "Quantity". */
+export function isWeightUnit(unit?: string | null): boolean {
+  const u = unitLabel(unit);
+  return u === 'kg' || u === 'g';
+}
+
+function packWord(count: number): string {
+  return i18n.exists('units.pack', { count }) ? i18n.t('units.pack', { count }) : count === 1 ? 'pack' : 'packs';
+}
+
+/** "0.25 kg", "1.5 L", "250 ml", "2 packs", "3" (pieces have no unit label). */
+export function formatQty(qty: number, unit?: string | null): string {
+  const q = roundQty(qty);
+  const u = unitLabel(unit);
+  if (!u || u === 'pcs') return String(q);
+  return `${q} ${u === 'pack' ? packWord(q) : u}`;
+}
+
+/** "Rs 450 / kg", "Rs 380 / pack". */
 export function formatPricePerUnit(price: number, unit: string): string {
-  return `${formatRs(price)} / ${unit}`;
+  const u = unitLabel(unit);
+  return `${formatRs(price)} / ${u === 'pack' ? packWord(1) : u}`;
+}
+
+/** Loose goods and packs name their unit next to the price and quantity; single pieces do not. */
+export function showsUnit(saleBy: string | undefined, unit?: string | null): boolean {
+  return saleBy === 'weight' || unitLabel(unit) === 'pack';
+}
+
+export function formatUnitPrice(price: number, saleBy: string | undefined, unit: string): string {
+  return showsUnit(saleBy, unit) ? formatPricePerUnit(price, unit) : formatRs(price);
 }
 
 export interface QtyRules {

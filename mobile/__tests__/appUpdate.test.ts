@@ -56,13 +56,22 @@ describe('Play manifest guard', () => {
     expect(declaredForbidden(`<manifest>${p('READ_MEDIA_IMAGES', ' tools:node="remove"')}${p('CAMERA')}${p('INTERNET')}</manifest>`)).toEqual([]);
     expect(declaredForbidden('<manifest><uses-permission android:name="com.google.android.gms.permission.AD_ID"/></manifest>')).toEqual(['com.google.android.gms.permission.AD_ID']);
   });
+  it('Play manifest check allows only BLUETOOTH_CONNECT (+ legacy BLUETOOTH): scan, advertise and admin are refused', () => {
+    const p = (n: string, extra = '') => `<uses-permission android:name="android.permission.${n}"${extra}/>`;
+    expect(declaredForbidden(`<manifest>${p('BLUETOOTH_CONNECT')}${p('BLUETOOTH', ' android:maxSdkVersion="30"')}</manifest>`)).toEqual([]);
+    expect(declaredForbidden(`<manifest>${p('BLUETOOTH_SCAN')}${p('BLUETOOTH_ADVERTISE')}${p('BLUETOOTH_ADMIN')}</manifest>`)).toEqual([
+      'android.permission.BLUETOOTH_SCAN', 'android.permission.BLUETOOTH_ADVERTISE', 'android.permission.BLUETOOTH_ADMIN',
+    ]);
+  });
 
   it('featureProblems fails when wifi / screen.portrait are missing or required', () => {
     const { featureProblems } = require('../scripts/check-play-manifest.cjs') as { featureProblems: (xml: string) => string[] };
     const f = (n: string, extra: string) => `<uses-feature android:name="android.hardware.${n}"${extra}/>`;
-    expect(featureProblems(`<manifest>${f('wifi', ' android:required="false"')}${f('screen.portrait', ' android:required="false"')}</manifest>`)).toEqual([]);
-    expect(featureProblems(`<manifest>${f('wifi', ' android:required="true"')}${f('screen.portrait', ' android:required="false"')}</manifest>`)).toEqual(['android.hardware.wifi is required=true']);
-    expect(featureProblems(`<manifest>${f('wifi', '')}${f('screen.portrait', ' android:required="false"')}</manifest>`)).toEqual(['android.hardware.wifi is required=true']);
-    expect(featureProblems('<manifest></manifest>')).toHaveLength(2);
+    const off = ' android:required="false"';
+    expect(featureProblems(`<manifest>${f('wifi', off)}${f('screen.portrait', off)}${f('bluetooth', off)}</manifest>`)).toEqual([]);
+    expect(featureProblems(`<manifest>${f('wifi', ' android:required="true"')}${f('screen.portrait', off)}${f('bluetooth', off)}</manifest>`)).toEqual(['android.hardware.wifi is required=true']);
+    expect(featureProblems(`<manifest>${f('wifi', '')}${f('screen.portrait', off)}${f('bluetooth', off)}</manifest>`)).toEqual(['android.hardware.wifi is required=true']);
+    expect(featureProblems(`<manifest>${f('wifi', off)}${f('screen.portrait', off)}${f('bluetooth', '')}</manifest>`)).toEqual(['android.hardware.bluetooth is required=true']);
+    expect(featureProblems('<manifest></manifest>')).toHaveLength(3);
   });
 });

@@ -13,7 +13,7 @@ import { emojiFor } from '@/components/ProductCard';
 import { useUiStore, selectIsOffline } from '@/store/uiStore';
 import { useCartStore } from '@/store/cartStore';
 import { selectIsLoggedIn, useSessionStore } from '@/store/sessionStore';
-import { defaultQtyRules, formatPricePerUnit, formatRs, lineTotal, snapQty } from '@/lib/money';
+import { defaultQtyRules, formatRs, formatUnitPrice, isWeightUnit, lineTotal, showsUnit, snapQty, unitLabel } from '@/lib/money';
 import { formatDate } from '@/lib/format';
 import { errorMessage } from '@/lib/errors';
 import { fewLeftQty } from '@/lib/stock';
@@ -130,7 +130,7 @@ export function ProductPage({ id }: { id: string }) {
     showToast(toggle(p) ? t('product.savedWishlist') : t('product.removedWishlist'));
   };
   const onShare = () => {
-    Share.share({ message: t('product.shareMessage', { name: p.name, price: weight ? formatPricePerUnit(unitPrice, p.unit) : formatRs(unitPrice), link: `${SHARE_BASE}${p.id}` }) }).catch(() => undefined);
+    Share.share({ message: t('product.shareMessage', { name: p.name, price: formatUnitPrice(unitPrice, p.sale_by, p.unit), link: `${SHARE_BASE}${p.id}` }) }).catch(() => undefined);
   };
   const sendReview = async () => {
     const itemId = rd?.can_review.order_item_id;
@@ -214,7 +214,7 @@ export function ProductPage({ id }: { id: string }) {
 
           {/* Price + stock */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <Text size={24} weight={800} color="primary">{weight ? formatPricePerUnit(unitPrice, p.unit) : formatRs(unitPrice)}</Text>
+            <Text size={24} weight={800} color="primary">{formatUnitPrice(unitPrice, p.sale_by, p.unit)}</Text>
             {orig && orig > unitPrice ? <Text size={13} color="textSubtle" style={{ textDecorationLine: 'line-through' }}>{formatRs(orig)}</Text> : null}
             <Badge
               label={!inStock ? t('product.outOfStock') : few != null ? t('product.fewLeft', { n: few }) : t('product.inStock')}
@@ -224,7 +224,7 @@ export function ProductPage({ id }: { id: string }) {
               style={{ paddingHorizontal: 8, paddingVertical: 3 }}
             />
           </View>
-          {weight ? <Text size={12} color="textMuted">{t('product.soldBy', { unit: p.unit })}</Text> : null}
+          {weight ? <Text size={12} color="textMuted">{t('product.soldBy', { unit: unitLabel(p.unit) })}</Text> : null}
           {offline || detail.data?.price_note ? <Text size={11} color="warning" weight={600}>{detail.data?.price_note ?? t('product.priceMayChange')}</Text> : null}
           {p.emi_available ? <Text size={12} weight={700} color="primary">💳 {t('product.emiLine')}</Text> : null}
 
@@ -273,8 +273,8 @@ export function ProductPage({ id }: { id: string }) {
 
           {/* Quantity */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text size={12} weight={700} color="textMuted">{weight ? t('product.weight') : t('product.quantity')}</Text>
-            <QtyStepper qty={qty} unit={weight ? p.unit : undefined} rules={{ ...rules, min: rules.step }} onChange={(n) => setQty(n <= 0 ? rules.min : n)} />
+            <Text size={12} weight={700} color="textMuted">{weight && isWeightUnit(p.unit) ? t('product.weight') : t('product.quantity')}</Text>
+            <QtyStepper qty={qty} unit={showsUnit(p.sale_by, p.unit) ? p.unit : undefined} rules={{ ...rules, min: rules.step }} onChange={(n) => setQty(n <= 0 ? rules.min : n)} />
           </View>
 
           {/* Delivery: only from a POS value; hidden otherwise */}
@@ -295,7 +295,7 @@ export function ProductPage({ id }: { id: string }) {
             <View style={{ gap: 6 }}>
               {p.category_name ? <Text size={12}><Text size={12} color="textMuted">{t('product.categoryLabel')}: </Text>{p.category_name}</Text> : null}
               {p.brand ? <Text size={12}><Text size={12} color="textMuted">{t('product.brandLabel')}: </Text>{p.brand}</Text> : null}
-              <Text size={12}><Text size={12} color="textMuted">{t('product.unitLabel')}: </Text>{p.unit}</Text>
+              <Text size={12}><Text size={12} color="textMuted">{t('product.unitLabel')}: </Text>{unitLabel(p.unit)}</Text>
             </View>
           </Card>
 
@@ -338,7 +338,7 @@ export function ProductPage({ id }: { id: string }) {
                     </View>
                     <View style={{ padding: 8, gap: 2 }}>
                       <Text size={12} weight={700} numberOfLines={2} lineHeightRatio={1.25}>{s.name}</Text>
-                      <Text size={12} weight={800} color="primary">{s.sale_by === 'weight' ? formatPricePerUnit(s.price, s.unit) : formatRs(s.price)}</Text>
+                      <Text size={12} weight={800} color="primary">{formatUnitPrice(s.price, s.sale_by, s.unit)}</Text>
                     </View>
                   </Pressable>
                 ))}

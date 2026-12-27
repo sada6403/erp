@@ -9,6 +9,7 @@ import { initPendingBranchStocksTable } from './services/pendingBranchStocks'
 import { migrateRelease210 } from './services/releaseMigration'
 import { initializeBillingOutbox } from './branchHub/billing'
 import { migrateSupermarketPurchases } from './services/supermarketSchema'
+import { initializeSaleSubmissions } from './services/saleSubmission'
 
 let db: Database.Database
 
@@ -28,7 +29,9 @@ export async function initDatabase(): Promise<void> {
   db = new Database(dbPath)
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
-  db.pragma('synchronous = NORMAL')
+  // A printed/acknowledged local sale needs its WAL commit synchronized.
+  // Keep WAL and the existing timeout; delivery to cloud remains continuous.
+  db.pragma('synchronous = FULL')
 
   // Run schema if DB is fresh
   const tableExists = db.prepare(
@@ -70,6 +73,7 @@ export async function initDatabase(): Promise<void> {
     ON sync_pull_quarantine(table_name, record_id);
   `)
   runMigrations()
+  initializeSaleSubmissions(db)
   initPendingBranchStocksTable(db)
   await migrateRelease210(db,path.join(userDataPath,'backups'),fs.readFileSync(path.join(path.dirname(schemaPath),'migrations/release-2.10.up.sql'),'utf8'))
   const enrollment=path.join(userDataPath,'branch-hub-terminal.json')
@@ -202,6 +206,10 @@ function runMigrations(): void {
     ['customer_orders', 'estimated_delivery_date',  "TEXT"],
     ['customer_orders', 'status_history',           "TEXT"],
     ['customer_orders', 'payment_reference',        "TEXT"],
+    // Agent-assisted ordering (v1.1 M6): who placed the order for whom, and the id of the wallet line that will pay for it.
+    ['customer_orders', 'placed_by_agent_id',       "TEXT"],
+    ['customer_orders', 'on_behalf_of_customer_id', "TEXT"],
+    ['customer_orders', 'wallet_transaction_id',    "TEXT"],
     ['customer_orders', 'invoice_id',               "TEXT"],
     ['invoices', 'source_order_id',                 "TEXT"],
     ['invoices', 'delivery_fee',                    "REAL NOT NULL DEFAULT 0"],
@@ -307,6 +315,8 @@ function runMigrations(): void {
       }
 
       for (const table of ['invoice_items', 'payments', 'credit_ledger']) {
+        // a fresh database has no such table yet (it is created further down): nothing to backfill, and no warning
+        if (!hasTable(table)) continue
         try {
           const rows = db.prepare(`
             SELECT * FROM ${table}
@@ -806,6 +816,27 @@ function runMigrations(): void {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_agents_code_ci ON agents(UPPER(TRIM(code)));
     CREATE INDEX IF NOT EXISTS idx_agents_branch ON agents(branch_id);
+  `)
+
+  // Staff pay record (P6c, staff import). LOCAL ONLY: this table is not in any sync list, so salary / bank / target figures never reach the
+  // cloud or the mobile app, and nothing here is written to a log. Keyed by the agent id the cloud gave the person.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS staff_payroll (
+      agent_id     TEXT PRIMARY KEY,
+      address      TEXT,
+      bank         TEXT,
+      bank_branch  TEXT,
+      account_no   TEXT,
+      basic_salary REAL,
+      total_sales  REAL,
+      target       REAL,
+      completion   REAL,
+      allowances   REAL,
+      traveling    REAL,
+      car_tender   REAL,
+      total_salary REAL,
+      imported_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `)
 
   // Staff/Agent positions — was a bare free-text column on agents.position;
@@ -1735,6 +1766,10 @@ function runMigrations(): void {
     db.exec(`ALTER TABLE smartbuy_wallet_transactions ADD COLUMN invoice_id TEXT REFERENCES invoices(id)`)
   }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_smartbuy_wallet_txn_invoice ON smartbuy_wallet_transactions(invoice_id)`)
+  // Local only: set when the cloud refused this line (it then counts in no balance). See services/walletLedger.ts.
+  if (!hasColumn('smartbuy_wallet_transactions', 'rejected_at')) {
+    db.exec(`ALTER TABLE smartbuy_wallet_transactions ADD COLUMN rejected_at TEXT`)
+  }
 
   // Winner transfer history — a permanent record of every exceptional
   // Super-Admin-approved reassignment, kept separate from chit_members so
@@ -2448,6 +2483,11 @@ function runMigrations(): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_printers_scope_module
       ON printers(branch_id, device_id, assigned_module);
   `)
+  // Thermal printer profile per terminal (additive; old rows use safe defaults).
+  for (const [column, type] of [['paper_width', 'TEXT'], ['chars_per_line', 'INTEGER'], ['feed_lines', 'INTEGER'], ['cut_mode', 'TEXT'], ['render_mode', 'TEXT']]) {
+    const exists = (db.prepare("PRAGMA table_info(printers)").all() as { name: string }[]).some(c => c.name === column)
+    if (!exists) db.exec(`ALTER TABLE printers ADD COLUMN ${column} ${type}`)
+  }
 
   // ── One-time repair: merge duplicate stock rows created by a past sync bug ──
   // NULL warehouse_id defeats UNIQUE(product_id,branch_id,warehouse_id), so a

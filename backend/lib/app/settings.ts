@@ -17,6 +17,9 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   default_branch_id: '',
   download_link: '',
   estimated_delivery_days: '2',
+  // v1.1 C: mobile number(s), comma separated, that get a text when a customer places an order
+  order_alert_phones: '',
+  // M7: the membership fee an agent collects when registering a Smart Buy customer in the field (Rs; edited in the POS Online Store settings)
 }
 
 export async function getSettings(company: AppCompany): Promise<Record<string, string>> {

@@ -2,7 +2,7 @@ import BatchFields from '@/components/shared/BatchFields'
 import ProductVariantBuilder, { type VariantItem } from '@/components/admin/ProductVariantBuilder'
 import FurnitureImportPreview, { type FurnitureImportFile } from '@/components/admin/FurnitureImportPreview'
 import BulkImportWizard from '@/components/admin/BulkImportWizard'
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import PageHeader from '@/components/shared/PageHeader'
 import Modal from '@/components/shared/Modal'
 import NumberInput from '@/components/shared/NumberInput'
@@ -19,6 +19,7 @@ import { useProductsStore } from '@/store/productsStore'
 import { resolveImageSrc } from '@/lib/imageUrl'
 import { canManageAllBranchStock, canManuallyEditBranchStock, DEFAULT_MAIN_BRANCH_ID, isCompanyAdmin as hasCompanyAdminAccess } from '@/lib/branchAccess'
 import { generateEanBarcode, renderBarcodeSvg, playScannerBeep } from '@/lib/barcodeUtils'
+import { canSellLoose, formUnit, saleByForUnit } from '@/lib/productUnits'
 
 type UOMRow = { id?: string; uom_name: string; conversion_factor: number; is_base: boolean; wastage: number }
 type CatalogAudit = {
@@ -43,11 +44,16 @@ const PRODUCT_PAGE_SIZE = 100
 
 export default function ProductsPage() {
   const [showBulkImport,setShowBulkImport]=useState(false)
-  const { products, categories, suppliers, loading, load: loadProducts } = useProductsStore()
+  const { categories, suppliers, load: loadProducts } = useProductsStore()
   const { user: currentUser } = useAuthStore()
   const isCompanyAdmin = hasCompanyAdminAccess(currentUser)
   const canManageAllBranches = canManageAllBranchStock(currentUser)
   const ownBranchId = String(currentUser?.branch?.id || currentUser?.branch_id || '')
+  const [products, setProducts] = useState<Product[]>([])
+  const [loading, setLoading] = useState(true)
+  const [productTotal, setProductTotal] = useState(0)
+  const [brands, setBrands] = useState<string[]>([])
+  const requestRevision = useRef(0)
   const [search, setSearch]         = useState('')
   const [catFilter, setCatFilter]   = useState('')
   const [brandFilter, setBrandFilter] = useState('')
@@ -86,16 +92,22 @@ export default function ProductsPage() {
   // Post-mutation refresh (create/update/delete/import/normalize) always
   // forces a real refetch — only the initial mount below uses the cache.
   const load = async () => {
-    await loadProducts(true)
-    const res = await window.api.products.list({
-      branch_id: branchFilter || undefined,
-      category_id: catFilter || undefined,
-      is_active: true,
-    }) as { success: boolean; data?: Product[]; error?: string }
-    if (res.success && res.data) useProductsStore.setState({ products: res.data })
+    const revision = ++requestRevision.current
+    setLoading(true)
+    try {
+      const res = await window.api.products.list({branch_id:branchFilter || undefined, category_id:catFilter || undefined, is_active:true,
+        search, brand:brandFilter || undefined, limit:PRODUCT_PAGE_SIZE, offset:(page-1)*PRODUCT_PAGE_SIZE})
+      if (revision !== requestRevision.current) return
+      if (!res.success) throw new Error(res.error || 'Cannot load products')
+      setProducts(res.data || []); setProductTotal(res.total || 0); setBrands(res.brands || [])
+    } catch (error) { if (revision === requestRevision.current) toast.error((error as Error).message) }
+    finally { if (revision === requestRevision.current) setLoading(false) }
   }
-
-  useEffect(() => window.api.on?.('products:updated', () => { void load() }), [branchFilter, catFilter])
+  useEffect(() => {
+    const timer = setTimeout(() => { void load() }, search ? 150 : 0)
+    return () => { clearTimeout(timer); requestRevision.current++ }
+  }, [branchFilter, catFilter, brandFilter, search, page])
+  useEffect(() => window.api.on?.('products:updated', () => { void load() }), [branchFilter, catFilter, brandFilter, search, page])
 
   const loadAudit = async () => {
     setAuditLoading(true)
@@ -111,7 +123,7 @@ export default function ProductsPage() {
   }
 
   useEffect(() => {
-    loadProducts() // no force — instant if already cached from a prior visit
+    loadProducts(true, true) // Only load category/supplier masters; product requests are paginated.
     loadAudit()
     window.api.admin.branches.list().then((r: { success: boolean; data?: unknown[] }) => {
       if (r.success && r.data) {
@@ -139,35 +151,9 @@ export default function ProductsPage() {
     return chain.join(' > ')
   }
 
-  useEffect(() => {
-    // When branchFilter changes, fetch products with the target branch so stock reflects that branch!
-    window.api.products.list({ branch_id: branchFilter || undefined, category_id: catFilter || undefined, is_active: true })
-      .then((res: { success: boolean; data?: Product[]; error?: string }) => {
-        if (res.success && res.data) {
-          useProductsStore.setState({ products: res.data })
-        }
-      })
-      .catch((err: unknown) => console.error('Failed to load branch stock:', err))
-  }, [branchFilter, catFilter])
-
-  const brands = useMemo(
-    () => [...new Set(products.map(p => (p as unknown as Record<string,unknown>).brand as string).filter(Boolean))],
-    [products],
-  )
-
-  const filtered = useMemo(() => products.filter(p => {
-    const pr = p as unknown as Record<string,unknown>
-    return (
-      (!search || p.name.toLowerCase().includes(search.toLowerCase()) || p.sku.toLowerCase().includes(search.toLowerCase())) &&
-      (!catFilter || p.category_id === catFilter) &&
-      (!brandFilter || pr.brand === brandFilter)
-    )
-  }), [products, search, catFilter, brandFilter])
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PRODUCT_PAGE_SIZE))
-  const visibleProducts = useMemo(
-    () => filtered.slice((page - 1) * PRODUCT_PAGE_SIZE, page * PRODUCT_PAGE_SIZE),
-    [filtered, page],
-  )
+  const filtered = products
+  const pageCount = Math.max(1, Math.ceil(productTotal / PRODUCT_PAGE_SIZE))
+  const visibleProducts = products
 
   useEffect(() => { setPage(1) }, [search, catFilter, brandFilter, branchFilter])
   useEffect(() => { if (page > pageCount) setPage(pageCount) }, [page, pageCount])
@@ -364,7 +350,7 @@ export default function ProductsPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader title="List Products" subtitle={`${filtered.length} of ${products.length} products`}
+      <PageHeader title="List Products" subtitle={`${productTotal} products`}
         actions={
           <div className="flex gap-2">
             {isCompanyAdmin && selectedIds.size > 0 && (
@@ -567,7 +553,7 @@ export default function ProductsPage() {
           <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t px-6 py-3"
             style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}>
             <p className="text-xs" style={{ color: 'var(--text-3)' }}>
-              Showing {(page - 1) * PRODUCT_PAGE_SIZE + 1}-{Math.min(page * PRODUCT_PAGE_SIZE, filtered.length)} of {filtered.length}
+              Showing {(page - 1) * PRODUCT_PAGE_SIZE + 1}-{Math.min(page * PRODUCT_PAGE_SIZE, productTotal)} of {productTotal}
             </p>
             <div className="flex items-center gap-2">
               <button
@@ -633,7 +619,7 @@ export default function ProductsPage() {
       )}
 
       {/* Permanent Delete Confirmation Modal */}
-      {showBulkImport&&<BulkImportWizard onClose={()=>setShowBulkImport(false)} onImported={()=>{void loadProducts();window.dispatchEvent(new Event('pos:catalog-refresh'))}}/>}
+      {showBulkImport&&<BulkImportWizard onClose={()=>setShowBulkImport(false)} onImported={()=>{void load();window.dispatchEvent(new Event('pos:catalog-refresh'))}}/>}
       {importPreviewFile && <FurnitureImportPreview file={importPreviewFile} initialStrategy={duplicateStrategy} onClose={() => setImportPreviewFile(null)} onConfirm={(reviewId, strategy) => handleImportExcel(strategy, reviewId)} />}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}>
@@ -1269,7 +1255,7 @@ const COMMON_UNITS = [
   { value: 'g', label: 'Gram (கிராம் - g)' },
   { value: 'l', label: 'Litre (லீற்றர் - L)' },
   { value: 'ml', label: 'Millilitre (மில்லி - ml)' },
-  { value: 'packet', label: 'Packet (பாக்கெட்)' },
+  { value: 'packet', label: 'Pack / Packet (பாக்கெட்)' },
   { value: 'box', label: 'Box (பெட்டி)' },
   { value: 'bottle', label: 'Bottle (போத்தல்)' },
   { value: 'can', label: 'Can (ரின்)' },
@@ -1329,9 +1315,11 @@ function ProductForm({ product, categories, suppliers, stockBranchId, stockScope
   const [stockReason, setStockReason] = useState('')
 
   const isKnownUnit = (u?: string) => COMMON_UNITS.some(c => c.value === (u || '').toLowerCase())
-  const initialUnit = (product?.unit || 'pcs').toLowerCase()
+  const initialUnit = formUnit(product?.unit)
   const [selectedUnit, setSelectedUnit] = useState<string>(isKnownUnit(initialUnit) ? initialUnit : 'custom')
   const [customUnit, setCustomUnit] = useState<string>(isKnownUnit(initialUnit) ? '' : (product?.unit || ''))
+
+  const unitInUse = selectedUnit === 'custom' ? (customUnit.trim() || 'custom') : selectedUnit
 
   const barcodeInputRef = useRef<HTMLInputElement>(null)
   const [isScanning, setIsScanning] = useState(false)
@@ -1411,7 +1399,7 @@ function ProductForm({ product, categories, suppliers, stockBranchId, stockScope
     if (product) {
       if (product.discount_pct !== undefined) setDiscountPct(product.discount_pct)
       if (product.unit) {
-        const u = product.unit.toLowerCase()
+        const u = formUnit(product.unit)
         if (isKnownUnit(u)) {
           setSelectedUnit(u)
           setCustomUnit('')
@@ -1512,6 +1500,7 @@ function ProductForm({ product, categories, suppliers, stockBranchId, stockScope
         opening_batch:!product&&form.product_type==='simple'&&Object.values(openingBatch).some(Boolean)?{...openingBatch,quantity:stockQty,cost_price:Number(form.cost_price||0),branch_id:String(branchId)}:undefined,
         name:                   form.name.trim(),
         unit:                   finalUnit,
+        sale_by:                canSellLoose(finalUnit) ? form.sale_by : 'normal',
         min_stock_level:        form.alert_qty,
         discount_pct:           discountPct,
         not_for_sale:           form.not_for_sale ? 1 : 0,
@@ -1797,15 +1786,17 @@ function ProductForm({ product, categories, suppliers, stockBranchId, stockScope
               )}
             </div>
 
-            {/* Row 2b: Unit of Measure & Brand */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {/* Row 2b: Unit of Measure, Sold By & Brand */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
                 <label className="label">Unit of Measure (அளவீட்டு அலகு) <span className="text-red-400">*</span></label>
                 <select
+                  aria-label="Unit of measure"
                   value={selectedUnit}
                   onChange={e => {
                     const val = e.target.value
                     setSelectedUnit(val)
+                    setForm(p => ({ ...p, sale_by: saleByForUnit(val === 'custom' ? customUnit || 'custom' : val, p.sale_by) }))
                     if (val !== 'custom') {
                       setUoms([{ uom_name: val, conversion_factor: 1, is_base: true, wastage: 0 }])
                     }
@@ -1821,12 +1812,32 @@ function ProductForm({ product, categories, suppliers, stockBranchId, stockScope
                     value={customUnit}
                     onChange={e => {
                       setCustomUnit(e.target.value)
+                      if (!canSellLoose(e.target.value || 'custom')) setForm(p => ({ ...p, sale_by: 'normal' }))
                       setUoms([{ uom_name: e.target.value, conversion_factor: 1, is_base: true, wastage: 0 }])
                     }}
                     placeholder="Enter custom unit (e.g. roll, pack)..."
                     className="input mt-1.5 text-xs"
                   />
                 )}
+              </div>
+
+              <div>
+                <label className="label">Sold By (விற்பனை முறை)</label>
+                <select
+                  aria-label="Sold by"
+                  value={canSellLoose(unitInUse) ? form.sale_by : 'normal'}
+                  onChange={f('sale_by')}
+                  disabled={!canSellLoose(unitInUse)}
+                  className="input"
+                >
+                  <option value="normal">Whole items (pcs / pack)</option>
+                  <option value="weight">Loose, by measure (kg, L, ml…)</option>
+                </select>
+                <p className="text-[11px] mt-1" style={{ color: 'var(--text-3)' }}>
+                  {canSellLoose(unitInUse) && form.sale_by === 'weight'
+                    ? `Selling price is per 1 ${unitInUse}. The app lets customers order decimal quantities.`
+                    : 'Sold in whole numbers.'}
+                </p>
               </div>
 
               <div>

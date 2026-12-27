@@ -5005,6 +5005,54 @@ describe('SmartBuy QA', () => {
     expect(Number(savedMember.credit_balance)).toBe(0)
   })
 
+  it('98. v1.1 B — a Super Admin can approve a winner\'s unused prize voucher into the wallet: voucher voided, draw_prize ledger credit, wallet balance, claim_status; never twice, never for a spent voucher, never for a manager', async () => {
+    setSession(mgrA)
+    const schemeRes = await createSchemeViaTemplate({
+      name: 'QA Prize To Wallet', branch_id: BR_A, product_id: PROD1, member_count: 1, cycle_count: 1,
+      min_members: 1, chit_value: 60000, contribution_amount: 60000,
+    })
+    expect(schemeRes.success).toBe(true)
+    const w1 = await call('chits:members:add', schemeRes.data.id, { customer_name: 'Prize Wallet Winner', customer_phone: '0771196101', agent_id: AGENT_REG })
+    expect((await call('chits:contributions:record', w1.data.id, { amount: 60000, method: 'cash', cycle_no: 1 })).success).toBe(true)
+    setSession(SUPER_ADMIN)
+    const draw = await call('chits:draws:conduct', schemeRes.data.id, 1, { reason: 'QA prize to wallet' })
+    expect(draw.success, JSON.stringify(draw)).toBe(true)
+    const winnerId = String(draw.data.winnerMemberIds[0])
+    const member = () => db.prepare('SELECT voucher_id, claim_status, wallet_credit_created, customer_id FROM chit_members WHERE id=?').get(winnerId) as any
+    const before = member()
+    const voucher = () => db.prepare('SELECT status, balance FROM coupons WHERE id=?').get(before.voucher_id) as any
+    expect(voucher().status).toBe('active')
+    const value = Number(voucher().balance)
+    expect(value).toBeGreaterThan(0)
+
+    // a manager cannot approve it
+    setSession(mgrA)
+    expect((await call('chits:members:creditPrizeToWallet', winnerId)).success).toBe(false)
+    expect(voucher().status).toBe('active')
+
+    setSession(SUPER_ADMIN)
+    const ok = await call('chits:members:creditPrizeToWallet', winnerId, 'approved in QA')
+    expect(ok.success).toBe(true)
+    expect(ok.data.amount).toBe(value)
+    expect(voucher().status).toBe('void')
+    expect(member().claim_status).toBe('wallet_credited')
+    expect(Number(member().wallet_credit_created)).toBe(value)
+    const wallet = db.prepare('SELECT balance FROM smartbuy_wallet WHERE customer_id=?').get(before.customer_id) as any
+    expect(Number(wallet.balance)).toBe(value)
+    const ledger = db.prepare(`SELECT transaction_type, amount, source, balance_after FROM smartbuy_wallet_transactions WHERE customer_id=? AND source='draw_prize'`).all(before.customer_id) as any[]
+    expect(ledger).toHaveLength(1)
+    expect(ledger[0]).toMatchObject({ transaction_type: 'credit', amount: value, balance_after: value })
+    // the ledger line is queued before the wallet row so the cloud can compute the balance from the lines
+    const queued = db.prepare(`SELECT table_name FROM sync_queue WHERE record_id IN (SELECT id FROM smartbuy_wallet_transactions WHERE customer_id=? AND source='draw_prize' UNION SELECT id FROM smartbuy_wallet WHERE customer_id=?) ORDER BY rowid`).all(before.customer_id, before.customer_id) as any[]
+    expect(queued.map(q => q.table_name)).toEqual(['smartbuy_wallet_transactions', 'smartbuy_wallet'])
+    // once only; nothing else may undo or move it
+    const again = await call('chits:members:creditPrizeToWallet', winnerId)
+    expect(again.success).toBe(false)
+    expect(Number((db.prepare('SELECT balance FROM smartbuy_wallet WHERE customer_id=?').get(before.customer_id) as any).balance)).toBe(value)
+    expect((await call('chits:members:extendClaim', winnerId, '2027-01-31', 'more time')).success).toBe(false)
+    expect((await call('chits:members:recordRedemption', winnerId, { product_id: PROD1, quantity: 1 })).success).toBe(false)
+  })
+
   it('SUMMARY: print all findings', () => {
     console.log('\n\n=== QA FINDINGS SUMMARY ===')
     if (findings.length === 0) console.log('No findings recorded by inline checks.')

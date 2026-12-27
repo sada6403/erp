@@ -5,7 +5,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 // 403 FORBIDDEN for an account that is not on the sales hierarchy: the app uses that to hide the Team area.
-export const GET = appRoute({ auth: 'user', roles: ['agent'] }, async c => {
+export const GET = appRoute({ auth: 'user', roles: ['agent'], feature: 'team_view' }, async c => {
   const { company, user, req } = need(c)
   const scope = await requireScope(company, user)
   const period = parsePeriod(req.nextUrl.searchParams.get('period'))

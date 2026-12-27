@@ -191,7 +191,6 @@ describe('checkout and orders', () => {
 
   it('SHOP-04 bank-transfer order: payment reference stored, unpaid, in POS; slip image upload is SLIP-01 in join-slip.integration.test.ts', async () => {
     await scenario('SHOP-04', 'Bank transfer order + slip reference', async () => {
-      await sleep(1100) // local dev runs without SYNC_PULL_OVERLAP_MINUTES: an order in the same DB second as the previous pull cursor would be skipped
       const items = [{ product_id: seed.product_ids[1], quantity: 1 }]
       const address_ = address('B')
       const o = await api.post('/orders', { items, branch_id: seed.branches.main, address: address_, payment_method: 'bank_transfer', payment_reference: 'SLIP-REF-12345' }, { token: A, headers: { 'idempotency-key': randomUUID() } })
@@ -381,7 +380,6 @@ describe('reverse: POS -> app', () => {
 describe('cancel', () => {
   it('SHOP-12 customer cancels a pending order -> cloud cancelled, POS sees it; cannot cancel again / after dispatch', async () => {
     await scenario('SHOP-12', 'Cancel order in app', async () => {
-      await sleep(1100) // same-second cursor note as SHOP-04
       const items = [{ product_id: seed.product_ids[1], quantity: 1 }]
       const o = await api.post('/orders', { items, branch_id: seed.branches.main, address: address('C'), payment_method: 'cod' }, { token: A, headers: { 'idempotency-key': randomUUID() } })
       expect(o.status, JSON.stringify(o.json)).toBe(201)

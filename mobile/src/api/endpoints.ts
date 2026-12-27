@@ -3,6 +3,7 @@ import type { AxiosInstance } from 'axios';
 import type { OkResponse } from '@contracts/common';
 import type { CollectionsTodayResponse, CreateCollectionRequest, CreateCollectionResponse, ReceiptDto } from '@contracts/collections';
 import type { StatusResponse, WatermarkResponse } from '@contracts/status';
+import type { RegisterMemberRequest, RegisterMemberResponse, RegistrationBillPreview, RegistrationReceipt, StaffRegistrationsResponse } from '@contracts/memberRegistration';
 import type { CompanyProfileResponse } from '@contracts/company';
 import type {
   ChangePasswordRequest,
@@ -69,12 +70,18 @@ import type {
   OpenSchemesResponse,
   StatementResponse,
   WalletResponse,
+  WalletOtpResponse,
   WalletTransactionsResponse,
 } from '@contracts/smartbuy';
 import type {
   AgentDashboardResponse,
   AgentDeliveriesResponse,
   AgentMemberDetailDto,
+  MemberBillsResponse,
+  MemberCyclesResponse,
+  MemberDrawsResponse,
+  MemberProfileDto,
+  MemberWalletResponse,
   AgentMembersResponse,
   AgentSchemesResponse,
   CommissionResponse,
@@ -92,7 +99,9 @@ import type {
   VisitReportResponse,
   VisitsTodayResponse,
 } from '@contracts/staff';
+import type { ReportGroupBy, ReportPreset, StaffReportResponse } from '@contracts/staffReport';
 import type { AgentBillDto } from './localTypes';
+import type { ProxyOrderRequest, ProxyOrdersResponse, ProxySessionDto, ProxyVerifyRequest } from '@contracts/agent';
 import { getClient } from './instance';
 
 /**
@@ -182,6 +191,9 @@ export const notificationApi = {
   settings: () => get<NotificationSettingsDto>('/me/notification-settings'),
   saveSettings: async (body: NotificationSettingsDto) =>
     (await c().put<NotificationSettingsDto>('/me/notification-settings', body)).data,
+  /** SMS opt-out: no SMS reminders, winner news or announcements. Delivery codes, bills, order updates and receipts still come. */
+  smsOptOut: () => get<{ opted_out: boolean }>('/me/sms-optout'),
+  saveSmsOptOut: async (opted_out: boolean) => (await c().put<{ opted_out: boolean }>('/me/sms-optout', { opted_out })).data,
 };
 
 /** Smart Buy v1.0: read-only for members; agents (and later customers) submit join requests the branch approves. */
@@ -191,6 +203,8 @@ export const smartbuyApi = {
   statement: (schemeId: string) => get<StatementResponse>(`/smartbuy/me/schemes/${encodeURIComponent(schemeId)}/statement`),
   draws: (schemeId: string) => get<DrawsResponse>(`/smartbuy/me/schemes/${encodeURIComponent(schemeId)}/draws`),
   wallet: () => get<WalletResponse>('/wallet'),
+  // v1.1 B: texts a 6-digit code to the customer's own mobile; it must come back as `wallet_otp` on the order that spends the wallet
+  walletSpendOtp: () => post<WalletOtpResponse>('/wallet/spend-otp', {}),
   walletTransactions: () => get<WalletTransactionsResponse>('/wallet/transactions'),
   joinRequests: (cursor?: string) => get<JoinRequestsResponse>('/smartbuy/join-requests', { cursor }),
   agentLookup: (code: string) => get<AgentLookupResponse>('/smartbuy/agents/lookup', { code }),
@@ -206,6 +220,8 @@ export const staffApi = {
   createVisit: (body: CreateVisitRequest) => post<CreateVisitResponse>('/visits', body, { 'Idempotency-Key': body.client_event_id }),
   visitReport: (period?: string) => get<VisitReportResponse>('/visits/report', { period }),
   detail: (staffId: string, period?: string) => get<StaffDetailResponse>(`/staff/${encodeURIComponent(staffId)}/detail`, { period }),
+  report: (range: ReportPreset, groupBy: ReportGroupBy) => get<StaffReportResponse>('/staff/report', { range, group_by: groupBy }),
+  registrations: (range: ReportPreset) => get<StaffRegistrationsResponse>('/staff/registrations', { range }),
 };
 
 /** Smart Buy cash collection. The server re-validates scope, the due and the receipt number; a replay with the same client_event_id returns the stored row. */
@@ -216,10 +232,27 @@ export const collectionsApi = {
 };
 
 export const agentApi = {
+  // M7: register a Smart Buy customer in the field and take the membership fee (one call; idempotent on client_event_id)
+  registerCheck: (body: Omit<RegisterMemberRequest, 'payment_collected'>) => post<RegistrationBillPreview>('/agent/registrations/check', body),
+  registerMember: (body: RegisterMemberRequest) => post<RegisterMemberResponse>('/agent/registrations', body),
+  registrationReceipt: (id: string) => get<RegistrationReceipt>(`/agent/registrations/${encodeURIComponent(id)}/receipt`),
   dashboard: () => get<AgentDashboardResponse>('/agent/dashboard'),
   schemes: () => get<AgentSchemesResponse>('/agent/schemes'),
   members: (cursor?: string) => get<AgentMembersResponse>('/agent/members', { cursor }),
   member: (id: string) => get<AgentMemberDetailDto>(`/agent/members/${encodeURIComponent(id)}`),
+  memberProfile: (id: string) => get<MemberProfileDto>(`/agent/members/${encodeURIComponent(id)}/profile`),
+  memberCycles: (id: string) => get<MemberCyclesResponse>(`/agent/members/${encodeURIComponent(id)}/cycles`),
+  memberWallet: (id: string) => get<MemberWalletResponse>(`/agent/members/${encodeURIComponent(id)}/wallet`),
+  memberBills: (id: string, cursor?: string) => get<MemberBillsResponse>(`/agent/members/${encodeURIComponent(id)}/bills`, { cursor }),
+  memberDraws: (id: string) => get<MemberDrawsResponse>(`/agent/members/${encodeURIComponent(id)}/draws`),
+  // Buy for customer (v1.1 M6): verify NIC + mobile, then quote / order inside the returned session.
+  proxyStart: (memberId: string, body: ProxyVerifyRequest) => post<ProxySessionDto>(`/agent/members/${encodeURIComponent(memberId)}/proxy-session`, body),
+  proxyQuote: (sessionId: string, body: QuoteRequest) => post<QuoteResponse>(`/agent/proxy/${encodeURIComponent(sessionId)}/quote`, body),
+  proxyOrder: (sessionId: string, body: ProxyOrderRequest, idempotencyKey: string) =>
+    post<CreateOrderResponse>(`/agent/proxy/${encodeURIComponent(sessionId)}/orders`, body, { 'Idempotency-Key': idempotencyKey }),
+  proxyWalletOtp: (sessionId: string) => post<WalletOtpResponse>(`/agent/proxy/${encodeURIComponent(sessionId)}/wallet-otp`, {}),
+  proxyEnd: async (sessionId: string) => { await c().delete(`/agent/proxy/${encodeURIComponent(sessionId)}`); },
+  memberProxyOrders: (memberId: string) => get<ProxyOrdersResponse>(`/agent/members/${encodeURIComponent(memberId)}/proxy-orders`),
   commission: (month?: string) => get<CommissionResponse>('/agent/commission', { month }),
   deliveries: () => get<AgentDeliveriesResponse>('/agent/deliveries'),
   deliveryStatus: (id: string, body: DeliveryStatusRequest) =>

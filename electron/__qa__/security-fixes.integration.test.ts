@@ -105,6 +105,7 @@ beforeAll(async () => {
   const { registerAuthHandlers } = await import('../ipc/auth')
   const { registerInvoiceHandlers } = await import('../ipc/invoices')
   const { registerReturnHandlers } = await import('../ipc/returns')
+  const { registerReportHandlers } = await import('../ipc/reports')
   const { registerBranchTransferHandlers } = await import('../ipc/branchTransfers')
   const { registerNotificationHandlers } = await import('../ipc/notifications')
   registerBatchHandlers()
@@ -120,6 +121,7 @@ beforeAll(async () => {
   registerAuthHandlers(fakeIpcMain)
   registerInvoiceHandlers(fakeIpcMain)
   registerReturnHandlers()
+  registerReportHandlers()
   registerBranchTransferHandlers(fakeIpcMain)
   registerNotificationHandlers()
 })
@@ -277,6 +279,137 @@ describe('Security audit regression — cross-branch / IDOR fixes', () => {
     })
     expect(overpayment.success).toBe(false)
     expect((db.prepare('SELECT due_balance FROM suppliers WHERE id=?').get(SUPPLIER1) as { due_balance: number }).due_balance).toBe(7500)
+  })
+
+  it('AUD-014 replays a supplier payment operation without applying it twice', async () => {
+    setSession(admin)
+    const supplierId = 'remediation-payment'
+    seedSupplier(supplierId)
+    db.prepare('UPDATE suppliers SET due_balance=1000 WHERE id=?').run(supplierId)
+    const data = { request_id: 'pay-remediation-001', amount: 200, payment_method: 'cash', payment_date: '2026-11-01' }
+    const first = await call('admin:suppliers:payDue', supplierId, data)
+    const retry = await call('admin:suppliers:payDue', supplierId, data)
+    expect(first.success).toBe(true)
+    expect(retry.data).toEqual(first.data)
+    expect((await call('admin:suppliers:payDue',supplierId,{...data,request_id:data.request_id.toUpperCase()})).data).toEqual(first.data)
+    expect((await call('admin:suppliers:payDue',supplierId,{...data,request_id:'x'.repeat(37)})).success).toBe(false)
+    expect(db.prepare('SELECT due_balance FROM suppliers WHERE id=?').get(supplierId)).toEqual({ due_balance: 800 })
+    expect((await call('admin:suppliers:payDue', supplierId, { ...data, amount: 300 })).success).toBe(false)
+  })
+
+  it('AUD-016 persists extended supplier contact fields from create', async () => {
+    setSession(admin)
+    const result = await call('admin:suppliers:create', { name: 'Remediation full supplier', business_name: 'Supplier Ltd', city: 'Colombo', pay_terms: '30 days', landline: '0112345678' })
+    expect(result.success).toBe(true)
+    expect(db.prepare('SELECT business_name,city,pay_terms,landline FROM suppliers WHERE id=?').get(result.data.id)).toEqual({ business_name: 'Supplier Ltd', city: 'Colombo', pay_terms: '30 days', landline: '0112345678' })
+  })
+
+  it('AUD-017 refuses calculated supplier balances through profile update', async () => {
+    setSession(admin)
+    seedSupplier('remediation-profile')
+    expect((await call('admin:suppliers:update', 'remediation-profile', { due_balance: 999, credit_balance: 50 })).success).toBe(false)
+    expect(db.prepare('SELECT due_balance FROM suppliers WHERE id=?').get('remediation-profile')).toEqual({ due_balance: 0 })
+  })
+
+  it('AUD-023 pages beyond 200 supplier payments without dropping tied-date records', async () => {
+    setSession(admin)
+    seedSupplier('remediation-history')
+    const insert=db.prepare("INSERT INTO supplier_payments(id,supplier_id,amount,payment_method,payment_date,balance_before,balance_after) VALUES(?,'remediation-history',1,'cash','2026-11-01',1,0)")
+    db.transaction(()=>{for(let i=0;i<201;i++)insert.run('history-'+String(i).padStart(4,'0'))})()
+    const first=await call('admin:suppliers:payments','remediation-history')
+    expect(first.data).toHaveLength(200)
+    expect(first.next_cursor).toBeTruthy()
+    const next=await call('admin:suppliers:payments','remediation-history',{cursor:first.next_cursor})
+    expect(next.data).toHaveLength(1)
+    expect(new Set([...first.data,...next.data].map((row:any)=>row.id)).size).toBe(201)
+  })
+
+  it('AUD-012 computes profit from tax-exclusive revenue net of partial sale returns', async () => {
+    setSession(admin)
+    const previousSettings=sharedStoreData.app_settings
+    sharedStoreData.app_settings={business_type:'supermarket'}
+    seedUser('remediation-profit-cashier',BR_A)
+    seedProduct('remediation-profit-product',100)
+    try {
+      db.prepare(`INSERT INTO invoices(id,invoice_number,branch_id,cashier_id,status,bill_type,subtotal,tax_amount,total_amount,paid_amount,due_amount)
+        VALUES('remediation-profit','PROFIT-TEST',?,'remediation-profit-cashier','completed','RETAIL',200,30,230,230,0)`).run(BR_A)
+      db.prepare(`INSERT INTO invoice_items(id,invoice_id,product_id,quantity,unit_price,tax_amount,line_total)
+        VALUES('remediation-profit-line','remediation-profit','remediation-profit-product',2,100,30,230)`).run()
+      db.prepare(`INSERT INTO product_batches(id,product_id,branch_id,batch_number,quantity,cost_price)
+        VALUES('remediation-profit-batch','remediation-profit-product',?,'PROFIT-BATCH',1,70)`).run(BR_A)
+      db.prepare(`INSERT INTO sale_batch_allocations(id,invoice_id,invoice_item_id,product_id,batch_id,branch_id,quantity,returned_quantity,unit_cost,unit_selling_price,cost_known)
+        VALUES('remediation-profit-allocation','remediation-profit','remediation-profit-line','remediation-profit-product','remediation-profit-batch',?,2,1,70,100,1)`).run(BR_A)
+      db.prepare(`INSERT INTO returns(id,invoice_id,reason,total_refund,refund_method,status) VALUES('remediation-profit-return','remediation-profit','Test',115,'cash','completed')`).run()
+      db.prepare(`INSERT INTO return_items(id,return_id,product_id,invoice_item_id,quantity,unit_price)
+        VALUES('remediation-profit-return-line','remediation-profit-return','remediation-profit-product','remediation-profit-line',1,115)`).run()
+      const report=await call('reports:advancedSummary',{cashierId:'remediation-profit-cashier'})
+      expect(report.success).toBe(true)
+      expect(report.data.summary.profit).toBe(30)
+      expect(report.data.productSales.find((row:any)=>row.sku==='remediation-profit-product').gross_profit).toBe(30)
+      expect(report.data.periodProfitLoss[0].gross_profit).toBe(30)
+      db.prepare("DELETE FROM sale_batch_allocations WHERE id='remediation-profit-allocation'").run()
+      const incomplete=await call('reports:advancedSummary',{cashierId:'remediation-profit-cashier'})
+      expect(incomplete.data.summary.profit).toBeNull()
+      expect(incomplete.data.summary.unknown_cost_qty).toBe(1)
+      expect(incomplete.data.productSales[0].gross_profit).toBeNull()
+      expect(incomplete.data.periodProfitLoss[0].gross_profit).toBeNull()
+      db.prepare("UPDATE invoices SET status='cancelled' WHERE id='remediation-profit'").run()
+      const cancelled=await call('reports:advancedSummary',{cashierId:'remediation-profit-cashier'})
+      expect(cancelled.data.summary.cogs).toBe(0)
+      expect(cancelled.data.summary.unknown_cost_qty).toBe(0)
+      expect(cancelled.data.productSales[0].gross_profit).toBe(0)
+      db.prepare("UPDATE invoices SET status='completed' WHERE id='remediation-profit'").run()
+      sharedStoreData.app_settings={business_type:'furniture'}
+      const estimate=await call('reports:advancedSummary',{cashierId:'remediation-profit-cashier'})
+      expect(estimate.data.summary.cost_basis).toBe('current_product_cost_estimate')
+      expect(estimate.data.summary.profit).toBe(30)
+    } finally { sharedStoreData.app_settings=previousSettings }
+  })
+
+  it('AUD-013 rolls normal checkout back when its invoice outbox cannot be saved', async()=>{
+    setSession(admin)
+    seedProduct('remediation-atomic-sale',100)
+    db.prepare("INSERT INTO stocks(id,product_id,branch_id,quantity) VALUES('remediation-atomic-sale-stock','remediation-atomic-sale',?,5)").run(BR_A)
+    db.exec("CREATE TRIGGER reject_invoice_queue BEFORE INSERT ON sync_queue WHEN NEW.table_name='invoices' BEGIN SELECT RAISE(ABORT,'invoice outbox failed'); END")
+    try {
+      const result=await call('invoices:create',{branch_id:BR_A,bill_type:'RETAIL',items:[{product_id:'remediation-atomic-sale',quantity:1,unit_price:100,discount_pct:0}],subtotal:100,discount_amount:0,tax_amount:0,total_amount:100,paid_amount:100,payments:[{method:'cash',amount:100}]})
+      expect(result.success).toBe(false)
+      expect(db.prepare("SELECT quantity FROM stocks WHERE id='remediation-atomic-sale-stock'").get()).toEqual({quantity:5})
+      expect(db.prepare("SELECT COUNT(*) n FROM invoice_items WHERE product_id='remediation-atomic-sale'").get()).toEqual({n:0})
+    } finally {db.exec('DROP TRIGGER reject_invoice_queue')}
+  })
+
+  it('replays an accepted checkout without duplicate stock, payment or invoice writes', async () => {
+    setSession(admin)
+    seedProduct('stable-checkout-product',100)
+    db.prepare("INSERT INTO stocks(id,product_id,branch_id,quantity) VALUES('stable-checkout-stock','stable-checkout-product',?,5)").run(BR_A)
+    const payload = {request_id:'stable-checkout-request-01',branch_id:BR_A,bill_type:'RETAIL',items:[{product_id:'stable-checkout-product',quantity:1,unit_price:100,discount_pct:0}],subtotal:100,discount_amount:0,tax_amount:0,total_amount:100,paid_amount:100,payments:[{method:'cash',amount:100}]}
+    const first = await call('invoices:create',payload)
+    expect(first.success,first.error).toBe(true)
+    // A replay returns the original receipt even after the live price changes.
+    db.prepare("UPDATE products SET selling_price=120 WHERE id='stable-checkout-product'").run()
+    const replay = await call('invoices:create',payload)
+    expect(replay).toEqual(first)
+    expect(db.prepare("SELECT quantity FROM stocks WHERE id='stable-checkout-stock'").get()).toEqual({quantity:4})
+    expect(db.prepare('SELECT COUNT(*) n FROM payments WHERE invoice_id=?').get(first.data.id)).toEqual({n:1})
+    expect(db.prepare("SELECT COUNT(*) n FROM invoice_items WHERE product_id='stable-checkout-product'").get()).toEqual({n:1})
+    const changed = await call('invoices:create',{...payload,paid_amount:200})
+    expect(changed.success).toBe(false)
+    expect(changed.error).toContain('reused')
+  })
+
+  it('rolls checkout and its outbox back if its durable retry receipt fails', async () => {
+    setSession(admin)
+    seedProduct('failed-receipt-product',100)
+    db.prepare("INSERT INTO stocks(id,product_id,branch_id,quantity) VALUES('failed-receipt-stock','failed-receipt-product',?,5)").run(BR_A)
+    db.exec("CREATE TRIGGER reject_sale_receipt BEFORE INSERT ON local_sale_submissions BEGIN SELECT RAISE(ABORT,'sale receipt failed'); END")
+    try {
+      const result = await call('invoices:create',{request_id:'failed-checkout-request-01',branch_id:BR_A,bill_type:'RETAIL',items:[{product_id:'failed-receipt-product',quantity:1,unit_price:100,discount_pct:0}],subtotal:100,discount_amount:0,tax_amount:0,total_amount:100,paid_amount:100,payments:[{method:'cash',amount:100}]})
+      expect(result.success).toBe(false)
+      expect(db.prepare("SELECT quantity FROM stocks WHERE id='failed-receipt-stock'").get()).toEqual({quantity:5})
+      expect(db.prepare("SELECT COUNT(*) n FROM invoices WHERE id='failed-checkout-request-01'").get()).toEqual({n:0})
+      expect(db.prepare("SELECT COUNT(*) n FROM sync_queue WHERE table_name='invoices' AND record_id='failed-checkout-request-01'").get()).toEqual({n:0})
+    } finally { db.exec('DROP TRIGGER reject_sale_receipt') }
   })
 
   it('admin:suppliers:restore reactivates a soft-deleted supplier', async () => {

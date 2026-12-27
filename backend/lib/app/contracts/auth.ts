@@ -98,6 +98,8 @@ export interface ForgotResetRequest {
 
 export interface MeResponse extends AuthUser {
   modules: { smartbuy: boolean; installments: boolean }
+  /** Features this person can use right now (P6b). Everything is on unless an admin switched it off. Missing on an older server = all on. */
+  features?: string[]
 }
 export interface UpdateMeRequest {
   name?: string

@@ -6,6 +6,8 @@ import { pool, tenantPool } from '../db'
 import { ensureTenantCompatibility } from '../auth'
 import { rateLimit } from '../rateLimit'
 import type { AppRole } from './contracts/common'
+import type { FeatureKey } from './features'
+import { assertFeature } from './featureLib'
 import { AppHttpError, fail, handleError, originOf, parseJson, readJson } from './http'
 
 export type AppCompany = {
@@ -168,6 +170,8 @@ type Opts = {
   roles?: AppRole[]
   limiter?: keyof typeof appLimiters
   allowPasswordChangePending?: boolean
+  /** Feature switch (P6b): 403 FEATURE_OFF when this feature is off for the person or their role. */
+  feature?: FeatureKey
 }
 
 /** Standard pipeline: rate limit -> App Key -> JWT/role -> handler. Errors map to {error:{code,message}}. */
@@ -190,6 +194,7 @@ export function appRoute(
       const mode = opts.auth ?? 'user'
       if (mode === 'user') {
         user = await requireAppUser(req, company, opts.roles, { allowPasswordChangePending: opts.allowPasswordChangePending })
+        if (opts.feature) await assertFeature(company.tp, user, opts.feature)
       } else if (mode === 'optional' && req.headers.get('authorization')) {
         try { user = await requireAppUser(req, company, undefined, { allowPasswordChangePending: true }) } catch { user = null }
       }

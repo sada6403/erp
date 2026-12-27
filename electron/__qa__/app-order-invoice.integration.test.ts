@@ -187,6 +187,86 @@ describe('Convert app order to invoice', () => {
     expect(order.status).toBe('ready_for_delivery')
   })
 
+  // What the cloud is sent about the order when it is invoiced (the outbox row for customer_orders).
+  const queuedOrder = (orderId: string) => {
+    const rows = db.prepare(`SELECT payload FROM sync_queue WHERE table_name='customer_orders' AND record_id=?`).all(orderId) as { payload: string }[]
+    expect(rows).toHaveLength(1)
+    return JSON.parse(rows[0].payload) as Record<string, unknown>
+  }
+
+  it('a shipped order is invoiced without moving its status, and only id, invoice_id and released_by are sent to the cloud', async () => {
+    sharedStoreData.app_settings = {}
+    seedStockedProduct('ao-ks-p1', 50, [{ qty: 10, cost: 30, date: '2026-01-01' }])
+    seedAppOrder('ao-ks-o1', 'ao-ks-p1', 2, 45, { status: 'dispatched' })
+    // The delivery agent has moved the order on in the cloud; this PC still has the older local copy.
+    const res = await call('orders:convertToInvoice', 'ao-ks-o1')
+    expect(res.success).toBe(true)
+
+    const order = db.prepare('SELECT status, invoice_id FROM customer_orders WHERE id=?').get('ao-ks-o1') as any
+    expect(order.invoice_id).toBe(res.data.id)
+    expect(order.status).toBe('dispatched') // not pulled back to ready_for_delivery
+    expect(stockOf('ao-ks-p1')).toBe(8) // but the stock is taken
+
+    const sent = queuedOrder('ao-ks-o1')
+    expect(Object.keys(sent).sort()).toEqual(['id', 'invoice_id', 'released_by'])
+    expect(sent.id).toBe('ao-ks-o1')
+    expect(sent.invoice_id).toBe(res.data.id)
+    expect(sent).not.toHaveProperty('status')
+    expect(sent).not.toHaveProperty('payment_status')
+  })
+
+  it('an order that has not shipped is invoiced to ready_for_delivery and that status is sent to the cloud', async () => {
+    sharedStoreData.app_settings = {}
+    seedStockedProduct('ao-ks-p2', 50, [{ qty: 10, cost: 30, date: '2026-01-01' }])
+    seedAppOrder('ao-ks-o2', 'ao-ks-p2', 1, 45, { status: 'confirmed' })
+    const res = await call('orders:convertToInvoice', 'ao-ks-o2')
+    expect(res.success).toBe(true)
+    expect((db.prepare('SELECT status FROM customer_orders WHERE id=?').get('ao-ks-o2') as any).status).toBe('ready_for_delivery')
+    const sent = queuedOrder('ao-ks-o2')
+    expect(sent.status).toBe('ready_for_delivery')
+    expect(sent.invoice_id).toBe(res.data.id)
+  })
+
+  const walletOf = () => db.prepare(`SELECT id, balance FROM smartbuy_wallet WHERE customer_id='ao-cust'`).get() as { id: string; balance: number } | undefined
+  const queueOrder = (table: string) => (db.prepare(`SELECT table_name, record_id FROM sync_queue WHERE table_name IN ('smartbuy_wallet_transactions','smartbuy_wallet','payments') ORDER BY rowid`).all() as { table_name: string; record_id: string }[])
+    .filter(r => r.table_name === table)
+
+  it('an app order paid partly from the Smart Buy wallet takes that money with the reserved ledger id and leaves the rest due', async () => {
+    sharedStoreData.app_settings = { business_type: 'supermarket' }
+    db.prepare(`INSERT OR REPLACE INTO smartbuy_wallet (id, customer_id, balance) VALUES ('ao-w','ao-cust',500)`).run()
+    seedStockedProduct('ao-w-p1', 100, [{ qty: 10, cost: 60, date: '2026-01-01' }])
+    seedAppOrder('ao-w-o1', 'ao-w-p1', 4, 100, { delivery_fee: 50 }) // 400 of products + 50 delivery
+    db.prepare(`UPDATE customer_orders SET wallet_amount=200, wallet_transaction_id='wtx-ao-w1' WHERE id='ao-w-o1'`).run()
+
+    const res = await call('orders:convertToInvoice', 'ao-w-o1')
+    expect(res.success, JSON.stringify(res)).toBe(true)
+    const inv = db.prepare('SELECT total_amount, paid_amount, due_amount FROM invoices WHERE id=?').get(res.data.id) as any
+    expect(inv).toMatchObject({ total_amount: 450, paid_amount: 200, due_amount: 250 }) // delivery and the rest: cash on delivery
+    const debit = db.prepare(`SELECT * FROM smartbuy_wallet_transactions WHERE id='wtx-ao-w1'`).get() as any
+    expect(debit).toMatchObject({ transaction_type: 'debit', amount: 200, invoice_id: res.data.id, customer_id: 'ao-cust' })
+    const pays = db.prepare('SELECT method, amount, wallet_transaction_id FROM payments WHERE invoice_id=?').all(res.data.id) as any[]
+    expect(pays).toEqual([{ method: 'smartbuy_wallet', amount: 200, wallet_transaction_id: 'wtx-ao-w1' }])
+    expect(walletOf()!.balance).toBe(300)
+    // the ledger line goes to the cloud before the wallet row (the cloud recomputes the balance from the ledger)
+    const rows = db.prepare(`SELECT table_name FROM sync_queue WHERE table_name IN ('smartbuy_wallet_transactions','smartbuy_wallet') ORDER BY rowid`).all() as any[]
+    expect(rows.map(r => r.table_name).slice(-2)).toEqual(['smartbuy_wallet_transactions', 'smartbuy_wallet'])
+    expect(queueOrder('smartbuy_wallet_transactions').some(r => r.record_id === 'wtx-ao-w1')).toBe(true)
+  })
+
+  it('when the wallet cannot cover its part on this PC, nothing is invoiced and the order stays as it was', async () => {
+    sharedStoreData.app_settings = {}
+    db.prepare(`UPDATE smartbuy_wallet SET balance=10 WHERE customer_id='ao-cust'`).run()
+    seedStockedProduct('ao-w-p2', 100, [{ qty: 10, cost: 60, date: '2026-01-01' }])
+    seedAppOrder('ao-w-o2', 'ao-w-p2', 2, 100)
+    db.prepare(`UPDATE customer_orders SET wallet_amount=150, wallet_transaction_id='wtx-ao-w2' WHERE id='ao-w-o2'`).run()
+    const res = await call('orders:convertToInvoice', 'ao-w-o2')
+    expect(res.success).toBe(false)
+    expect(res.error).toMatch(/wallet.*Nothing was invoiced/i)
+    expect(db.prepare(`SELECT COUNT(*) c FROM invoices WHERE source_order_id='ao-w-o2'`).get()).toEqual({ c: 0 })
+    expect(stockOf('ao-w-p2')).toBe(10)
+    expect(walletOf()!.balance).toBe(10)
+  })
+
   it('creates exactly one invoice on a double click', async () => {
     sharedStoreData.app_settings = {}
     seedStockedProduct('ao-p2', 50, [{ qty: 10, cost: 30, date: '2026-01-01' }])
@@ -274,6 +354,86 @@ describe('Convert app order to invoice', () => {
     await call('orders:updateStatus', 'ao-o9', 'delivered', { payment_status: 'paid' })
     const after = db.prepare('SELECT paid_amount p, due_amount d FROM invoices WHERE id=?').get(res.data.id) as any
     expect([after.p, after.d]).toEqual([550, 0])
+  })
+
+  it('cannot be dispatched before it is invoiced; one that left without an invoice is invoiced without moving it back', async () => {
+    sharedStoreData.app_settings = {}
+    setSession(ADMIN)
+    seedStockedProduct('ao-p21', 100, [{ qty: 5, cost: 50, date: '2026-01-01' }])
+    const statusOf = (id: string) => (db.prepare('SELECT status s FROM customer_orders WHERE id=?').get(id) as { s: string }).s
+
+    seedAppOrder('ao-o21', 'ao-p21', 2, 100, { status: 'ready_for_delivery' })
+    expect(await call('orders:updateStatus', 'ao-o21', 'dispatched')).toMatchObject({ success: false, error: 'Convert to invoice first' })
+    expect([statusOf('ao-o21'), stockOf('ao-p21')]).toEqual(['ready_for_delivery', 5])
+    expect((await call('orders:convertToInvoice', 'ao-o21')).success).toBe(true)
+    expect((await call('orders:updateStatus', 'ao-o21', 'dispatched')).success).toBe(true)
+    expect([statusOf('ao-o21'), stockOf('ao-p21')]).toEqual(['dispatched', 3])
+
+    seedAppOrder('ao-o22', 'ao-p21', 1, 100, { status: 'in_transit' })
+    db.prepare('DELETE FROM sync_queue').run()
+    expect((await call('orders:convertToInvoice', 'ao-o22')).success).toBe(true)
+    expect([statusOf('ao-o22'), stockOf('ao-p21')]).toEqual(['in_transit', 2])
+    const pushed = db.prepare("SELECT payload FROM sync_queue WHERE table_name='customer_orders' AND record_id='ao-o22'").get() as { payload: string }
+    expect(JSON.parse(pushed.payload)).toHaveProperty('invoice_id')
+    expect(JSON.parse(pushed.payload)).not.toHaveProperty('status')
+    expect((await call('orders:updateStatus', 'ao-o22', 'delivered')).success).toBe(true)
+  })
+
+  it('re-checks the server first, so a stale screen cannot revive a cancelled order or deduct stock', async () => {
+    setSession(ADMIN)
+    seedStockedProduct('ao-p31', 100, [{ qty: 5, cost: 50, date: '2026-01-01' }])
+    const { CloudApi } = await import('../services/cloudApi')
+    const { getSyncService } = await import('../services/syncService')
+    const background = vi.spyOn(getSyncService(), 'runSoon').mockImplementation(() => undefined)
+    const server = vi.spyOn(CloudApi.prototype, 'related')
+    sharedStoreData.app_settings = { cloud_api_url: 'http://127.0.0.1:9', cloud_api_key: 'test-key' }
+    const orderRow = (id: string) => db.prepare('SELECT status, invoice_id FROM customer_orders WHERE id=?').get(id)
+    const invoices = (id: string) => (db.prepare('SELECT COUNT(*) c FROM invoices WHERE source_order_id=?').get(id) as { c: number }).c
+    const queued = (id: string) => (db.prepare('SELECT COUNT(*) c FROM sync_queue WHERE record_id=?').get(id) as { c: number }).c
+    const untouched = (id: string, status: string) => {
+      expect([orderRow(id), invoices(id), queued(id), stockOf('ao-p31')]).toEqual([{ status, invoice_id: null }, 0, 0, 5])
+    }
+    try {
+      seedAppOrder('ao-o31', 'ao-p31', 1, 100)
+      server.mockResolvedValue([{ id: 'ao-o31', status: 'cancelled' }])
+      const refused = await call('orders:convertToInvoice', 'ao-o31', { expected_status: 'confirmed' })
+      expect(refused).toMatchObject({ success: false, changed: true })
+      expect(refused.error).toMatch(/Nothing was invoiced\. Changed to cancelled on the server/)
+      server.mockResolvedValue([{ id: 'ao-o31', status: 'dispatched' }])
+      expect((await call('orders:convertToInvoice', 'ao-o31')).error).toMatch(/Changed to dispatched on the server/)
+      server.mockResolvedValue([{ id: 'ao-o31', status: 'confirmed', invoice_id: 'made-elsewhere' }])
+      expect((await call('orders:convertToInvoice', 'ao-o31')).error).toMatch(/Invoiced on another device/)
+      untouched('ao-o31', 'confirmed')
+
+      // a background sync brings the cancellation in while the server is being asked
+      seedAppOrder('ao-o32', 'ao-p31', 1, 100)
+      server.mockImplementation(async () => {
+        db.prepare("UPDATE customer_orders SET status='cancelled' WHERE id='ao-o32'").run()
+        return [{ id: 'ao-o32', status: 'confirmed' }]
+      })
+      expect(await call('orders:convertToInvoice', 'ao-o32')).toMatchObject({ success: false, changed: true })
+      untouched('ao-o32', 'cancelled')
+      // already cancelled on this PC while the screen still showed it confirmed
+      server.mockClear()
+      expect((await call('orders:convertToInvoice', 'ao-o32', { expected_status: 'confirmed' })).error).toMatch(/Changed to cancelled since this screen loaded/)
+      expect(server).not.toHaveBeenCalled()
+
+      // the server agrees: invoiced once, even on a double click
+      server.mockResolvedValue([{ id: 'ao-o31', status: 'confirmed' }])
+      const [a, b] = await Promise.all([call('orders:convertToInvoice', 'ao-o31'), call('orders:convertToInvoice', 'ao-o31')])
+      expect([a.success, b.success, a.data.id === b.data.id, a.warning]).toEqual([true, true, true, undefined])
+      expect([invoices('ao-o31'), stockOf('ao-p31')]).toEqual([1, 4])
+
+      // offline: still invoiced, with a warning
+      seedAppOrder('ao-o33', 'ao-p31', 1, 100)
+      server.mockRejectedValue(new Error('net::ERR_INTERNET_DISCONNECTED'))
+      expect((await call('orders:convertToInvoice', 'ao-o33')).warning).toMatch(/Could not check the server/)
+      expect([invoices('ao-o33'), stockOf('ao-p31')]).toEqual([1, 3])
+    } finally {
+      server.mockRestore()
+      background.mockRestore()
+      sharedStoreData.app_settings = {}
+    }
   })
 
   it('app order with a taxed product gives the same invoice as a counter sale (subtotal, tax, total)', async () => {

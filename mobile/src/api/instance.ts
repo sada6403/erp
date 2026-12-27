@@ -5,11 +5,12 @@ import { createApiClient } from './client';
 import { secureTokenStore } from './tokenStore';
 
 let instance: AxiosInstance | null = null;
-let sessionExpiredHandler: ((reason?: string) => void) | null = null;
+type SessionExpiredHandler = (reason?: string, refreshToken?: string) => void;
+let sessionExpiredHandler: SessionExpiredHandler | null = null;
 let deviceIdProvider: (() => string | undefined) | undefined;
 
 /** Registered by the session layer so the client can sign the user out when refresh is rejected. */
-export function setSessionExpiredHandler(fn: ((reason?: string) => void) | null) {
+export function setSessionExpiredHandler(fn: SessionExpiredHandler | null) {
   sessionExpiredHandler = fn;
 }
 
@@ -32,7 +33,7 @@ export function getClient(): AxiosInstance {
     appVersion: ENV.appVersion,
     tokens: secureTokenStore,
     deviceId: () => deviceIdProvider?.(),
-    onSessionExpired: (reason) => sessionExpiredHandler?.(reason),
+    onSessionExpired: (reason, refreshToken) => sessionExpiredHandler?.(reason, refreshToken),
     onReachability: (ok) => useUiStore.getState().setServerReachable(ok),
     adapter,
   });

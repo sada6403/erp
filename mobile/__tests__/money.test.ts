@@ -1,4 +1,4 @@
-import { defaultQtyRules, formatPricePerUnit, formatQty, formatRs, lineTotal, round2, roundQty, snapQty, stepQty } from '@/lib/money';
+import { defaultQtyRules, formatPricePerUnit, formatQty, formatRs, formatUnitPrice, isWeightUnit, lineTotal, round2, roundQty, showsUnit, snapQty, stepQty, unitLabel } from '@/lib/money';
 
 describe('money', () => {
   it('formats rupees with grouping', () => {
@@ -40,5 +40,41 @@ describe('money', () => {
     expect(snapQty(0.6, w)).toBe(0.5);
     expect(snapQty(0, w)).toBe(0.25);
     expect(snapQty(9, w)).toBe(2);
+  });
+});
+
+describe('litres, millilitres and packs', () => {
+  it('shows measured and pack units; pieces stay unlabelled', () => {
+    expect(formatQty(1.5, 'L')).toBe('1.5 L');
+    expect(formatQty(250, 'ml')).toBe('250 ml');
+    expect(formatQty(1, 'pack')).toBe('1 pack');
+    expect(formatQty(2, 'packet')).toBe('2 packs');
+    expect(formatQty(2, 'pcs')).toBe('2');
+  });
+
+  it('normalises spellings from older cached products', () => {
+    expect(['l', 'ltr', 'Litre'].map(unitLabel)).toEqual(['L', 'L', 'L']);
+    expect(unitLabel('pkt')).toBe('pack');
+    expect(unitLabel(null)).toBe('');
+  });
+
+  it('prices loose goods and packs per unit, single pieces without one', () => {
+    expect(formatUnitPrice(600, 'weight', 'L')).toBe('Rs 600 / L');
+    expect(formatUnitPrice(380, 'normal', 'packet')).toBe('Rs 380 / pack');
+    expect(formatUnitPrice(120, 'normal', 'pcs')).toBe('Rs 120');
+    expect(formatUnitPrice(700, 'normal', 'L')).toBe('Rs 700');
+    expect(showsUnit('normal', 'pack')).toBe(true);
+    expect(formatPricePerUnit(2, 'ml')).toBe('Rs 2 / ml');
+  });
+
+  it('labels only mass as weight', () => {
+    expect([isWeightUnit('kg'), isWeightUnit('g'), isWeightUnit('L'), isWeightUnit('ml')]).toEqual([true, true, false, false]);
+  });
+
+  it('steps millilitres by the step the product sends', () => {
+    const rules = defaultQtyRules('weight', 50, 50);
+    expect(stepQty(50, 1, rules)).toBe(100);
+    expect(stepQty(50, -1, rules)).toBe(0);
+    expect(snapQty(260, rules)).toBe(250);
   });
 });

@@ -7,7 +7,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 // Any agent can log a visit (works offline: the app re-sends with the same client_event_id, the server answers with the stored row).
-export const POST = appRoute({ auth: 'user', roles: ['agent'] }, async c => {
+export const POST = appRoute({ auth: 'user', roles: ['agent'], feature: 'visits' }, async c => {
   const { company, user, body } = need(c)
   if (!user.agentId) fail(403, 'FORBIDDEN', 'Not allowed for this account')
   const b = await body()

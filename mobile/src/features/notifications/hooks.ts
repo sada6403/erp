@@ -32,6 +32,19 @@ export function useNotificationSettings() {
   return useQuery({ queryKey: qk.me.notificationSettings, queryFn: notificationApi.settings, enabled: loggedIn });
 }
 
+export function useSmsOptOut() {
+  const loggedIn = useSessionStore(selectIsLoggedIn);
+  return useQuery({ queryKey: qk.me.smsOptOut, queryFn: notificationApi.smsOptOut, enabled: loggedIn });
+}
+
+export function useSaveSmsOptOut() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (optedOut: boolean) => notificationApi.saveSmsOptOut(optedOut),
+    onSuccess: (data) => qc.setQueryData(qk.me.smsOptOut, data),
+  });
+}
+
 export function useSaveNotificationSettings() {
   const qc = useQueryClient();
   return useMutation({

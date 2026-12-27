@@ -493,7 +493,7 @@ let isRefreshing = false
       const rows = getDb().prepare(`
         SELECT id, table_name, operation, status, attempts, last_error, created_at, synced_at
         FROM sync_queue
-        WHERE status IN ('pending','failed','processing')
+        WHERE status IN ('pending','failed','processing','rejected')
         ORDER BY created_at DESC
         LIMIT 100
       `).all()

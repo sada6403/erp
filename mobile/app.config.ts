@@ -15,6 +15,10 @@ const PLAY_BLOCKED_PERMISSIONS = [
   'android.permission.READ_EXTERNAL_STORAGE',
   'android.permission.WRITE_EXTERNAL_STORAGE',
   'com.google.android.gms.permission.AD_ID', // the app shows no ads and uses no advertising ID
+  // receipt printing uses an already-paired printer only (BLUETOOTH_CONNECT + legacy BLUETOOTH <= API 30): no scan / advertise / adapter admin
+  'android.permission.BLUETOOTH_SCAN',
+  'android.permission.BLUETOOTH_ADVERTISE',
+  'android.permission.BLUETOOTH_ADMIN',
 ];
 const APP_ENV = process.env.APP_ENV ?? 'development';
 // Dev default only. The real Play package comes from ANDROID_PACKAGE (Moni supplies it).
@@ -50,7 +54,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: ANDROID_PACKAGE,
     // Play used versionCodes 1-5 (old Flutter app). First new build = 6; bump by hand for every Play upload (eas.json appVersionSource is local).
-    versionCode: APP_ENV === 'production' ? 8 : 1,
+    versionCode: APP_ENV === 'production' ? 9 : 1,
     adaptiveIcon: {
       backgroundColor: '#FFFFFF',
       foregroundImage: './assets/android-icon-foreground.png',

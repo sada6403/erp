@@ -10,7 +10,7 @@ import { BottomSheet } from '@/components/Overlays';
 import { emojiFor } from '@/components/ProductCard';
 import { useUiStore, selectIsOffline } from '@/store/uiStore';
 import { useCartStore } from '@/store/cartStore';
-import { defaultQtyRules, formatPricePerUnit, formatRs, lineTotal, snapQty } from '@/lib/money';
+import { defaultQtyRules, formatRs, formatUnitPrice, isWeightUnit, lineTotal, snapQty } from '@/lib/money';
 import { fewLeftQty } from '@/lib/stock';
 import { useProductDetail } from './hooks';
 
@@ -84,7 +84,7 @@ function ProductSheetBody({ id, onClose }: { id: string; onClose: () => void }) 
       </Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
         <Text size={19} weight={800} color="primary">
-          {weight ? formatPricePerUnit(unitPrice, p.unit) : formatRs(unitPrice)}
+          {formatUnitPrice(unitPrice, p.sale_by, p.unit)}
         </Text>
         {orig && orig > unitPrice ? (
           <Text size={11} color="textSubtle" style={{ marginLeft: 4, textDecorationLine: 'line-through' }}>
@@ -150,7 +150,7 @@ function ProductSheetBody({ id, onClose }: { id: string; onClose: () => void }) 
       {weight ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
           <Text size={11} weight={700} color="textMuted">
-            {t('product.weight')}
+            {isWeightUnit(p.unit) ? t('product.weight') : t('product.quantity')}
           </Text>
           <QtyStepper qty={qty} unit={p.unit} rules={{ ...rules, min: rules.step }} onChange={(n) => setQty(n <= 0 ? rules.min : n)} />
         </View>

@@ -184,6 +184,16 @@ const NAV_GROUPS: NavGroup[] = [
     ]
   },
   {
+    // Delegated (P6c): a branch role with app_users_manage / app_features_manage manages its own branch's app users here.
+    label: 'Mobile App Users', icon: Smartphone, perm: ['app_users_manage', 'app_features_manage'],
+    items: [{ to: '/admin/app-users', label: 'App Users & Roles', perm: ['app_users_manage', 'app_features_manage'] }]
+  },
+  {
+    // P7: staff activity, sales and collections by person / branch / region, with Excel and PDF export. A branch role sees its own branch only.
+    label: 'Staff & Sales', icon: Users, perm: 'staff_reports',
+    items: [{ to: '/admin/staff-dashboard', label: 'Staff Dashboard & Reports', perm: 'staff_reports' }]
+  },
+  {
     label: 'Branches', icon: GitBranch, perm: 'branches',
     items: [
       { to: '/admin/branches', label: 'Branches', perm: 'branches', adminOnly: true },

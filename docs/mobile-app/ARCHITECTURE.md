@@ -173,8 +173,10 @@ Errors `{ error: { code, message } }`. Cursor pagination. Every request/response
 | Wallet | GET `/wallet`, `/wallet/transactions` | smartbuy | |
 | Branches | GET `/branches/nearby?lat=&lng=`, `/branches/:id/agents` | customer | |
 | Agent | GET `/agent/dashboard`, `/agent/schemes`, `/agent/members`, `/agent/members/:id` | agent | `agent_id` scoped |
+| Agent member profile (read-only, v1.1 M5) | GET `/agent/members/:id/profile`, `/cycles`, `/wallet`, `/bills`, `/draws` | agent | `agent_id` scoped (another agent's member = 404); Smart Buy module must be on |
+| Buy for customer (v1.1 M6) | POST `/agent/members/:id/proxy-session` (NIC + mobile), POST `/agent/proxy/:session/quote`, POST `/agent/proxy/:session/wallet-otp` (texts the wallet code to the member), POST `/agent/proxy/:session/orders` (Idempotency-Key; `wallet_otp` when `wallet_amount > 0`), DELETE `/agent/proxy/:session`, GET `/agent/members/:id/proxy-orders` | agent | Own members only (another agent's = 404); session 30 min, bound to the agent; wallet = products only |
 | Agent | GET `/agent/commission?month=`, `/agent/commission/statement.pdf` | agent | |
-| Agent | GET `/agent/deliveries`; POST `/agent/deliveries/:id/status`, `/agent/deliveries/:id/complete` | agent | complete = OTP + optional photo |
+| Agent | GET `/agent/deliveries`; POST `/agent/deliveries/:id/status`, `/agent/deliveries/:id/complete` | agent | complete = OTP + optional photo; both POSTs answer 409 `ORDER_NOT_INVOICED` for an app order without a standing invoice |
 | Agent | GET `/agent/deliveries/:id/bill` | agent | server bill no. + printable lines |
 | Devices | POST `/me/devices` | user | Expo push token |
 | Notifications | GET `/me/notifications`, POST `/me/notifications/read`, GET/PUT `/me/notification-settings` | user | inbox + per-type toggles |
@@ -185,6 +187,16 @@ Errors `{ error: { code, message } }`. Cursor pagination. Every request/response
 | Search | GET `/catalog/search?q=` , `/catalog/suggest?q=` | public | |
 | Media | GET `/media/draw-videos/:id?token=` | signed token | Range streaming, no-store |
 | Admin (POS only) | POST `/admin/app-access/invite`, `/admin/draw-videos` | company sync key + POS user | called from the Electron main process |
+| Admin (POS only) | `/admin/sms/settings` (GET/PUT), `/test`, `/balance`, `/templates` (GET) + `/templates/{key}` (PUT), `/estimate`, `/log`, `/suppressions` (+ DELETE `/{id}`), `/broadcast`, `/delivery-code` (+ `/verify`) | company sync key | SMS gateway (see DECISIONS 2026-12-24 N); the token is never returned |
+| Admin (POS only) | `/admin/app-features` (GET grid, `?user_id=` one person), `/admin/app-features/role` (PUT), `/admin/app-features/user` (PUT) | company sync key | Feature switches (see DECISIONS 2026-12-25 P6b); restrict-only, audited |
+| Admin (POS only) | `/admin/staff/import/preview` + `/commit` (POST), `/admin/staff/office` (POST), `/admin/staff/send-logins` (POST); `scope_branch_id` on `/admin/app-access`, `/status`, `/invite`, `/admin/app-features/user`, `/admin/staff/assignments` | company sync key | Staff import, office staff, bulk SMS logins, branch-scoped admin (see DECISIONS 2026-12-25 P6c) |
+| Admin (POS only) | `/admin/staff/update` (POST), `/admin/staff/report` (GET) | company sync key | Edit one staff record (name, mobile, branch, region, level, reports-to; `scope_branch_id` for a branch admin); staff & sales report with `range=today\|week\|month\|custom`, `group_by=staff\|branch\|region` (see DECISIONS 2026-12-25 P7) |
+| Wallet (v1.1 B) | `POST /wallet/spend-otp` | App Key + JWT, customer, `wallet_spend` | Texts a 6-digit code to the customer's own mobile (SMS event `wallet_spend_otp`). `POST /orders` with `wallet_amount > 0` must then carry `wallet_otp` (400 `WALLET_OTP_REQUIRED` / `_INVALID` / `_EXPIRED` / `_LOCKED`; 429 `_TOO_SOON` / `_LIMIT`; 503 `SMS_UNAVAILABLE`) |
+| Agent (M7) | `POST /agent/registrations/check` (Confirm: validates, returns the First payment bill, creates nothing), `POST /agent/registrations`, `GET /agent/registrations`, `GET /agent/registrations/{id}/receipt` | App Key + JWT, `add_member` | Register a Smart Buy customer in the field and collect the scheme's first-period contribution. `POST` is idempotent on `client_event_id` and completes only with `payment_collected: true` and the scheme's current `fee_amount` (else 400 `PAYMENT_NOT_COLLECTED` / 409 `FEE_CHANGED`, nothing created). A mobile that already has an app account is refused with 409 `ACCOUNT_EXISTS` (no name, user id or roles in the answer) unless the request carries `confirm_existing_account: true` after the agent confirmed; only then the account gains the Smart Buy role (password untouched, no login text). Creates the customer, the member, the app login (user id `NP-n` + temporary password) and the registration row, then queues two SMS: `customer_invite` then `membership_receipt`. Receipt only for the agent's own registration (others 404) |
+| Manager / admin (M7) | `GET /staff/registrations` (app, `team_view`), `GET /admin/staff/registrations` (POS key, `scope_branch_id`) | | Registrations in the caller's scope with fee and the agent's meeting notes; `sb_registered` / `sb_fees` are also columns of the staff report |
+| Agent / manager | `GET /staff/report` | App Key + JWT, `team_view` | The same report for the caller's own scope: office staff all, a manager their team, a field officer only themself |
+| Cron | GET/POST `/cron/sms-reminders` | `x-cron-secret` | SMS reminders run (not scheduled until a deploy step; DECISIONS 2026-12-24 P5) |
+| Customer | GET/PUT `/me/sms-optout` | user | no reminders / winner news / announcements; bills, codes and order updates still come |
 
 ## 6. Key flows
 
@@ -248,6 +260,15 @@ closed or killed — like WhatsApp or Daraz.
   hours for offers.
 - Backend: `notification_jobs` queue table + worker (cron route every minute); retries; removes dead
   tokens (`DeviceNotRegistered`).
+- Sender (`lib/app/notify.ts`): one run per company at a time (MySQL named lock; a second call answers `busy`);
+  jobs still pending after 24 hours become `skipped` / `expired`; up to 100 messages per request, never splitting
+  a job; 10 s time limit per Expo request; 5 attempts (2, 4, 8, 16 minutes apart). A job any phone accepted is
+  never resent. Receipts are read on a later run: the error code stays in `last_error`
+  (`receipt:error:<code>`, or `receipt:ok`), and the job is `failed` when no phone got it.
+- Registration (app): the signed-in phone registers by itself at sign-in, after a temporary password is changed,
+  when the app returns to the foreground or reconnects, and when the device token changes; an unchanged
+  registration is repeated once a day. It never asks for the permission by itself. Signing out, or a session
+  that ends by itself, detaches the phone; offline, it stays attached until the next sign-in on that phone.
 
 ### 8.1b Transactional email (added 2026-11-13)
 Every user-facing event that has a push/inbox entry can also send a branded email, through the same queue hooks (`enqueueNotification({ ..., email: { type, entityId } })`).
@@ -293,17 +314,27 @@ player's own links/branding may not be hidden under its terms. YouTube cannot me
 
 ## 10. Wallet consistency (critical, before wallet checkout ships)
 
-Found in code: the POS desktop debits `smartbuy_wallet.balance` locally
-(`electron/services/smartbuyWallet.ts`) and syncs the whole row with an absolute balance; the cloud
-applies last-write-wins. An app debit in the cloud and a POS debit (especially offline) can overwrite
-each other → double spend.
+The problem: the POS debited `smartbuy_wallet.balance` locally and synced the whole row with an absolute balance; the
+cloud applied last-write-wins, so two tills (or a till and the app) could overwrite each other → double spend.
 
-- **A (default). Ledger-authoritative balance:** on sync push of `smartbuy_wallet`, the server ignores the
-  incoming `balance`, locks the row and recomputes `SUM(credit) − SUM(debit)` from
-  `smartbuy_wallet_transactions`. A debit that makes it negative is rejected and flagged for review.
-- **B. Online-only wallet redemption at POS:** POS wallet payment requires a live server debit.
+Option A is built (v1.1, `backend/lib/walletSync.ts`):
 
-App wallet checkout always goes through the server with an idempotency key.
+- **Ledger-authoritative balance.** The cloud ignores a pushed balance and recomputes it from
+  `smartbuy_wallet_transactions` for the customer, with the wallet row locked first. The push reply carries the
+  cloud wallet; the till shows cloud balance + its own lines not yet accepted.
+- **Immutable ledger.** An accepted line cannot be changed or deleted; repeating it is a no-op. One wallet per
+  customer: a second id from another till is merged into the first.
+- **Refusals** answer 409 `WALLET_REJECTED`: a debit the ledger (less other tills' holds) cannot cover, a refund for a
+  payment the cloud never accepted, an edit of accepted history, or a line already settled. A refused debit becomes a
+  row in `smartbuy_wallet_reviews`; a Super Admin closes it in Sync Monitor with a reason, either **collect from the
+  customer** (the sale's wallet payment becomes cash / card / bank transfer) or **write off** (a `wallet_write_off`
+  credit plus the original debit, net zero; no expense entry).
+- **Online-only setting** `app_settings.wallet_online_only` (default off). On: the POS takes a 24-hour hold in
+  `smartbuy_wallet_holds` before the sale and does not sell without it.
+- POS routes (POS key): `/api/sync/wallet/hold`, `/release`, `/reviews`, `/reviews/[id]`.
+
+App wallet checkout always goes through the server with an idempotency key. It must lock the wallet row, compute the
+balance from the ledger and **subtract unexpired holds**.
 
 ## 11. UI & themes
 
@@ -504,9 +535,15 @@ App: `GET/POST /smartbuy/join-requests` (roles agent, customer; multipart `nic_f
 POS key (`x-api-key`): `GET /admin/join-requests[?status]`, `GET /admin/join-requests/{id}/photo?side=front|back`, `POST /admin/join-requests/{id}/decision {decision: approve|reject, reason?}`; `GET /admin/payment-slips[?status]`, `GET /admin/payment-slips/{id}/image`, `POST /admin/payment-slips/{id}/decision {decision: verify|reject, reason?}`.
 Cloud-only tables: `smartbuy_join_requests`, `order_payment_slips`. Private image store: `PRIVATE_UPLOAD_DIR`. Details: DECISIONS 2026-11-12 Step 6.
 
+### 18.10 Agent collections and activity (POS, built 2026-12-01)
+POS key (`x-api-key`), read only, no schema change, types in `contracts/agentActivity.ts`. POS: Sales Team > Collections & activity (`salesTeam:collections`, `salesTeam:activity`).
+- `GET /admin/staff/collections?week=YYYY-MM-DD&month=YYYY-MM` (both default to now): per agent `week` and `month` figures `{confirmed, confirmed_count, waiting, waiting_count, rejected_count, new_members, visits, deliveries}` plus current `members`. The week is Monday to Sunday (Sri Lanka) around the given day. `confirmed` uses the same contribution statuses as the target achievement; `waiting` is `pending` / `pending_verification`. Lists every active agent plus anyone with figures or members.
+- `GET /admin/staff/activity?staff_id=&from=&to=` (Sri Lanka dates, both included, at most 93 days): `collection`, `visit`, `member`, `delivery` and `sale` rows, newest first, at most 200 of each (`truncated`). Names but no phone numbers. Unknown agent 404.
+- Not covered: orders placed by an agent for a customer are not recorded (agent-assisted ordering is not built).
+
 ## 19. App Control (home banners and home layout)
 
-POS: sidebar group **App Control** (Super Admin only) -> `/admin/app-control/:tab`. Tabs: Banners, Home page, Products (featured toggle, flash deals read-only, show/hide in app), Store settings (ordering on/off, maintenance message, delivery fee, delivery time per branch: moved from Online Store), App Access, Reviews, App Versions, Announcements (placeholder, "Coming in v1.1"). Old routes `/admin/online-store`, `/admin/app-access`, `/admin/reviews`, `/admin/app-versions` redirect to the matching tab. App Requests and Sales Team stay in their own pages.
+POS: sidebar group **App Control** (Super Admin only) -> `/admin/app-control/:tab`. Tabs: Banners, Home page, Products (featured toggle, flash deals read-only, show/hide in app), Store settings (ordering on/off, maintenance message, delivery fee, bank transfer on/off and account details, delivery date in days, branch that receives app orders, delivery time per branch: moved from Online Store), App Access, Reviews, App Versions, Announcements (placeholder, "Coming in v1.1"). Old routes `/admin/online-store`, `/admin/app-access`, `/admin/reviews`, `/admin/app-versions` redirect to the matching tab. App Requests and Sales Team stay in their own pages.
 
 **Data path** (same as Online Store): POS SQLite -> `sync_queue` -> cloud MySQL; `app_banners` and `app_settings` were already in `ALLOWED_TABLES` and the desktop pull list, so no sync code changed.
 

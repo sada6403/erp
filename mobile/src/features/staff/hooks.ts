@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import type { CreateVisitRequest, SetTargetRequest, StaffLevel } from '@contracts/staff';
+import type { ReportGroupBy, ReportPreset } from '@contracts/staffReport';
 import { staffApi } from '@/api/endpoints';
 import { toAppError } from '@/api/client';
 import { qk } from '@/query/keys';
@@ -43,6 +44,30 @@ export function useStaffDetail(staffId: string, period: string) {
     queryFn: () => staffApi.detail(staffId, period),
     enabled: !!staffId,
     retry: (count, err) => toAppError(err).status !== 404 && count < 1,
+  });
+}
+
+/** Staff & sales report for my scope (the server decides who is in it: office staff everyone, a manager their team). */
+export function useStaffReport(range: ReportPreset, groupBy: ReportGroupBy) {
+  const enabled = useSessionStore(selectHasRole('agent'));
+  return useQuery({
+    queryKey: qk.agent.staffReport(range, groupBy),
+    queryFn: () => staffApi.report(range, groupBy),
+    enabled,
+    retry: (count, err) => toAppError(err).status !== 403 && count < 1,
+    staleTime: 60_000,
+  });
+}
+
+/** Smart Buy customers my team registered (fee + meeting notes), for the same range as the report; the server sends only my scope. */
+export function useStaffRegistrations(range: ReportPreset) {
+  const enabled = useSessionStore(selectHasRole('agent'));
+  return useQuery({
+    queryKey: qk.agent.staffRegistrations(range),
+    queryFn: () => staffApi.registrations(range),
+    enabled,
+    retry: (count, err) => toAppError(err).status !== 403 && count < 1,
+    staleTime: 60_000,
   });
 }
 

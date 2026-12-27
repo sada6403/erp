@@ -2,8 +2,9 @@ import { randomUUID } from 'crypto'
 import { appRoute, need } from '@/lib/app/context'
 import { loadAgentOrder, requireAgent } from '@/lib/app/agentLib'
 import { fail, only, optStr, reqStr, toIso } from '@/lib/app/http'
-import { onOrderStatusChanged } from '@/lib/app/ordersLib'
+import { onOrderStatusChanged, requireInvoiced } from '@/lib/app/ordersLib'
 import { verifyDeliveryOtp } from '@/lib/app/security'
+import { verifyDeliveryCode } from '@/lib/sms/deliveryCode'
 import type { DeliveryCompleteResponse } from '@/lib/app/contracts/agent'
 
 export const runtime = 'nodejs'
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic'
 const attempts = new Map<string, { n: number; until: number }>()
 const MAX_ATTEMPTS = 5
 
-export const POST = appRoute({ auth: 'user', roles: ['agent'], limiter: 'otp' }, async (c): Promise<DeliveryCompleteResponse> => {
+export const POST = appRoute({ auth: 'user', roles: ['agent'], feature: 'deliveries', limiter: 'otp' }, async (c): Promise<DeliveryCompleteResponse> => {
   const { company, user, params } = need(c)
   const agentId = requireAgent(user)
   const body = await c.body()
@@ -32,10 +33,17 @@ export const POST = appRoute({ auth: 'user', roles: ['agent'], limiter: 'otp' },
     return { order_id: params.id, status: 'delivered', delivered_at: toIso(o.delivered_at) || new Date().toISOString() }
   }
   if (['cancelled', 'returned'].includes(String(o.status))) fail(409, 'CONFLICT', 'Order is not deliverable.')
+  await requireInvoiced(company.tp, o)
 
+  // A code issued with the out-for-delivery SMS expires and locks after too many wrong tries. An order that never had one issued
+  // (older orders) keeps the old always-valid check.
+  const checked = await verifyDeliveryCode(company.tp, params.id, otp)
+  if (checked === 'expired') fail(400, 'OTP_INVALID', 'This delivery code has expired. Ask the shop to send a new one.')
+  if (checked === 'locked') fail(429, 'RATE_LIMITED', 'Too many wrong codes. Ask the shop to send a new one.')
+  if (checked === 'wrong') fail(400, 'OTP_INVALID', 'The delivery code is incorrect.')
   const a = attempts.get(params.id)
-  if (a && a.until > Date.now() && a.n >= MAX_ATTEMPTS) fail(429, 'RATE_LIMITED', 'Too many wrong codes. Try again later.')
-  if (!verifyDeliveryOtp(params.id, otp)) {
+  if (checked === 'no_code' && a && a.until > Date.now() && a.n >= MAX_ATTEMPTS) fail(429, 'RATE_LIMITED', 'Too many wrong codes. Try again later.')
+  if (checked === 'no_code' && !verifyDeliveryOtp(params.id, otp)) {
     const cur = a && a.until > Date.now() ? a : { n: 0, until: Date.now() + 15 * 60 * 1000 }
     cur.n += 1
     attempts.set(params.id, cur)

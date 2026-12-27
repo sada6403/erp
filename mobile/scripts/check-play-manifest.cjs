@@ -20,9 +20,13 @@ const FORBIDDEN = [
   'android.permission.READ_EXTERNAL_STORAGE',
   'android.permission.WRITE_EXTERNAL_STORAGE',
   'com.google.android.gms.permission.AD_ID',
+  // receipt printing only uses an already-paired printer: no scanning, no advertising, no adapter changes
+  'android.permission.BLUETOOTH_SCAN',
+  'android.permission.BLUETOOTH_ADVERTISE',
+  'android.permission.BLUETOOTH_ADMIN',
 ];
 // Hardware features that must be declared required="false" (Play device filters: tablets/TV without Wi-Fi, landscape-only devices).
-const OPTIONAL_FEATURES = ['android.hardware.wifi', 'android.hardware.screen.portrait'];
+const OPTIONAL_FEATURES = ['android.hardware.wifi', 'android.hardware.screen.portrait', 'android.hardware.bluetooth'];
 
 /** Problems with the optional-hardware features: missing, or required="true" (an absent android:required defaults to true). */
 function featureProblems(xml) {

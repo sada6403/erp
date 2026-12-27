@@ -41,3 +41,14 @@ describe('team tree', () => {
     expect(treeOrder([row('me', 'Me', null)], 'me')).toEqual([]);
   });
 });
+
+describe('staff activity tab (P7)', () => {
+  it('is a manager tab tied to the team_view switch, and its route and layout entry exist', () => {
+    const { NAV_ITEMS } = require('../src/components/Shell');
+    const tab = NAV_ITEMS.manager.find((i: { key: string }) => i.key === 'activity');
+    expect(tab).toMatchObject({ href: '/mgr-activity', feature: 'team_view' });
+    const fs = require('fs'), path = require('path');
+    expect(fs.existsSync(path.join(__dirname, '..', 'app', '(manager)', 'mgr-activity.tsx'))).toBe(true);
+    expect(fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'RoleLayout.tsx'), 'utf8')).toContain("'mgr-activity'");
+  });
+});

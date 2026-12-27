@@ -613,7 +613,7 @@ function PODetailModal({ po, onClose, onReceive, onSend, onCancel, onNotify }:
             <input className="input" placeholder="Supplier invoice number" value={invoice.supplier_invoice_number} onChange={e => setInvoice(v => ({ ...v, supplier_invoice_number: e.target.value }))}/>
             <input className="input" type="date" title="Purchase date" value={invoice.purchase_date} onChange={e => setInvoice(v => ({ ...v, purchase_date: e.target.value }))}/>
             <input className="input" type="date" title="Invoice date" value={invoice.invoice_date} onChange={e => setInvoice(v => ({ ...v, invoice_date: e.target.value }))}/>
-            <NumberInput className="input" min={0} max={Number(detail.total_amount || 0)} step={0.01} value={invoice.paid_amount} onChange={value => setInvoice(v => ({ ...v, paid_amount: Number(value.target.value) }))}/>
+            <NumberInput className="input" disabled title="Record payments through Supplier Payments" min={0} max={Number(detail.total_amount || 0)} step={0.01} value={invoice.paid_amount} onChange={value => setInvoice(v => ({ ...v, paid_amount: Number(value.target.value) }))}/>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button className="btn-secondary btn-sm" onClick={saveInvoice}>Save Invoice Details</button>

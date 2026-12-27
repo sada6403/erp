@@ -116,6 +116,8 @@ const COLUMNS: Record<ReportType, Column[]> = {
     { key: 'customer_name', label: 'Customer' }, { key: 'customer_phone', label: 'Phone' },
     { key: 'opening_balance', label: 'Opening Balance', money: true },
     { key: 'total_credited', label: 'Credit Created', money: true }, { key: 'total_used', label: 'Credit Used', money: true },
+    { key: 'cloud_balance', label: 'Cloud Balance', money: true }, { key: 'unsent_net', label: 'Not Yet Uploaded', money: true },
+    { key: 'unsent_count', label: 'Unsent Lines' },
     { key: 'balance', label: 'Current Balance', money: true },
   ],
   wallet_usage: [

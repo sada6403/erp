@@ -5,6 +5,48 @@ import toast from 'react-hot-toast'
 
 type Row = Record<string, unknown>
 
+// Company-wide, synced to every till, saved as soon as it is switched (separate from the scheme defaults below).
+function WalletOnlineSetting() {
+  const [onlineOnly, setOnlineOnly] = useState<boolean | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    window.api.walletAdmin.settingsGet().then((res: { success: boolean; data?: { online_only: boolean } }) => {
+      if (res.success && res.data) setOnlineOnly(res.data.online_only)
+    }).catch(() => toast.error('Failed to load the wallet setting'))
+  }, [])
+
+  const change = async (next: boolean) => {
+    setSaving(true)
+    try {
+      const res = await window.api.walletAdmin.settingsSave({ online_only: next })
+      if (!res.success) throw new Error(String(res.error || 'Failed to save'))
+      setOnlineOnly(next)
+      toast.success(next ? 'Wallet payments now need the internet' : 'Wallet payments now work offline')
+    } catch (error) {
+      toast.error((error as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="card space-y-3">
+      <h3 className="font-semibold text-sm" style={{ color: 'var(--text-1)' }}>Wallet Payments</h3>
+      <label className="flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" className="w-4 h-4" checked={onlineOnly === true} disabled={onlineOnly === null || saving}
+          onChange={e => void change(e.target.checked)} />
+        <span className="text-sm" style={{ color: 'var(--text-2)' }}>Require internet for wallet payments</span>
+      </label>
+      <p className="text-xs" style={{ color: 'var(--text-3)' }}>
+        Off (default, suited to a single till): wallet payments work offline. If two tills spend the same money, the second
+        payment is refused when it syncs and appears in Sync Monitor to be collected or written off. On: the till confirms
+        the balance with the cloud first, so without internet the wallet cannot be used. Every till must be updated and synced.
+      </p>
+    </div>
+  )
+}
+
 // Admin Configuration Module — company-wide Smart Buy defaults. Every field
 // here only pre-fills the "New Smart Buy Scheme" form; each scheme can
 // still override its own minimum members, late fee, repayment duration,
@@ -71,6 +113,8 @@ export default function SmartBuySettingsPage() {
       />
 
       <div className="flex-1 overflow-auto p-6 max-w-2xl space-y-6">
+        <WalletOnlineSetting />
+
         <div className="card space-y-4">
           <h3 className="font-semibold text-sm" style={{ color: 'var(--text-1)' }}>Minimum Members</h3>
           <div>

@@ -9,10 +9,11 @@ import StoreSettingsTab from './appControl/StoreSettingsTab'
 const AppAccessPage = lazy(() => import('./AppAccessPage'))
 const ReviewsPage = lazy(() => import('./ReviewsPage'))
 const AppVersionsPage = lazy(() => import('./AppVersionsPage'))
+const SmsGatewayPage = lazy(() => import('./SmsGatewayPage'))
 
 const TABS = [
   ['banners', 'Banners'], ['home', 'Home page'], ['products', 'Products'], ['store', 'Store settings'],
-  ['access', 'App Access'], ['reviews', 'Reviews'], ['versions', 'App Versions'], ['announcements', 'Announcements'],
+  ['access', 'App Access'], ['sms', 'SMS'], ['reviews', 'Reviews'], ['versions', 'App Versions'], ['announcements', 'Announcements'],
 ] as const
 type Tab = typeof TABS[number][0]
 
@@ -35,6 +36,7 @@ export default function AppControlPage() {
         {cur === 'products' && <ProductsTab />}
         {cur === 'store' && <StoreSettingsTab />}
         {cur === 'access' && <AppAccessPage />}
+        {cur === 'sms' && <SmsGatewayPage />}
         {cur === 'reviews' && <ReviewsPage />}
         {cur === 'versions' && <AppVersionsPage />}
         {cur === 'announcements' && <div className="p-6 max-w-xl"><p className="font-medium">Announcements</p><p className="text-sm text-slate-400 mt-1">Coming in v1.1.</p></div>}

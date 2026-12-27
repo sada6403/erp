@@ -362,7 +362,7 @@ const useQtyStyles = makeStyles((t) => ({
   hit: { alignItems: 'center', justifyContent: 'center' },
 }));
 
-/** +/- quantity control. Weight items step by 0.25 kg and show decimals. */
+/** +/- quantity control. Loose items step in decimals (0.25 kg / L) or by 50 g / ml; the step comes with the product. */
 export function QtyStepper({ qty, unit, rules, onChange }: { qty: number; unit?: string; rules: QtyRules; onChange: (next: number) => void }) {
   const s = useQtyStyles();
   const { t } = useTranslation();

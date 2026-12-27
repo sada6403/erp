@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useIsFocused } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { statusApi } from '@/api/endpoints';
+import { authApi, statusApi } from '@/api/endpoints';
+import { useSessionStore } from '@/store/sessionStore';
+import { hasFeature, type FeatureKey } from '@/lib/features';
 import { qk } from '@/query/keys';
 import { selectIsOffline, useUiStore } from '@/store/uiStore';
 import { compareVersions } from '@/lib/format';
@@ -27,6 +29,22 @@ export function useCompany() {
 export function useModules() {
   const { data } = useServerStatus();
   return { smartbuy: data?.modules.smartbuy ?? true, installments: data?.modules.installments ?? true };
+}
+
+/** Is this feature on for the signed-in person? Unknown = on (older server / not loaded yet). */
+export function useFeature(key: FeatureKey): boolean {
+  return useSessionStore((s) => hasFeature(s.features, key));
+}
+
+/** Keeps the person's feature list fresh from /me (on mount, on app focus, every few minutes). Mounted once in the role layout. */
+export function useSyncFeatures(): void {
+  const loggedIn = useSessionStore((s) => s.user != null);
+  const setFeatures = useSessionStore((s) => s.setFeatures);
+  const q = useQuery({ queryKey: qk.me.profile, queryFn: authApi.me, enabled: loggedIn, staleTime: 5 * 60_000, refetchOnWindowFocus: true });
+  const list = q.data?.features;
+  useEffect(() => {
+    if (list) setFeatures(list);
+  }, [list, setFeatures]);
 }
 
 /** True when the installed version is below /status.min_app_version. */

@@ -1,3 +1,4 @@
+import { assertFeature } from '@/lib/app/featureLib'
 import { NextResponse } from 'next/server'
 import { appRoute, need } from '@/lib/app/context'
 import { intParam } from '@/lib/app/http'
@@ -22,6 +23,7 @@ export const GET = appRoute({ auth: 'user', roles: ['agent', 'customer'] }, asyn
 
 export const POST = appRoute({ auth: 'user', roles: ['agent', 'customer'], limiter: 'order' }, async (c) => {
   const { company, user, req } = need(c)
+  if (user.agentId) await assertFeature(company.tp, user, 'add_member') // an agent adding a member; a customer joining by themselves is not an agent feature
   const { fields, files } = await readMultipart(req)
   const res = await submitJoinRequest(company, user, fields, () => savePrivateImage(files.nic_front, 'nic_front'), () => savePrivateImage(files.nic_back, 'nic_back'))
   return NextResponse.json(res.dto, { status: res.created ? 201 : 200 })

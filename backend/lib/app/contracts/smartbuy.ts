@@ -127,3 +127,6 @@ export interface JoinRequestFields {
   /** Idempotency key; the same id returns the original request */
   client_event_id: string
 }
+
+/** The wallet spending code was sent by SMS (never returned): how long it lasts and when another can be asked for. */
+export interface WalletOtpResponse { expires_in_seconds: number; resend_in_seconds: number; phone_masked: string | null }

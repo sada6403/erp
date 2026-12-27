@@ -18,6 +18,8 @@ export const CLEARABLE_TENANT_TABLES = [
   'installment_reminders',
   'invoice_items',
   'payments',
+  // App stock holds: orders are cleared below, so a surviving hold would be orphaned and keep reducing availability.
+  'stock_reservations',
   'deliveries',
   'credit_ledger',
   'customer_order_items',
@@ -33,6 +35,8 @@ export const CLEARABLE_TENANT_TABLES = [
   'commission_rule_history',
   'commission_payouts',
   'commission_ledger',
+  'smartbuy_wallet_reviews',
+  'smartbuy_wallet_holds',
   'smartbuy_wallet_transactions',
   'smartbuy_transfer_history',
   'withdrawal_requests',

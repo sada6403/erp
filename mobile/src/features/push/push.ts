@@ -7,6 +7,7 @@ import type { useRouter } from 'expo-router';
 import { deviceApi } from '@/api/endpoints';
 import { ENV } from '@/lib/env';
 import { readJson, storage, writeJson } from '@/lib/storage';
+import { useSessionStore } from '@/store/sessionStore';
 
 type Router = ReturnType<typeof useRouter>;
 
@@ -20,14 +21,23 @@ export const CHANNELS = [
 ] as const;
 
 const TOKEN_KEY = 'np-push-token';
-const REGISTERED_VERSION_KEY = 'np-push-registered-version';
+const REGISTRATION_KEY = 'np-push-registration';
+/** The server can drop a token (dead token, account disabled), so an unchanged registration is repeated once a day. */
+export const REGISTRATION_REFRESH_MS = 24 * 60 * 60 * 1000;
+
+interface Registration {
+  userId: string;
+  token: string;
+  version: string;
+  at: number;
+}
 
 export function getStoredPushToken(): string | null {
   return readJson<string | null>(TOKEN_KEY, null);
 }
 export function clearStoredPushToken() {
   storage.removeItem(TOKEN_KEY);
-  storage.removeItem(REGISTERED_VERSION_KEY);
+  storage.removeItem(REGISTRATION_KEY);
 }
 
 export async function setupNotifications() {
@@ -54,21 +64,55 @@ export async function requestPermission(): Promise<boolean> {
   return p.granted;
 }
 
-/** Get the Expo push token and register it with the backend. Re-register on login, token change, version change. */
-export async function registerDevice(): Promise<string | null> {
-  if (!Device.isDevice) return null;
+let queue: Promise<unknown> = Promise.resolve();
+let paused = false;
+
+async function register(devicePushToken?: Notifications.DevicePushToken): Promise<string | null> {
+  const user = useSessionStore.getState().user;
+  // A temporary password only allows changing it; registration follows once that is done.
+  if (paused || !user || user.must_change_password || !Device.isDevice) return null;
   const perm = await Notifications.getPermissionsAsync();
   if (!perm.granted) return null;
   const projectId = (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId;
   if (!projectId) return null; // EAS project not configured yet (Moni creates the Expo account)
-  const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
-  const sameToken = getStoredPushToken() === token;
-  const sameVersion = readJson<string | null>(REGISTERED_VERSION_KEY, null) === ENV.appVersion;
-  if (sameToken && sameVersion) return token;
+  const last = readJson<Registration | null>(REGISTRATION_KEY, null);
+  const fresh = !!last && last.userId === user.id && last.version === ENV.appVersion && Date.now() - last.at < REGISTRATION_REFRESH_MS;
+  if (fresh && !devicePushToken) return last.token;
+  // Passing the new device token on avoids asking for it again, which would fire the token listener once more.
+  const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId, ...(devicePushToken ? { devicePushToken } : {}) });
+  if (fresh && last.token === token) return token;
+  if (paused || useSessionStore.getState().user?.id !== user.id) return null;
   await deviceApi.register({ expo_push_token: token, platform: 'android', app_version: ENV.appVersion, device_label: Device.modelName ?? undefined });
+  if (useSessionStore.getState().user?.id !== user.id) return null;
   writeJson(TOKEN_KEY, token);
-  writeJson(REGISTERED_VERSION_KEY, ENV.appVersion);
+  writeJson(REGISTRATION_KEY, { userId: user.id, token, version: ENV.appVersion, at: Date.now() } satisfies Registration);
   return token;
+}
+
+/**
+ * Register this phone for the signed-in account. Does nothing without notification permission and never asks for it.
+ * Calls run one after another.
+ */
+export function registerDevice(devicePushToken?: Notifications.DevicePushToken): Promise<string | null> {
+  const run = queue.then(() => register(devicePushToken));
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+/** Fire and forget: whatever fails is tried again at the next start, sign-in, return to the app or reconnect. */
+export function syncPushRegistration(devicePushToken?: Notifications.DevicePushToken) {
+  registerDevice(devicePushToken).catch(() => undefined);
+}
+
+/** Sign-out: stop new registrations and wait briefly for a running one, so it cannot re-bind the phone afterwards. */
+export async function pauseRegistration(timeoutMs = 3000) {
+  paused = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([queue, new Promise((resolve) => (timer = setTimeout(resolve, timeoutMs)))]);
+  clearTimeout(timer);
+}
+export function resumeRegistration() {
+  paused = false;
 }
 
 /** naturalplantation://orders/ONL-1023 or lankahome://orders/... -> /orders/ONL-1023 */

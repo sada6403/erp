@@ -12,6 +12,8 @@ import { issueSmartBuyVoucher, voidSmartBuyVoucher } from './coupons'
 import { notifyWinnerSelected, notifyCustomer } from '../services/chitNotifications'
 import { createNotification } from './notifications'
 import { computeAndRecordCommission } from '../services/commissionEngine'
+import { reserveWalletSpend } from '../services/walletOnline'
+import { unsentWalletLines } from '../services/walletLedger'
 import { createCompanyStore } from '../services/companyWorkspace'
 import * as XLSX from 'xlsx'
 import { safeHandle } from './ipcHandler'
@@ -2874,6 +2876,36 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     return { success: true, data: rows }
   })
 
+  // Read-only: EVERY payment the app agents collected (confirmed at registration, approved at hand-over, waiting, rejected), for Super Admin and
+  // branch managers. A branch manager only ever gets their own branch; a non-admin with no branch gets nothing (never "all branches").
+  safeHandle(ipcMain, 'chits:appCollections:list', (_e, filters: { agent_id?: string; status?: string; limit?: number } = {}) => {
+    const db = getDb()
+    const caller = authUser()
+    const perms = currentPerms(caller)
+    if (!canManage(perms)) return { success: false, error: 'Smart Buy management access required' }
+    const branchId = resolveScopedBranchId(perms, caller, undefined)
+    if (!isGlobalChitAccess(perms) && !branchId) return { success: false, error: 'Your account has no branch' }
+    const conditions = [`cc.method = 'cash' AND cc.collected_by_agent_id IS NOT NULL`]
+    const params: unknown[] = []
+    if (branchId) { conditions.push('cc.branch_id = ?'); params.push(branchId) }
+    if (filters?.agent_id) { conditions.push('cc.collected_by_agent_id = ?'); params.push(String(filters.agent_id)) }
+    if (filters?.status && ['approved', 'pending_verification', 'rejected'].includes(String(filters.status))) { conditions.push('cc.status = ?'); params.push(String(filters.status)) }
+    const limit = Math.min(Math.max(Number(filters?.limit) || 500, 1), 2000)
+    const rows = db.prepare(`
+      SELECT cc.id, cc.amount, cc.late_fee_applied, cc.cycle_no, cc.receipt_number, cc.paid_at, cc.status, cc.branch_id, cc.verified_at,
+        cc.collected_by_agent_id as agent_id, ag.code as agent_code, ag.name as agent_name, cs.name as scheme_name, c.name as customer_name,
+        CASE WHEN cc.notes LIKE 'First contribution collected at registration%' THEN 1 ELSE 0 END as at_registration
+      FROM chit_contributions cc
+      LEFT JOIN agents ag ON ag.id = cc.collected_by_agent_id
+      LEFT JOIN chit_schemes cs ON cs.id = cc.scheme_id
+      LEFT JOIN chit_members m ON m.id = cc.member_id
+      LEFT JOIN customers c ON c.id = m.customer_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY cc.paid_at DESC LIMIT ?
+    `).all(...params, limit)
+    return { success: true, data: rows }
+  })
+
   // One agent's hand-over: approve the cash that was received, reject the rest with a reason. received_amount must equal the approved total.
   safeHandle(ipcMain, 'chits:appCollections:settle', async (_e, payload: { agent_id?: string; approve_ids?: string[]; reject?: Array<{ id: string; reason: string }>; received_amount?: number; notes?: string }) => {
     const perms = currentPerms()
@@ -4118,13 +4150,11 @@ export function registerChitHandlers(ipcMain: IpcMain) {
         const existingWallet = db.prepare('SELECT * FROM smartbuy_wallet WHERE customer_id=?').get(walletCustomerId) as { id: string; balance: number } | undefined
         const walletId = existingWallet?.id || crypto.randomUUID()
         const newBalance = money((existingWallet?.balance || 0) + walletCreditAmount)
+        const walletRow = { id: walletId, customer_id: walletCustomerId, balance: newBalance }
         if (existingWallet) {
           db.prepare(`UPDATE smartbuy_wallet SET balance=?, updated_at=datetime('now') WHERE id=?`).run(newBalance, walletId)
-          enqueue.push({ table: 'smartbuy_wallet', id: walletId, op: 'UPDATE', row: { id: walletId, balance: newBalance } })
         } else {
-          const walletRow = { id: walletId, customer_id: walletCustomerId, balance: newBalance }
           db.prepare(`INSERT INTO smartbuy_wallet (id, customer_id, balance) VALUES (@id,@customer_id,@balance)`).run(walletRow)
-          enqueue.push({ table: 'smartbuy_wallet', id: walletId, op: 'INSERT', row: walletRow })
         }
         const walletTxnId = crypto.randomUUID()
         const walletTxnRow = {
@@ -4136,7 +4166,9 @@ export function registerChitHandlers(ipcMain: IpcMain) {
           INSERT INTO smartbuy_wallet_transactions (id, wallet_id, customer_id, transaction_type, amount, balance_after, source, redemption_id, notes, created_by)
           VALUES (@id,@wallet_id,@customer_id,@transaction_type,@amount,@balance_after,@source,@redemption_id,@notes,@created_by)
         `).run(walletTxnRow)
+        // Ledger line first: the cloud computes the balance from the lines.
         enqueue.push({ table: 'smartbuy_wallet_transactions', id: walletTxnId, row: walletTxnRow, op: 'INSERT' })
+        enqueue.push({ table: 'smartbuy_wallet', id: walletId, op: existingWallet ? 'UPDATE' : 'INSERT', row: walletRow })
       }
 
       const memberUpdate = {
@@ -4219,6 +4251,14 @@ export function registerChitHandlers(ipcMain: IpcMain) {
       voucherId: member.voucher_id,
     }
 
+    const reversalSync: Array<{ table: string; id: string; op: 'INSERT' | 'UPDATE'; row: Record<string, unknown> }> = []
+    const cancelCommission = (sourceId: string) => {
+      const lines = db.prepare(`SELECT id FROM commission_ledger WHERE source_id=? AND member_id=?`).all(sourceId, memberId) as { id: string }[]
+      db.prepare(`UPDATE commission_ledger SET status='cancelled', updated_at=datetime('now') WHERE source_id=? AND member_id=?`)
+        .run(sourceId, memberId)
+      for (const line of lines) reversalSync.push({ table: 'commission_ledger', id: line.id, op: 'UPDATE', row: { id: line.id, status: 'cancelled' } })
+    }
+
     db.transaction(() => {
       if (invoiceId) {
         db.prepare(`UPDATE invoices SET status='cancelled', updated_at=datetime('now') WHERE id=?`).run(invoiceId)
@@ -4228,15 +4268,15 @@ export function registerChitHandlers(ipcMain: IpcMain) {
             UPDATE stocks SET quantity = quantity + ?, updated_at=datetime('now')
             WHERE product_id=? AND branch_id=?
           `).run(Number(member.redeemed_qty), member.redeemed_product_id, fulfillBranchId)
-          insertStockMovement(db, {
+          const movement = insertStockMovement(db, {
             product_id: String(member.redeemed_product_id), from_branch_id: null, to_branch_id: fulfillBranchId,
             quantity: Number(member.redeemed_qty), movement_type: 'ADJUSTMENT', reference_order_id: invoiceId,
             notes: `Redemption reversed — ${trimmedReason}`, created_by: (caller.id as string) || null,
           })
+          reversalSync.push({ table: 'stock_movements', id: String(movement.id), op: 'INSERT', row: movement })
         }
 
-        db.prepare(`UPDATE commission_ledger SET status='cancelled', updated_at=datetime('now') WHERE source_id=? AND member_id=?`)
-          .run(invoiceId, memberId)
+        cancelCommission(invoiceId)
 
         // Claw back any wallet credit this specific redemption created —
         // floored at 0, never driven negative even if some of it was
@@ -4246,14 +4286,21 @@ export function registerChitHandlers(ipcMain: IpcMain) {
           const walletCustomerId = String(member.transferred_customer_id || member.customer_id)
           const wallet = db.prepare('SELECT * FROM smartbuy_wallet WHERE customer_id=?').get(walletCustomerId) as { id: string; balance: number } | undefined
           if (wallet) {
-            const clawback = money(Math.min(walletCreditCreated, wallet.balance))
+            const clawback = money(Math.min(walletCreditCreated, Math.max(0, wallet.balance)))
             const newBalance = money(wallet.balance - clawback)
             db.prepare(`UPDATE smartbuy_wallet SET balance=?, updated_at=datetime('now') WHERE id=?`).run(newBalance, wallet.id)
             if (clawback > 0) {
+              const line = {
+                id: crypto.randomUUID(), wallet_id: wallet.id, customer_id: walletCustomerId, transaction_type: 'debit',
+                amount: clawback, balance_after: newBalance, source: 'redemption_reversed', redemption_id: memberId,
+                notes: `Redemption reversed — ${trimmedReason}`, created_by: (caller.id as string) || null,
+              }
               db.prepare(`
                 INSERT INTO smartbuy_wallet_transactions (id, wallet_id, customer_id, transaction_type, amount, balance_after, source, redemption_id, notes, created_by)
-                VALUES (?,?,?,?,?,?,?,?,?,?)
-              `).run(crypto.randomUUID(), wallet.id, walletCustomerId, 'debit', clawback, newBalance, 'redemption_reversed', memberId, `Redemption reversed — ${trimmedReason}`, caller.id || null)
+                VALUES (@id,@wallet_id,@customer_id,@transaction_type,@amount,@balance_after,@source,@redemption_id,@notes,@created_by)
+              `).run(line)
+              reversalSync.push({ table: 'smartbuy_wallet_transactions', id: line.id, op: 'INSERT', row: line })
+              reversalSync.push({ table: 'smartbuy_wallet', id: wallet.id, op: 'UPDATE', row: { id: wallet.id, customer_id: walletCustomerId, balance: newBalance } })
             }
           }
         }
@@ -4272,12 +4319,13 @@ export function registerChitHandlers(ipcMain: IpcMain) {
         // for this case was keyed to the voucher itself, not an invoice.
         // The win itself (redemption_type/won_cycle_no/status/claim_status)
         // is left standing — this undoes the CLAIM, not the draw result.
-        db.prepare(`UPDATE commission_ledger SET status='cancelled', updated_at=datetime('now') WHERE source_id=? AND member_id=?`)
-          .run(String(member.voucher_id), memberId)
+        cancelCommission(String(member.voucher_id))
         voidSmartBuyVoucher(db, String(member.voucher_id), {
           reason: `Redemption reversed — ${trimmedReason}`,
           userId: (caller.id as string) || null,
         })
+        const voucher = db.prepare('SELECT * FROM coupons WHERE id=?').get(String(member.voucher_id)) as Record<string, unknown> | undefined
+        if (voucher) reversalSync.push({ table: 'coupons', id: String(voucher.id), op: 'UPDATE', row: voucher })
         db.prepare(`UPDATE chit_members SET voucher_id=NULL, updated_at=datetime('now') WHERE id=?`).run(memberId)
       }
 
@@ -4300,8 +4348,70 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     } else {
       await enqueuSync('chit_members', memberId, 'UPDATE', { id: memberId, voucher_id: null })
     }
+    for (const item of reversalSync) await enqueuSync(item.table, item.id, item.op, item.row)
     await touchSchemeSync(db, String(member.scheme_id))
     return { success: true }
+  })
+
+  // ── v1.1 B: a draw winner's prize goes to the Smart Buy wallet (Super Admin approval) ─────────────────────────────────────────────────
+  // A winner is issued a POS voucher at the draw. Once the admin approves, the unused prize can instead be credited to the customer's wallet, where the app
+  // can spend it on products (with an SMS code). The voucher is voided so the value exists once, never twice. Refused if the voucher was already spent
+  // from (use the voucher at the counter) or the product was already given.
+  safeHandle(ipcMain, 'chits:members:creditPrizeToWallet', async (_e, memberId: string, note?: string) => {
+    const perms = currentPerms()
+    if (!isGlobalChitAccess(perms)) return { success: false, error: 'Only Super Admin can approve a prize for the wallet' }
+    const db = getDb()
+    const caller = authUser()
+    const member = db.prepare(`
+      SELECT m.*, cs.branch_id, cs.name as scheme_name, cs.scheme_number
+      FROM chit_members m JOIN chit_schemes cs ON cs.id = m.scheme_id WHERE m.id=?
+    `).get(memberId) as Record<string, unknown> | undefined
+    if (!member) return { success: false, error: 'Member not found' }
+    if (!member.redemption_type) return { success: false, error: 'This member has not won a prize' }
+    if (member.redemption_invoice_id) return { success: false, error: 'This member has already claimed their product' }
+    if (String(member.claim_status) === 'wallet_credited' || Number(member.wallet_credit_created) > 0) return { success: false, error: 'This prize was already credited to the wallet' }
+    if (!member.voucher_id) return { success: false, error: 'This prize has no voucher to move to the wallet' }
+    const voucher = db.prepare('SELECT * FROM coupons WHERE id=?').get(String(member.voucher_id)) as Record<string, unknown> | undefined
+    if (!voucher || voucher.status !== 'active') return { success: false, error: 'The prize voucher is not active, so it cannot be moved to the wallet' }
+    const amount = money(Number(voucher.balance) || 0)
+    if (amount <= 0) return { success: false, error: 'The prize voucher has no balance left' }
+    if (Math.abs(amount - money(Number(voucher.initial_value) || 0)) > 0.005) return { success: false, error: 'The prize voucher was already partly spent at the counter. Let the customer use the rest there.' }
+    const customerId = String(member.transferred_customer_id || member.customer_id)
+    const enqueue: Array<{ table: string; id: string; op: 'INSERT' | 'UPDATE'; row: Record<string, unknown> }> = []
+    const walletTxnId = crypto.randomUUID()
+    let balance = 0
+    db.transaction(() => {
+      voidSmartBuyVoucher(db, String(member.voucher_id), { reason: 'Prize credited to the Smart Buy wallet', userId: (caller.id as string) || null })
+      const voided = db.prepare('SELECT * FROM coupons WHERE id=?').get(String(member.voucher_id)) as Record<string, unknown>
+      const existing = db.prepare('SELECT * FROM smartbuy_wallet WHERE customer_id=?').get(customerId) as { id: string; balance: number } | undefined
+      const walletId = existing?.id || crypto.randomUUID()
+      balance = money((existing?.balance || 0) + amount)
+      const walletRow = { id: walletId, customer_id: customerId, balance }
+      if (existing) db.prepare(`UPDATE smartbuy_wallet SET balance=?, updated_at=datetime('now') WHERE id=?`).run(balance, walletId)
+      else db.prepare(`INSERT INTO smartbuy_wallet (id, customer_id, balance) VALUES (@id,@customer_id,@balance)`).run(walletRow)
+      const txnRow = {
+        id: walletTxnId, wallet_id: walletId, customer_id: customerId, transaction_type: 'credit', amount, balance_after: balance, source: 'draw_prize',
+        redemption_id: memberId, notes: `Prize approved for the wallet — ${member.scheme_name} (${member.scheme_number}), cycle ${member.won_cycle_no}${note ? ` — ${String(note).trim().slice(0, 200)}` : ''}`,
+        created_by: (caller.id as string) || null,
+      }
+      db.prepare(`
+        INSERT INTO smartbuy_wallet_transactions (id, wallet_id, customer_id, transaction_type, amount, balance_after, source, redemption_id, notes, created_by)
+        VALUES (@id,@wallet_id,@customer_id,@transaction_type,@amount,@balance_after,@source,@redemption_id,@notes,@created_by)
+      `).run(txnRow)
+      db.prepare(`UPDATE chit_members SET claim_status='wallet_credited', claimed_at=datetime('now'), wallet_credit_created=?, updated_at=datetime('now') WHERE id=?`).run(amount, memberId)
+      enqueue.push({ table: 'coupons', id: String(voided.id), op: 'UPDATE', row: voided })
+      // Ledger line first: the cloud computes the balance from the lines.
+      enqueue.push({ table: 'smartbuy_wallet_transactions', id: walletTxnId, op: 'INSERT', row: txnRow })
+      enqueue.push({ table: 'smartbuy_wallet', id: walletId, op: existing ? 'UPDATE' : 'INSERT', row: walletRow })
+      logAudit(db, {
+        userId: (caller.id as string) || null, branchId: (member.branch_id as string) || null, action: 'SMARTBUY_PRIZE_TO_WALLET', tableName: 'chit_members', recordId: memberId,
+        newValues: { amount, customerId, voucherId: String(member.voucher_id), walletTransactionId: walletTxnId },
+      })
+    })()
+    for (const item of enqueue) await enqueuSync(item.table, item.id, item.op, item.row)
+    await enqueuSync('chit_members', memberId, 'UPDATE', { id: memberId, claim_status: 'wallet_credited', wallet_credit_created: amount })
+    await touchSchemeSync(db, String(member.scheme_id))
+    return { success: true, data: { amount, balance } }
   })
 
   // ── Claim Expiry Policy (soft reminder only — entitlement never expires) ─
@@ -4320,6 +4430,7 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     if (!member) return { success: false, error: 'Member not found' }
     if (member.redemption_invoice_id) return { success: false, error: 'This member has already claimed their product' }
     if (!member.redemption_type) return { success: false, error: 'This member has not won yet' }
+    if (member.claim_status === 'wallet_credited') return { success: false, error: 'This prize was credited to the wallet, so there is nothing left to claim' }
 
     const oldDueDate = member.claim_due_date || null
     db.prepare(`
@@ -4380,6 +4491,7 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     // naturally satisfies "transfer must not change commission history":
     // commission only accrues at claim time, so pre-claim there is none yet.
     if (member.redemption_invoice_id) return { success: false, error: 'This member has already claimed their product — a transfer is only possible before the product is claimed' }
+    if (member.claim_status === 'wallet_credited') return { success: false, error: 'This prize was credited to the wallet, so it cannot be transferred' }
     // A draw/final-batch winner's voucher can be spent at POS without ever
     // touching redemption_invoice_id (that field is specific to the direct
     // product-pick path) — once any of it has actually been spent, the
@@ -4465,6 +4577,12 @@ export function registerChitHandlers(ipcMain: IpcMain) {
   })
 
   // ── SmartBuy Wallet ───────────────────────────────────────────────────────
+  // Balance shown = the cloud's balance at the last sync + the lines this till has not uploaded yet.
+  const withUnsent = (db: ReturnType<typeof getDb>, wallet: Record<string, unknown>) => {
+    const unsent = unsentWalletLines(db, String(wallet.customer_id))
+    return { ...wallet, unsent_count: unsent.count, unsent_net: unsent.net, cloud_balance: money(Number(wallet.balance) - unsent.net) }
+  }
+
   safeHandle(ipcMain, 'chits:wallet:list', (_e, filters: { customerId?: string; branchId?: string } = {}) => {
     const perms = currentPerms()
     if (!canManage(perms)) return { success: false, error: 'Smart Buy management access required' }
@@ -4488,23 +4606,23 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
     const rows = db.prepare(`
       SELECT w.*, c.name as customer_name, c.phone as customer_phone,
-        (SELECT COALESCE(SUM(amount),0) FROM smartbuy_wallet_transactions wt WHERE wt.wallet_id=w.id AND wt.transaction_type='credit') as total_credited,
-        (SELECT COALESCE(SUM(amount),0) FROM smartbuy_wallet_transactions wt WHERE wt.wallet_id=w.id AND wt.transaction_type='debit') as total_used,
+        (SELECT COALESCE(SUM(amount),0) FROM smartbuy_wallet_transactions wt WHERE wt.wallet_id=w.id AND wt.transaction_type='credit' AND wt.rejected_at IS NULL) as total_credited,
+        (SELECT COALESCE(SUM(amount),0) FROM smartbuy_wallet_transactions wt WHERE wt.wallet_id=w.id AND wt.transaction_type='debit' AND wt.rejected_at IS NULL) as total_used,
         -- Balance before all recorded activity — 0 for the whole-lifetime
         -- view every column here already covers (current balance is
         -- exactly credit_created minus credit_used from a starting point
         -- of zero); kept as an explicit field so the report can show it
         -- directly without the viewer re-deriving it.
         (w.balance - (
-          (SELECT COALESCE(SUM(amount),0) FROM smartbuy_wallet_transactions wt WHERE wt.wallet_id=w.id AND wt.transaction_type='credit')
-          - (SELECT COALESCE(SUM(amount),0) FROM smartbuy_wallet_transactions wt WHERE wt.wallet_id=w.id AND wt.transaction_type='debit')
+          (SELECT COALESCE(SUM(amount),0) FROM smartbuy_wallet_transactions wt WHERE wt.wallet_id=w.id AND wt.transaction_type='credit' AND wt.rejected_at IS NULL)
+          - (SELECT COALESCE(SUM(amount),0) FROM smartbuy_wallet_transactions wt WHERE wt.wallet_id=w.id AND wt.transaction_type='debit' AND wt.rejected_at IS NULL)
         )) as opening_balance
       FROM smartbuy_wallet w
       LEFT JOIN customers c ON c.id = w.customer_id
       ${where}
       ORDER BY w.updated_at DESC
-    `).all(...params)
-    return { success: true, data: rows }
+    `).all(...params) as Array<Record<string, unknown>>
+    return { success: true, data: rows.map(row => withUnsent(db, row)) }
   })
 
   // Wallet Usage Report — one row per spend event (POS purchase or manual
@@ -4515,7 +4633,7 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     const db = getDb()
     const caller = authUser()
     const branchId = resolveScopedBranchId(perms, caller, filters.branchId)
-    const conditions = [`wt.transaction_type = 'debit'`]
+    const conditions = [`wt.transaction_type = 'debit'`, 'wt.rejected_at IS NULL']
     const params: unknown[] = []
     if (filters.customerId) { conditions.push('wt.customer_id = ?'); params.push(filters.customerId) }
     if (branchId) {
@@ -4558,12 +4676,16 @@ export function registerChitHandlers(ipcMain: IpcMain) {
       if (!enrolledHere) return { success: false, error: 'You do not have access to this customer\'s wallet' }
     }
     const transactions = db.prepare(`
-      SELECT wt.*, u.name as created_by_name
+      SELECT wt.*, u.name as created_by_name,
+        CASE WHEN wt.rejected_at IS NOT NULL THEN 'refused'
+             WHEN EXISTS (SELECT 1 FROM sync_queue q WHERE q.table_name='smartbuy_wallet_transactions' AND q.record_id=wt.id
+                            AND q.status IN ('pending','processing','failed')) THEN 'unsent'
+             ELSE 'sent' END as cloud_status
       FROM smartbuy_wallet_transactions wt LEFT JOIN users u ON u.id = wt.created_by
       WHERE wt.wallet_id=?
       ORDER BY wt.created_at DESC
     `).all(wallet.id)
-    return { success: true, data: { wallet, transactions } }
+    return { success: true, data: { wallet: withUnsent(db, wallet), transactions } }
   })
 
   // Manual usage — a customer spending wallet credit toward a future
@@ -4589,14 +4711,16 @@ export function registerChitHandlers(ipcMain: IpcMain) {
 
     const db = getDb()
     const caller = authUser()
+    // Reserve first (it waits for the network); everything from the balance read to the write then runs without a gap.
+    const reservation = await reserveWalletSpend(db, { customerId, amount: debitAmount })
     const wallet = db.prepare('SELECT * FROM smartbuy_wallet WHERE customer_id=?').get(customerId) as { id: string; balance: number } | undefined
-    if (!wallet) return { success: false, error: 'This customer has no SmartBuy Wallet' }
-    if (debitAmount > Number(wallet.balance) + 0.01) {
-      return { success: false, error: `Insufficient wallet balance — available Rs.${wallet.balance}` }
+    if (!wallet || debitAmount > Number(wallet.balance) + 0.01) {
+      await reservation?.releaseUnlessSpent()
+      return { success: false, error: wallet ? `Insufficient wallet balance — available Rs.${wallet.balance}` : 'This customer has no SmartBuy Wallet' }
     }
 
     const newBalance = money(Number(wallet.balance) - debitAmount)
-    const txnId = crypto.randomUUID()
+    const txnId = reservation?.transactionId || crypto.randomUUID()
     db.transaction(() => {
       db.prepare(`UPDATE smartbuy_wallet SET balance=?, updated_at=datetime('now') WHERE id=?`).run(newBalance, wallet.id)
       db.prepare(`
@@ -4609,11 +4733,11 @@ export function registerChitHandlers(ipcMain: IpcMain) {
         oldValues: { balance: wallet.balance }, newValues: { balance: newBalance, amount: debitAmount, notes: trimmedNotes },
       })
     })()
-    await enqueuSync('smartbuy_wallet', wallet.id, 'UPDATE', { id: wallet.id, balance: newBalance })
     await enqueuSync('smartbuy_wallet_transactions', txnId, 'INSERT', {
       id: txnId, wallet_id: wallet.id, customer_id: customerId, transaction_type: 'debit',
       amount: debitAmount, balance_after: newBalance, source: 'manual_usage', notes: trimmedNotes, created_by: caller.id || null,
     })
+    await enqueuSync('smartbuy_wallet', wallet.id, 'UPDATE', { id: wallet.id, customer_id: customerId, balance: newBalance })
     return { success: true, data: { balance: newBalance } }
   })
 

@@ -1,5 +1,6 @@
 import type { AgentBillDto } from '@/api/localTypes';
 import type { LocalReceipt } from '@/store/collectionStore';
+import type { RegistrationReceipt } from '@contracts/memberRegistration';
 import { formatQty } from '@/lib/money';
 import { colomboParts } from '@/lib/format';
 
@@ -95,6 +96,26 @@ export function buildCollectionText(r: LocalReceipt, company?: { tin?: string | 
   if (r.late_fee_applied > 0) out.push(amountRow('  incl. late fee', rs(r.late_fee_applied)));
   out.push(amountRow('Balance this cycle', rs(r.balance_after)), EQ, center(STATUS_LINE[r.status]));
   out.push(...wrapName('Payments are final once verified by the branch.', RECEIPT_WIDTH).map((l) => center(l)));
+  out.push(...wrapName(`Thank you for choosing ${r.company_name || 'us'}!`, RECEIPT_WIDTH).map((l) => center(l)), EQ);
+  return out.join('\n');
+}
+
+/** Thermal receipt text for the membership fee an agent collected when registering a Smart Buy customer. Printed text is English; never the password. */
+export function buildMembershipReceiptText(r: RegistrationReceipt, company?: { tin?: string | null; phone?: string | null } | null): string {
+  const out: string[] = [EQ, center((r.company_name || 'RECEIPT').toUpperCase())];
+  const branch = [r.branch_name, company?.phone ? `Tel: ${company.phone}` : null].filter(Boolean).join(' • ');
+  if (branch) out.push(center(branch));
+  if (company?.tin) out.push(center(`Reg: ${company.tin}`));
+  out.push(EQ, center('FIRST CONTRIBUTION RECEIPT'), DASH);
+  out.push(`Receipt No: ${r.receipt_number}`);
+  out.push(`Date      : ${stamp(r.issued_at)}`);
+  out.push(`Customer  : ${r.customer_name}`);
+  if (r.member_no) out.push(`User ID   : ${r.member_no}`);
+  out.push(...wrapName(r.scheme_name, 22).map((l, i) => `${i === 0 ? 'Scheme    : ' : '            '}${l}`));
+  out.push(`Period    : Cycle ${r.cycle_no || 1} (${r.frequency === 'weekly' ? 'weekly' : 'monthly'})`);
+  out.push(`Agent     : ${r.agent_name} (${r.agent_code})`, DASH);
+  if (r.fee_amount > 0) out.push(amountRow('First contribution', rs(r.fee_amount)), amountRow('Paid in cash', rs(r.fee_amount)), EQ, center('PAID - CASH RECEIVED'));
+  else out.push(amountRow('First contribution', rs(0)), EQ, center('NO FIRST PAYMENT DUE'));
   out.push(...wrapName(`Thank you for choosing ${r.company_name || 'us'}!`, RECEIPT_WIDTH).map((l) => center(l)), EQ);
   return out.join('\n');
 }

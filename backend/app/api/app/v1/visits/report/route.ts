@@ -5,7 +5,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 // Visit counts, GPS gaps and follow-up compliance for the caller's subtree (or one person inside it).
-export const GET = appRoute({ auth: 'user', roles: ['agent'] }, async c => {
+export const GET = appRoute({ auth: 'user', roles: ['agent'], feature: 'visits' }, async c => {
   const { company, user, req } = need(c)
   const scope = await requireScope(company, user)
   const q = req.nextUrl.searchParams

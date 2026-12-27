@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AgentDeliveriesResponse, AgentDeliveryDto } from '@contracts/agent';
+import type { AgentDeliveriesResponse, AgentDeliveryDto, ProxyOrderRequest, ProxyVerifyRequest } from '@contracts/agent';
+import type { QuoteRequest } from '@contracts/orders';
+import type { RegisterMemberRequest } from '@contracts/memberRegistration';
 import { agentApi } from '@/api/endpoints';
 import type { DeliveryOfflineOtp } from '@/api/localTypes';
 import type { AgentExtras, CommissionView, MemberView } from './types';
@@ -33,6 +35,42 @@ export const isDelivered = (d: Pick<AgentDeliveryDto, 'status'>) => d.status ===
 /** Cash still to collect on open COD deliveries. */
 export function codToCollect(items: AgentDeliveryDto[]): number {
   return items.filter((d) => !isDelivered(d) && d.collect_cash).reduce((s, d) => s + d.amount_due, 0);
+}
+
+/** One member's read-only profile pieces. Each is its own query so a slow or failed section does not block the page. */
+export function useMemberProfile(id: string | undefined) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+  return useQuery({ queryKey: qk.agent.memberProfile(id ?? ''), queryFn: () => agentApi.memberProfile(id as string), enabled });
+}
+export function useMemberCycles(id: string | undefined) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+  return useQuery({ queryKey: qk.agent.memberCycles(id ?? ''), queryFn: () => agentApi.memberCycles(id as string), enabled });
+}
+export function useMemberWallet(id: string | undefined) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+  return useQuery({ queryKey: qk.agent.memberWallet(id ?? ''), queryFn: () => agentApi.memberWallet(id as string), enabled });
+}
+export function useMemberBills(id: string | undefined, on = true) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id && on;
+  return useQuery({ queryKey: qk.agent.memberBills(id ?? ''), queryFn: () => agentApi.memberBills(id as string), enabled });
+}
+export function useMemberDraws(id: string | undefined) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+  return useQuery({ queryKey: qk.agent.memberDraws(id ?? ''), queryFn: () => agentApi.memberDraws(id as string), enabled });
+}
+
+/** M7 step 1: check the form and get the First payment bill. Creates nothing on the server. */
+export function useRegisterCheck() {
+  return useMutation({ mutationFn: (body: Omit<RegisterMemberRequest, 'payment_collected'>) => agentApi.registerCheck(body) });
+}
+
+/** M7 step 2: complete the bill = the registration.  The caller passes the same client_event_id on a retry, so a dropped connection never registers twice. */
+export function useRegisterMember() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RegisterMemberRequest) => agentApi.registerMember(body),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: qk.agent.members }); void qc.invalidateQueries({ queryKey: qk.agent.dashboard }); },
+  });
 }
 
 export function useAgentMembers() {
@@ -81,4 +119,35 @@ export function useCompleteDelivery() {
       return 'ok';
     },
   });
+}
+
+// -- Buy for customer (v1.1 M6) ---------------------------------------------------
+export function useProxyStart() {
+  return useMutation({ mutationFn: ({ memberId, body }: { memberId: string; body: ProxyVerifyRequest }) => agentApi.proxyStart(memberId, body) });
+}
+
+/** Server quote for the customer being bought for (their wallet, the shop's prices). Never persisted. */
+export function useProxyQuote(sessionId: string | undefined, req: QuoteRequest | null, hash: string) {
+  const offline = useUiStore(selectIsOffline);
+  return useQuery({
+    queryKey: ['proxy-quote', sessionId ?? '', hash],
+    queryFn: () => agentApi.proxyQuote(sessionId as string, req as QuoteRequest),
+    enabled: !!sessionId && !!req && req.items.length > 0 && !offline,
+    networkMode: 'online',
+    gcTime: 0,
+    staleTime: 15_000,
+  });
+}
+
+export function useProxyOrder(memberId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sessionId, body, key }: { sessionId: string; body: ProxyOrderRequest; key: string }) => agentApi.proxyOrder(sessionId, body, key),
+    onSuccess: () => { if (memberId) void qc.invalidateQueries({ queryKey: qk.agent.memberProxyOrders(memberId) }); },
+  });
+}
+
+export function useMemberProxyOrders(id: string | undefined) {
+  const enabled = useSessionStore(selectHasRole('agent')) && !!id;
+  return useQuery({ queryKey: qk.agent.memberProxyOrders(id ?? ''), queryFn: () => agentApi.memberProxyOrders(id as string), enabled });
 }

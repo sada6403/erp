@@ -11,7 +11,7 @@ import { useOutboxStore, uuid } from '@/store/outboxStore';
 import { flushOutbox } from '@/features/common/outbox';
 import i18n from '@/i18n';
 import { useUiStore } from '@/store/uiStore';
-import { getStoredPushToken, clearStoredPushToken } from '@/features/push/push';
+import { getStoredPushToken, clearStoredPushToken, pauseRegistration, resumeRegistration } from '@/features/push/push';
 
 const DEVICE_KEY = 'np-device-id';
 
@@ -27,7 +27,11 @@ export function getDeviceId(): string {
 
 export function initSession() {
   setDeviceIdProvider(getDeviceId);
-  setSessionExpiredHandler((reason) => {
+  setSessionExpiredHandler((reason, refreshToken) => {
+    // Detach this phone from the signed-out account (the old refresh token still identifies it) and register afresh next sign-in.
+    const push = getStoredPushToken();
+    if (push && refreshToken) authApi.logout({ refresh_token: refreshToken, expo_push_token: push }).catch(() => undefined);
+    clearStoredPushToken();
     clearUserCache();
     useSessionStore.getState().clear();
     if (reason === 'ACCOUNT_DISABLED' || reason === 'ACCOUNT_LOCKED') useUiStore.getState().showToast(i18n.t(`errors.${reason}`));
@@ -65,6 +69,7 @@ export async function logout(): Promise<boolean> {
     await flushOutbox().catch(() => undefined);
     if (unsentCollections() > 0) return false;
   }
+  await pauseRegistration();
   const tokens = await secureTokenStore.get();
   const push = getStoredPushToken();
   try {
@@ -80,7 +85,14 @@ export async function logout(): Promise<boolean> {
   useCollectionStore.getState().clear();
   useCartStore.getState().setCoupon(null);
   useSessionStore.getState().clear();
+  resumeRegistration();
   return true;
+}
+
+/** `next`, passing through the notification explainer the first time on this phone. */
+export function viaPushExplainer(next: string) {
+  if (next === '/set-password' || useSessionStore.getState().pushExplained) return next;
+  return { pathname: '/notification-permission', params: { next } };
 }
 
 /** Where to go after login: forced password change first, then the role's home. */

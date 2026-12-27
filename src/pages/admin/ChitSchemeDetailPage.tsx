@@ -51,6 +51,7 @@ export default function ChitSchemeDetailPage() {
   const [extendingClaimMember, setExtendingClaimMember] = useState<Row | null>(null)
   const [transferringMember, setTransferringMember] = useState<Row | null>(null)
   const [reversingMember, setReversingMember] = useState<Row | null>(null)
+  const [walletPrizeMember, setWalletPrizeMember] = useState<Row | null>(null)
   const [showEdit, setShowEdit] = useState(false)
 
   const load = async () => {
@@ -338,17 +339,23 @@ export default function ChitSchemeDetailPage() {
                           <Gift size={13} /> Redeem Early
                         </button>
                       )}
-                      {m.status === 'redeemed' && !m.redemption_invoice_id && (
+                      {m.status === 'redeemed' && !m.redemption_invoice_id && m.claim_status !== 'wallet_credited' && (
                         <button onClick={() => setRedemptionMember(m)} className="btn-primary btn-sm gap-1" title="Record which product this winner received">
                           <Package size={13} /> Give Product
                         </button>
                       )}
-                      {m.status === 'redeemed' && !m.redemption_invoice_id && (
+                      {m.status === 'redeemed' && !m.redemption_invoice_id && m.claim_status !== 'wallet_credited' && (
                         <button onClick={() => setExtendingClaimMember(m)} className="btn-ghost btn-sm gap-1" title="Give this winner more time to claim their product">
                           <CalendarClock size={13} /> Extend Time
                         </button>
                       )}
-                      {m.status === 'redeemed' && !m.redemption_invoice_id && isSuperAdmin && (
+                      {m.status === 'redeemed' && !m.redemption_invoice_id && isSuperAdmin && Boolean(m.voucher_code) && m.voucher_status === 'active' && m.claim_status !== 'wallet_credited' && (
+                        <button onClick={() => setWalletPrizeMember(m)} className="btn-ghost btn-sm gap-1" title="Approve this prize for the customer's Smart Buy wallet (they can spend it in the app)">
+                          <Gift size={13} /> Credit to Wallet
+                        </button>
+                      )}
+                      {m.claim_status === 'wallet_credited' && <span className="badge-green" title="The prize was approved and credited to the customer's wallet">In wallet</span>}
+                      {m.status === 'redeemed' && !m.redemption_invoice_id && m.claim_status !== 'wallet_credited' && isSuperAdmin && (
                         <button onClick={() => setTransferringMember(m)} className="btn-ghost btn-sm gap-1" title="Let someone else claim this prize instead">
                           <ArrowLeftRight size={13} /> Transfer
                         </button>
@@ -506,6 +513,10 @@ export default function ChitSchemeDetailPage() {
       {transferringMember && (
         <TransferWinnerModal member={transferringMember}
           onClose={() => setTransferringMember(null)} onSave={() => { setTransferringMember(null); load() }} />
+      )}
+      {walletPrizeMember && (
+        <CreditPrizeToWalletModal member={walletPrizeMember}
+          onClose={() => setWalletPrizeMember(null)} onSave={() => { setWalletPrizeMember(null); load() }} />
       )}
       {reversingMember && (
         <ReverseRedemptionModal member={reversingMember}
@@ -1827,6 +1838,40 @@ function TransferWinnerModal({ member, onClose, onSave }: { member: Row; onClose
           </div>
         )}
         <div><label className="block text-xs font-medium text-slate-400 mb-1">Transfer reason *</label><textarea value={reason} onChange={e => setReason(e.target.value)} className="input h-20 resize-none" placeholder="Required for the audit trail" /></div>
+      </div>
+    </Modal>
+  )
+}
+
+function CreditPrizeToWalletModal({ member, onClose, onSave }: { member: Row; onClose: () => void; onSave: () => void }) {
+  const [note, setNote] = useState('')
+  const [saving, setSaving] = useState(false)
+  const submittingRef = useRef(false)
+  const amount = Number(member.voucher_balance || member.entitlement_value || 0)
+  const save = async () => {
+    if (submittingRef.current) return
+    submittingRef.current = true
+    setSaving(true)
+    try {
+      const res = await window.api.chits.members.creditPrizeToWallet(member.id, note.trim() || undefined)
+      if (res.success) { toast.success(`Rs.${Number(res.data?.amount ?? amount).toLocaleString()} credited to the customer's wallet`); onSave() }
+      else toast.error(String(res.error || 'Could not credit the wallet'))
+    } catch (err: any) {
+      toast.error(err.message || 'Could not credit the wallet')
+    } finally {
+      submittingRef.current = false
+      setSaving(false)
+    }
+  }
+  return (
+    <Modal title={`Credit Prize to Wallet — ${(member.customer_name as string) || 'Member'}`} onClose={onClose}
+      footer={<><button onClick={onClose} className="btn-secondary">Cancel</button><button onClick={save} disabled={saving} className="btn-primary">{saving ? 'Crediting...' : 'Approve & credit'}</button></>}>
+      <div className="space-y-3">
+        <p className="text-sm" style={{ color: 'var(--text-2)' }}>
+          Approving moves the unused prize voucher <strong>{String(member.voucher_code || '')}</strong> (<strong>Rs.{amount.toLocaleString()}</strong>) into the customer's Smart Buy wallet.
+          The voucher is voided, so the value exists once. In the app the customer can spend the wallet on products only (with an SMS code), never as cash. This cannot be undone here.
+        </p>
+        <div><label className="block text-xs font-medium text-slate-400 mb-1">Note (optional)</label><textarea value={note} onChange={e => setNote(e.target.value)} className="input h-16 resize-none" maxLength={200} /></div>
       </div>
     </Modal>
   )

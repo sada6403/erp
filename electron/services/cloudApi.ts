@@ -35,6 +35,19 @@ export class DeviceRevokedError extends Error {
   }
 }
 
+// The cloud refused a wallet change (HTTP 409). `wallet` is the cloud's wallet, which the till takes over.
+export class WalletRejectedError extends Error {
+  constructor(message: string, public readonly wallet?: PushResult['wallet']) {
+    super(message)
+    this.name = 'WalletRejectedError'
+  }
+}
+
+export interface PushResult {
+  /** Returned for wallet rows and ledger lines by backends that compute the balance from the ledger. */
+  wallet?: { id: string | null; customer_id: string; balance: number }
+}
+
 export class CloudApi {
   requestPasswordReset(email:string){return this.request('/api/auth/password-reset/request',{method:'POST',body:JSON.stringify({email})})}
   private readonly baseUrl: string
@@ -57,11 +70,28 @@ export class CloudApi {
     recordId: string
     record: Record<string, unknown>
     eventId: string
-  }): Promise<void> {
-    await this.request('/api/sync/push', {
+  }): Promise<PushResult> {
+    return (await this.request<PushResult | null>('/api/sync/push', {
       method: 'POST',
       body: JSON.stringify(input),
-    })
+    })) || {}
+  }
+
+  // Smart Buy wallet (POS key). Holds are for tills that require internet for wallet payments.
+  async walletHold(input: { transaction_id: string; customer_id: string; amount: number }): Promise<{ available: number }> {
+    return this.request('/api/sync/wallet/hold', { method: 'POST', body: JSON.stringify(input), signal: AbortSignal.timeout(10_000) })
+  }
+
+  async walletRelease(transactionId: string): Promise<void> {
+    await this.request('/api/sync/wallet/release', { method: 'POST', body: JSON.stringify({ transaction_id: transactionId }), signal: AbortSignal.timeout(10_000) })
+  }
+
+  async walletReviews(status: 'open' | 'all'): Promise<{ items: Array<Record<string, unknown>> }> {
+    return this.request(`/api/sync/wallet/reviews?status=${status}`)
+  }
+
+  async walletReviewResolve(id: string, input: { action: 'collected' | 'written_off'; reason: string; method?: string; reference?: string; resolved_by?: string }): Promise<{ item: Record<string, unknown> }> {
+    return this.request(`/api/sync/wallet/reviews/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify(input), signal: AbortSignal.timeout(30_000) })
   }
 
   // The server caps each response at PAGE_SIZE rows (see backend/app/api/sync/changes/route.ts)
@@ -116,10 +146,11 @@ export class CloudApi {
     return this.pages('/api/sync/deletions', since)
   }
 
-  async related(table: string, foreignKey: string, ids: string[]): Promise<Record<string, unknown>[]> {
+  async related(table: string, foreignKey: string, ids: string[], timeoutMs = 15_000): Promise<Record<string, unknown>[]> {
     const result = await this.request<{ data: Record<string, unknown>[] }>('/api/sync/related', {
       method: 'POST',
       body: JSON.stringify({ table, foreignKey, ids }),
+      signal: AbortSignal.timeout(timeoutMs),
     })
     return result.data
   }
@@ -238,19 +269,62 @@ export class CloudApi {
   }
 
   // Mobile app access (admin endpoints; x-api-key = POS sync key, called from the main process only).
-  async appAccessList(): Promise<{ items: Array<Record<string, unknown>> }> {
-    return this.request('/api/app/v1/admin/app-access')
+  async appAccessList(scopeBranchId?: string | null): Promise<{ items: Array<Record<string, unknown>> }> {
+    return this.request(`/api/app/v1/admin/app-access${scopeBranchId ? `?scope_branch_id=${encodeURIComponent(scopeBranchId)}` : ''}`)
   }
 
-  async appAccessInvite(input: { targets: Array<{ customer_id?: string; agent_id?: string }>; download_link?: string; sent_by?: string }): Promise<{
+  async appAccessInvite(input: { targets: Array<{ customer_id?: string; agent_id?: string }>; download_link?: string; sent_by?: string; scope_branch_id?: string }): Promise<{
     results: Array<Record<string, unknown>>
     channel: string
   }> {
     return this.request('/api/app/v1/admin/app-access/invite', { method: 'POST', body: JSON.stringify(input), signal: AbortSignal.timeout(60_000) })
   }
 
-  async appAccessSetStatus(userId: string, status: 'active' | 'disabled'): Promise<{ ok: boolean }> {
-    return this.request('/api/app/v1/admin/app-access/status', { method: 'POST', body: JSON.stringify({ user_id: userId, status }) })
+  async appAccessSetStatus(userId: string, status: 'active' | 'disabled', scopeBranchId?: string | null): Promise<{ ok: boolean }> {
+    return this.request('/api/app/v1/admin/app-access/status', { method: 'POST', body: JSON.stringify({ user_id: userId, status, ...(scopeBranchId ? { scope_branch_id: scopeBranchId } : {}) }) })
+  }
+
+  // Smart Buy member NIC for agent ordering ("Buy for customer"): the cloud keeps only a keyed hash.
+  async memberNicStatus(customerId: string): Promise<{ on_file: boolean; entered_by_admin: boolean }> {
+    return this.request(`/api/app/v1/admin/members/${encodeURIComponent(customerId)}/nic`)
+  }
+
+  async memberNicSet(customerId: string, nic: string, enteredBy?: string): Promise<{ on_file: boolean; entered_by_admin: boolean }> {
+    return this.request(`/api/app/v1/admin/members/${encodeURIComponent(customerId)}/nic`, { method: 'PUT', body: JSON.stringify({ nic, entered_by: enteredBy }) })
+  }
+
+  // SMS gateway admin (Super Admin only on the POS; the cloud checks the sync key). The API token travels in the body of one PUT and is never returned.
+  async smsAdmin<T = Record<string, unknown>>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs = 20_000): Promise<T> {
+    return this.request<T>(`/api/app/v1/admin/sms${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })
+  }
+
+  // Staff import / office staff / bulk login (P6c). Rows carry name, mobile, NIC, branch, region, position and join date only: pay, bank and address stay on the POS.
+  async staffImport<T = Record<string, unknown>>(step: 'preview' | 'commit' | 'office', body: Record<string, unknown>): Promise<T> {
+    return this.request<T>(step === 'office' ? '/api/app/v1/admin/staff/office' : `/api/app/v1/admin/staff/import/${step}`, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) })
+  }
+  // Edit one staff record (name, mobile, branch, region, level, reports-to). Pay details are never part of this call.
+  async staffUpdate<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
+    return this.request<T>('/api/app/v1/admin/staff/update', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) })
+  }
+  // Staff & sales dashboard / reports (P7). `scope_branch_id` limits the answer to one branch (a branch admin).
+  async staffReport<T = Record<string, unknown>>(params: { range?: string; from?: string; to?: string; group_by?: string; scope_branch_id?: string | null }): Promise<T> {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v))
+    return this.request<T>(`/api/app/v1/admin/staff/report?${q.toString()}`, { signal: AbortSignal.timeout(60_000) })
+  }
+  // M7: Smart Buy customers agents registered (fee + meeting notes), in the same scope / range as the report.
+  async staffRegistrations<T = Record<string, unknown>>(params: { range?: string; from?: string; to?: string; scope_branch_id?: string | null }): Promise<T> {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v))
+    return this.request<T>(`/api/app/v1/admin/staff/registrations?${q.toString()}`, { signal: AbortSignal.timeout(60_000) })
+  }
+  async staffSendLogins<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
+    return this.request<T>('/api/app/v1/admin/staff/send-logins', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) })
+  }
+
+  // App feature switches (P6b): the role grid, per-person restrictions. The cloud only ever restricts; there is no call that grants.
+  async appFeatures<T = Record<string, unknown>>(method: 'GET' | 'PUT', path: string, body?: unknown): Promise<T> {
+    return this.request<T>(`/api/app/v1/admin/app-features${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20_000) })
   }
 
   // Banner impressions / taps (admin endpoint, x-api-key)
@@ -300,16 +374,16 @@ export class CloudApi {
   }
 
   // Sales force v1.0 (hierarchy, targets, performance). Cloud-only tables, managed through the admin endpoints.
-  async staffAssignments(): Promise<{ items: Array<Record<string, unknown>>; agents: Array<Record<string, unknown>>; levels: Array<Record<string, unknown>> }> {
-    return this.request('/api/app/v1/admin/staff/assignments')
+  async staffAssignments(scopeBranchId?: string | null): Promise<{ items: Array<Record<string, unknown>>; agents: Array<Record<string, unknown>>; levels: Array<Record<string, unknown>> }> {
+    return this.request(`/api/app/v1/admin/staff/assignments${scopeBranchId ? `?scope_branch_id=${encodeURIComponent(scopeBranchId)}` : ''}`)
   }
 
   async staffAssign(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     return this.request('/api/app/v1/admin/staff/assignments', { method: 'POST', body: JSON.stringify(input), signal: AbortSignal.timeout(30_000) })
   }
 
-  async staffUnassign(staffId: string): Promise<Record<string, unknown>> {
-    return this.request(`/api/app/v1/admin/staff/assignments?staff_id=${encodeURIComponent(staffId)}`, { method: 'DELETE', signal: AbortSignal.timeout(30_000) })
+  async staffUnassign(staffId: string, scopeBranchId?: string | null): Promise<Record<string, unknown>> {
+    return this.request(`/api/app/v1/admin/staff/assignments?staff_id=${encodeURIComponent(staffId)}${scopeBranchId ? `&scope_branch_id=${encodeURIComponent(scopeBranchId)}` : ''}`, { method: 'DELETE', signal: AbortSignal.timeout(30_000) })
   }
 
   async staffOverview(period?: string): Promise<{ period: string; items: Array<Record<string, unknown>> }> {
@@ -322,6 +396,16 @@ export class CloudApi {
 
   async staffTargetSet(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     return this.request('/api/app/v1/admin/staff/targets', { method: 'POST', body: JSON.stringify(input), signal: AbortSignal.timeout(30_000) })
+  }
+
+  async staffCollections(week: string | undefined, month: string | undefined): Promise<Record<string, unknown>> {
+    const q = new URLSearchParams({ ...(week ? { week } : {}), ...(month ? { month } : {}) }).toString()
+    return this.request(`/api/app/v1/admin/staff/collections${q ? `?${q}` : ''}`, { signal: AbortSignal.timeout(60_000) })
+  }
+
+  async staffActivity(staffId: string, from: string, to: string): Promise<Record<string, unknown>> {
+    const q = new URLSearchParams({ staff_id: staffId, from, to }).toString()
+    return this.request(`/api/app/v1/admin/staff/activity?${q}`, { signal: AbortSignal.timeout(60_000) })
   }
 
   private async requestBinary(path: string): Promise<{ contentType: string; bytes: Buffer }> {
@@ -378,6 +462,9 @@ export class CloudApi {
         : ''
       if (code === 'DEVICE_REVOKED' || code === 'DEVICE_SUSPENDED') {
         throw new DeviceRevokedError(message, code)
+      }
+      if (code === 'WALLET_REJECTED') {
+        throw new WalletRejectedError(message, (payload as { wallet?: PushResult['wallet'] }).wallet)
       }
       throw new Error(message)
     }

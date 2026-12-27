@@ -14,7 +14,7 @@ import { persistOptions, queryClient, wireConnectivity } from '@/query/queryClie
 import { initSession, homeRouteFor } from '@/features/auth/session';
 import { onReconnected } from '@/features/common/outbox';
 import { useForceUpdate } from '@/features/common/hooks';
-import { openDeepLink, setupNotifications } from '@/features/push/push';
+import { openDeepLink, setupNotifications, syncPushRegistration } from '@/features/push/push';
 import { applyOtaUpdate, checkForOtaUpdate } from '@/features/push/updates';
 import { useSessionStore } from '@/store/sessionStore';
 import { useUiStore } from '@/store/uiStore';
@@ -22,10 +22,12 @@ import { UpdateAvailableSheet } from '@/features/updates/UpdateSheet';
 import { BuyLaterSheet, PushBanner, ToastHost, UpdateSnackbar } from '@/components/Overlays';
 import { ProductSheetHost } from '@/features/shop/ProductSheet';
 import { ForceUpdateScreen } from '@/features/common/ForceUpdateScreen';
+import { registerBluetoothPrinter } from '@/features/agent/btTransport';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 initI18n();
 initSession();
+registerBluetoothPrinter();
 
 function Bootstrap() {
   const router = useRouter();
@@ -39,7 +41,10 @@ function Bootstrap() {
     setupNotifications().catch(() => undefined);
     checkForOtaUpdate(true);
     const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') checkForOtaUpdate();
+      if (st === 'active') {
+        checkForOtaUpdate();
+        syncPushRegistration(); // also picks up permission switched on in the phone settings
+      }
     });
     // Reconnect: flush the outbox and fire the "Notify me" local notification.
     const unsub = useUiStore.subscribe((s, prev) => {
@@ -47,6 +52,7 @@ function Bootstrap() {
         queryClient.resumePausedMutations().catch(() => undefined);
         queryClient.invalidateQueries();
         onReconnected();
+        syncPushRegistration();
       }
     });
     return () => {
@@ -69,6 +75,16 @@ function Bootstrap() {
   useEffect(() => {
     if (user?.must_change_password) router.replace('/set-password');
   }, [user?.must_change_password, router]);
+
+  // Keep this phone registered for the signed-in account: app start, sign-in, forced password change done, new push token.
+  useEffect(() => {
+    syncPushRegistration();
+  }, [user?.id, user?.must_change_password]);
+
+  useEffect(() => {
+    const sub = Notifications.addPushTokenListener((token) => syncPushRegistration(token));
+    return () => sub.remove();
+  }, []);
 
   // Notification taps (warm + cold start) open the deep link.
   useEffect(() => {

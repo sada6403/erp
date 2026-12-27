@@ -105,7 +105,7 @@ async function people(company: AppCompany, ids: string[]): Promise<Map<string, P
 }
 
 // ── money achieved (rule 6 of the sales-force skill) ──────────────────────────────────────
-const NOT_A_SALE = `('draft','cancelled','void','quotation','hold','held')`
+export const NOT_A_SALE = `('draft','cancelled','void','quotation','hold','held')`
 export type Own = { sales_net: number; contributions: number; achieved: number; registrations: number }
 
 /** One officer's own figures for the period. Credit = the officer stored on the invoice / contribution / member at the time. */

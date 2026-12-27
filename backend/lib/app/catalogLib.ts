@@ -3,6 +3,7 @@ import path from 'path'
 import type { AppCompany } from './context'
 import type { ProductListItemDto, VariantDto, ProductDetailDto } from './contracts/catalog'
 import { parseJson, round2, toIso } from './http'
+import { unitInfo } from './units'
 import { loadPopularity, loadRatings, ratingOf, type RatingInfo } from './reviewsLib'
 
 export const VISIBLE_SQL = `p.is_active = 1 AND p.not_for_sale = 0 AND p.is_online = 1`
@@ -141,7 +142,7 @@ export function mapProduct(
   p: ProductRow, stock: StockInfo, variants: Record<string, unknown>[], origin: string, dealEnds?: Map<string, string>, ratings?: Map<string, RatingInfo>, popularity?: Map<string, number>
 ): ProductListItemDto {
   const manage = managesStock(p)
-  const weight = String(p.sale_by) === 'weight'
+  const u = unitInfo(p)
   let price: number, original: number | null
   let inStock: boolean, availableQty: number | null
   if (variants.length) {
@@ -169,10 +170,10 @@ export function mapProduct(
     category_name: p.category_name ? String(p.category_name) : null,
     brand: p.brand ? String(p.brand) : null,
     short_description: desc,
-    unit: p.unit ? String(p.unit) : weight ? 'kg' : 'pcs',
-    sale_by: weight ? 'weight' : 'normal',
-    qty_step: weight ? 0.25 : 1,
-    min_qty: weight ? 0.25 : 1,
+    unit: u.unit,
+    sale_by: u.measured ? 'weight' : 'normal',
+    qty_step: u.step,
+    min_qty: u.step,
     price, original_price: original,
     discount_pct: Number(p.discount_pct) || 0,
     // a flash deal = a discounted product with an active, dated POS discount; the app counts down to this real end date

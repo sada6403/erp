@@ -16,6 +16,8 @@ export type NotifType =
   | 'commission_approved' | 'commission_paid' | 'commission_rejected'
   | 'commission_large_payout' | 'branch_performance_alert'
   | 'chit_claim_delayed'
+  | 'wallet_payment_rejected'
+  | 'online_order'
 
 export interface Notification {
   id: string

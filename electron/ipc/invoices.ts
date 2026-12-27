@@ -1,3 +1,6 @@
+import { queueSaleChanges } from '../services/saleOutbox'
+import { saleSubmissionIdentity, replaySaleSubmission, recordSaleSubmission } from '../services/saleSubmission'
+import { deductVariantStock } from '../services/variantInventory'
 import { usesSupermarketStock } from '../services/supermarketModule'
 import { getTerminalHub } from '../services/branchHubRuntime'
 import { claimBillingInvoice } from '../branchHub/billing'
@@ -12,6 +15,7 @@ import { insertStockMovement } from '../services/stockMovement'
 import { syncStockRow, syncCustomerRow } from '../services/stockSync'
 import { redeemCouponInTransaction, reverseCouponForInvoice, type CouponRedemptionResult } from './coupons'
 import { debitWalletForInvoice, reverseWalletForInvoice, type WalletDebitResult, type WalletReversalResult } from '../services/smartbuyWallet'
+import { reserveWalletSpend } from '../services/walletOnline'
 import { resolveApplicableDiscount } from './discounts'
 import { safeHandle } from './ipcHandler'
 import { computeAndRecordCommission } from '../services/commissionEngine'
@@ -21,9 +25,12 @@ import { sendSms } from '../services/smsService'
 import { sendWhatsApp } from '../services/whatsappService'
 import { notificationAllowed } from '../services/chitNotifications'
 import { isDeviceLocked } from '../services/licenseService'
+import { checkServer } from '../services/orderServerCheck'
+import { label } from '../services/orderBook'
 import { downloadPastSalesTemplate, importSalesFromExcel, exportBillsToExcel } from '../services/salesImportExport'
 import { reduceSaleBatchQuantity, quoteBatchPrice, allocateSaleBatches, reverseInvoiceBatchAllocations, type SaleBatchAllocation } from '../services/batchInventory'
 import {validateMrp} from '../lib/purchaseMath'
+import { appendInvoiceItems } from '../services/appendInvoiceItems'
 
 const store = createCompanyStore()
 
@@ -182,9 +189,17 @@ export async function settleAppOrderInvoice(orderId: string, userId: string | nu
 const lineTaxRate = (item: Record<string, unknown>, real: { tax_rate: number }, isApp: boolean) =>
   isApp && item.locked_tax_rate != null ? Number(item.locked_tax_rate) || 0 : Number(real.tax_rate) || 0
 
-interface AppOrderSource { id: string; orderNumber: string }
+interface AppOrderSource { id: string; orderNumber: string; keepStatus: boolean }
 
 export function registerInvoiceHandlers(ipcMain: IpcMain) {
+  safeHandle(ipcMain, 'invoices:appendItems', async (_e, id: string, payload) => {
+    if (isDeviceLocked()) return { success: false, error: 'Device is locked' }
+    const db = getDb()
+    const appended = appendInvoiceItems(db, getAuthUser(), (store.get('app_settings') as Record<string, unknown>) || {}, id, payload)
+    for (const entry of appended.sync) await enqueuSync(entry.table, entry.id, entry.op, entry.row)
+    for (const productId of appended.stockProducts) await syncStockRow(db, productId, appended.result.branch_id)
+    return { success: true, data: appended.result }
+  })
   // Get next bill number preview
   safeHandle(ipcMain, 'invoices:nextNumber', (_e, billType: BillType = 'RETAIL') => {
     const user = getAuthUser()
@@ -198,7 +213,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
   // (app orders) both go through here so stock, FIFO batches, commission and
   // sync enqueue are never duplicated. `opts.appOrder` is only ever supplied by
   // the main process, never by the renderer.
-  const createInvoice = async (payload: any, opts: { appOrder?: AppOrderSource } = {}) => {
+  const buildInvoice = async (payload: any, opts: { appOrder?: AppOrderSource; walletTransactionId?: string }) => {
       // Phase 1 device-authorization work — defense in depth alongside the
       // App.tsx route-level lock screen: a locked device can't record a
       // sale via this handler even if the renderer's guard were somehow
@@ -218,7 +233,12 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
         ? (payload.branch_id || (user?.branch_id as string) || defaultBranchId())
         : ((user?.branch_id as string) || defaultBranchId())
       const billType: BillType = payload.bill_type || 'RETAIL'
-      const id = crypto.randomUUID()
+      const submission = saleSubmissionIdentity(payload, String(branchId), String(user?.id || ''))
+      if (submission) {
+        const replay = replaySaleSubmission(db, submission)
+        if (replay) return { success: true, data: replay }
+      }
+      const id = submission?.id || crypto.randomUUID()
       const invoiceNumber = getNextBillNumber(branchId, billType)
       const movementRecords: Record<string, unknown>[] = []
       const itemRecords: Record<string, unknown>[] = []
@@ -546,15 +566,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
             }
             // Variant stock deduction
             if (item.variant_id) {
-              const vStock = db.prepare('SELECT id, quantity FROM product_variant_stocks WHERE variant_id = ? AND branch_id = ?')
-                .get(item.variant_id, branchId) as { id: string; quantity: number } | undefined
-              if (vStock) {
-                db.prepare('UPDATE product_variant_stocks SET quantity = quantity - ?, updated_at = datetime(\x27now\x27) WHERE variant_id = ? AND branch_id = ?')
-                  .run(item.quantity, item.variant_id, branchId)
-              } else {
-                db.prepare('INSERT INTO product_variant_stocks (id, variant_id, product_id, branch_id, quantity, damaged_qty, updated_at) VALUES (?, ?, ?, ?, ?, 0, datetime(\x27now\x27))')
-                  .run(crypto.randomUUID(), item.variant_id, item.product_id, branchId, -item.quantity)
-              }
+              deductVariantStock(db, String(item.product_id), String(item.variant_id), branchId, Number(item.quantity), { enforce: false })
             }
 
             movementRecords.push(insertStockMovement(db, {
@@ -639,6 +651,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
         if (walletAmount > 0) {
           walletDebitResult = debitWalletForInvoice(db, {
             customerId: String(payload.customer_id), amount: walletAmount, invoiceId: id, branchId, userId: (user?.id as string) || null,
+            transactionId: opts.walletTransactionId,
           })
         }
 
@@ -669,9 +682,44 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
         }
 
         if (appOrder) {
-          db.prepare(`UPDATE customer_orders SET invoice_id=?, status='ready_for_delivery', released_by=?, updated_at=datetime('now') WHERE id=? AND invoice_id IS NULL`)
-            .run(id, (user?.id as string) || null, appOrder.id)
+          db.prepare(`UPDATE customer_orders SET invoice_id=?, status=CASE WHEN ? THEN status ELSE 'ready_for_delivery' END, released_by=?, updated_at=datetime('now') WHERE id=? AND invoice_id IS NULL`)
+            .run(id, appOrder.keepStatus ? 1 : 0, (user?.id as string) || null, appOrder.id)
         }
+
+        const changes: {table:string;row:Record<string,unknown>;op:'INSERT'|'UPDATE'}[] = [
+          {table:'invoices',row:db.prepare('SELECT * FROM invoices WHERE id=?').get(id) as Record<string,unknown>,op:'INSERT'},
+          ...itemRecords.map(row=>({table:'invoice_items',row,op:'INSERT' as const})),
+          ...paymentRecords.map(row=>({table:'payments',row,op:'INSERT' as const})),
+          ...movementRecords.map(row=>({table:'stock_movements',row,op:'INSERT' as const})),
+          ...commissionEnqueue,
+        ]
+        for(const allocation of batchAllocationRecords){
+          changes.push({table:'sale_batch_allocations',row:{...allocation},op:'INSERT'})
+          changes.push({table:'product_batches',row:db.prepare('SELECT * FROM product_batches WHERE id=?').get(allocation.batch_id) as Record<string,unknown>,op:'UPDATE'})
+        }
+        for(const item of itemRecords)if(item.variant_id){
+          const row=db.prepare('SELECT * FROM product_variant_stocks WHERE variant_id=? AND branch_id=?').get(item.variant_id,branchId) as Record<string,unknown>|undefined
+          if(row)changes.push({table:'product_variant_stocks',row,op:'UPDATE'})
+        }
+        if(creditLedgerRecord)changes.push({table:'credit_ledger',row:creditLedgerRecord,op:'INSERT'})
+        if(payload.customer_id && (billType==='CREDIT'||finalDueAmount>0)) changes.push({table:'customers',row:db.prepare('SELECT * FROM customers WHERE id=?').get(payload.customer_id) as Record<string,unknown>,op:'UPDATE'})
+        if(couponResult){
+          changes.push({table:'coupons',row:couponResult.couponRow,op:'UPDATE'})
+          changes.push({table:'coupon_redemptions',row:couponResult.redemptionRow,op:'INSERT'})
+        }
+        if(walletDebitResult){
+          // Ledger line first: the cloud computes the balance from the lines.
+          changes.push({table:'smartbuy_wallet_transactions',row:walletDebitResult.transactionRow,op:'INSERT'})
+          changes.push({table:'smartbuy_wallet',row:walletDebitResult.walletRow,op:'UPDATE'})
+          changes.push({table:'payments',row:walletDebitResult.paymentRow,op:'INSERT'})
+        }
+        if(appOrder){
+          // A shipped order's status is not sent: the delivery agent may be moving it on in the cloud right now.
+          const orderRow=db.prepare('SELECT * FROM customer_orders WHERE id=?').get(appOrder.id) as Record<string,unknown>
+          changes.push({table:'customer_orders',op:'UPDATE',row:appOrder.keepStatus?{id:appOrder.id,invoice_id:id,released_by:(user?.id as string)||null}:orderRow})
+        }
+        queueSaleChanges(db,changes,billType==='QUOTATION'?[]:itemRecords.map(row=>String(row.product_id)),branchId)
+        if (submission) recordSaleSubmission(db, submission, { id, invoice_number: invoiceNumber, bill_type: billType })
 
         // Audit log
         logAudit(db, {
@@ -683,74 +731,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
 
       insertInvoice()
 
-      const commissionPctForSync = agentCommissionAmount > 0 && finalSubtotal > 0
-        ? Number(((agentCommissionAmount / finalSubtotal) * 100).toFixed(2))
-        : 0
-      await enqueuSync('invoices', id, 'INSERT', {
-        id, invoice_number: invoiceNumber, branch_id: branchId,
-        customer_id: payload.customer_id || null,
-        cashier_id: (user?.id as string) || 'u9999999-9999-4999-8999-999999999999',
-        bill_type: billType, status: billType === 'QUOTATION' ? 'draft' : 'completed',
-        subtotal: finalSubtotal, discount_amount: finalDiscountAmount,
-        tax_amount: finalTaxAmount, total_amount: finalTotalAmount,
-        paid_amount: payload.paid_amount || 0, due_amount: finalDueAmount,
-        agent_code: agentCode, agent_name: agentName, agent_id: agentId,
-        agent_commission_pct: commissionPctForSync,
-        agent_commission_amount: agentCommissionAmount,
-        notes: payload.notes || null,
-        source_order_id: appOrder?.id || null, delivery_fee: deliveryFee,
-      })
-      if (appOrder) {
-        await enqueuSync('customer_orders', appOrder.id, 'UPDATE', { id: appOrder.id, invoice_id: id, status: 'ready_for_delivery', released_by: (user?.id as string) || null })
-      }
-      for (const movement of movementRecords) {
-        await enqueuSync('stock_movements', String(movement.id), 'INSERT', movement)
-        await syncStockRow(db, String(movement.product_id), String(movement.from_branch_id || movement.to_branch_id))
-      }
-      // Variant stock was decremented locally; push the changed variant stock rows.
-      {
-        const variantsByProduct = new Map<string, string[]>()
-        for (const itemRow of itemRecords) {
-          const vid = (itemRow as Record<string, unknown>).variant_id
-          if (vid) {
-            const pid = String((itemRow as Record<string, unknown>).product_id)
-            variantsByProduct.set(pid, [...(variantsByProduct.get(pid) || []), String(vid)])
-          }
-        }
-        for (const [pid, vids] of variantsByProduct) await enqueueProductVariantRows(pid, vids)
-      }
-      for (const itemRow of itemRecords) {
-        await enqueuSync('invoice_items', String(itemRow.id), 'INSERT', itemRow)
-      }
-      for (const allocation of batchAllocationRecords) {
-        await enqueuSync('sale_batch_allocations', allocation.id, 'INSERT', { ...allocation })
-        const batch = db.prepare('SELECT * FROM product_batches WHERE id=?').get(allocation.batch_id) as Record<string, unknown>
-        await enqueuSync('product_batches', allocation.batch_id, 'UPDATE', batch)
-      }
-      for (const item of commissionEnqueue) {
-        await enqueuSync(item.table, item.id, item.op, item.row)
-      }
-      for (const paymentRow of paymentRecords) {
-        await enqueuSync('payments', String(paymentRow.id), 'INSERT', paymentRow)
-      }
-      if (creditLedgerRecord) {
-        await enqueuSync('credit_ledger', String((creditLedgerRecord as Record<string, unknown>).id), 'INSERT', creditLedgerRecord)
-      }
-      if (payload.customer_id && (billType === 'CREDIT' || finalDueAmount > 0)) {
-        await syncCustomerRow(db, String(payload.customer_id))
-      }
-      // (cast: TS cannot see the assignment inside the transaction closure)
-      const redeemed = couponResult as CouponRedemptionResult | null
-      if (redeemed) {
-        await enqueuSync('coupons', redeemed.couponId, 'UPDATE', redeemed.couponRow)
-        await enqueuSync('coupon_redemptions', redeemed.redemptionId, 'INSERT', redeemed.redemptionRow)
-      }
-      const walletDebit = walletDebitResult as WalletDebitResult | null
-      if (walletDebit) {
-        await enqueuSync('smartbuy_wallet', walletDebit.walletId, 'UPDATE', walletDebit.walletRow)
-        await enqueuSync('smartbuy_wallet_transactions', walletDebit.transactionId, 'INSERT', walletDebit.transactionRow)
-        await enqueuSync('payments', walletDebit.paymentId, 'INSERT', walletDebit.paymentRow)
-      }
+      void import('../services/syncService').then(({getSyncService})=>getSyncService().runSoon()).catch(()=>undefined)
 
       // Bill/quotation notifications to customer — fire-and-forget, gated
       // per-event by the Notification Triggers settings (Issue 24a).
@@ -762,12 +743,27 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
 
       return { success: true, data: { id, invoice_number: invoiceNumber, bill_type: billType } }
   }
+  // A till that requires internet for wallet payments reserves the money in the cloud before the sale is built (the
+  // network wait must not sit between taking the bill number and saving the bill).
+  const createInvoice = async (payload: any, opts: { appOrder?: AppOrderSource; walletTransactionId?: string } = {}) => {
+    const walletAmount = Number(payload?.smartbuy_wallet?.amount || 0)
+    // An app order paid partly from the wallet already reserved that money in the cloud under its own id when the customer or
+    // agent placed it: the ledger line uses that id (which frees the reservation) instead of reserving a second time.
+    const reservation = !opts.walletTransactionId && walletAmount > 0 && payload.customer_id && (payload.bill_type || 'RETAIL') === 'RETAIL' && !isDeviceLocked()
+      ? await reserveWalletSpend(getDb(), { customerId: String(payload.customer_id), amount: walletAmount })
+      : null
+    try {
+      return await buildInvoice(payload, { ...opts, walletTransactionId: opts.walletTransactionId ?? reservation?.transactionId })
+    } finally {
+      await reservation?.releaseUnlessSpent()
+    }
+  }
   safeHandle(ipcMain, 'invoices:create', (_e, payload) => createInvoice(payload))
 
   // Convert an app order (channel='app') into exactly one invoice. Prices are
   // the order's locked unit_price; the invoice core (stock, FIFO, sync) is the
   // shared `createInvoice`.
-  safeHandle(ipcMain, 'orders:convertToInvoice', async (_e, orderId: string, input: { price_overrides?: { item_id: string; unit_price: number }[]; reason?: string } = {}) => {
+  safeHandle(ipcMain, 'orders:convertToInvoice', async (_e, orderId: string, input: { price_overrides?: { item_id: string; unit_price: number }[]; reason?: string; expected_status?: string } = {}) => {
     const db = getDb()
     const user = getAuthUser()
     const perms = ((user?.role as Record<string, unknown>)?.permissions as Record<string, unknown>) || (user?.permissions as Record<string, unknown>) || {}
@@ -783,7 +779,15 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
     const existing = existingFor()
     if (existing) return { success: true, data: { id: existing.id, invoice_number: existing.invoice_number, already_existed: true } }
 
-    if (!['confirmed', 'processing', 'preparing', 'ready_for_delivery'].includes(String(order.status))) {
+    // `changed` tells the screen its copy of the order is out of date.
+    const stale = (reason: string) => ({ success: false, changed: true, error: `Nothing was invoiced. ${reason}.` })
+    const movedTo = (status: unknown) => stale(`Changed to ${label(status)} since this screen loaded`)
+    if (input.expected_status && input.expected_status !== order.status) return movedTo(order.status)
+
+    // An order that left the shop without an invoice (from before invoicing was required) can still be invoiced, so its
+    // stock is deducted; it keeps its delivery status.
+    const shipped = ['dispatched', 'in_transit'].includes(String(order.status))
+    if (!shipped && !['confirmed', 'processing', 'preparing', 'ready_for_delivery'].includes(String(order.status))) {
       return { success: false, error: 'Confirm the order before converting it to an invoice' }
     }
     const items = db.prepare('SELECT * FROM customer_order_items WHERE order_id=?').all(order.id) as Record<string, any>[]
@@ -841,19 +845,38 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
     }, 0) + fee)
     const paidNow = order.payment_status === 'paid'
     const method = order.payment_method === 'bank_transfer' ? 'bank_transfer' : 'cash'
+    // Smart Buy wallet money the customer chose at checkout (products only, reserved in the cloud). The wallet debit is made by
+    // the invoice core itself (never a plain payment line), so the cash line below carries only what the wallet does not.
+    const walletPart = money(Math.min(Math.max(0, Number(order.wallet_amount) || 0), itemsTotal))
+    const cashPart = money(itemsTotal - walletPart)
     const payload = {
       bill_type: 'RETAIL', branch_id: order.branch_id, customer_id: order.customer_id || null, items: lines, delivery_fee: fee,
-      paid_amount: paidNow ? itemsTotal : 0,
-      payments: paidNow && itemsTotal > 0 ? [{ method, amount: itemsTotal, reference: order.payment_reference || order.order_number }] : [],
+      paid_amount: paidNow ? itemsTotal : walletPart,
+      payments: paidNow && cashPart > 0 ? [{ method, amount: cashPart, reference: order.payment_reference || order.order_number }] : [],
+      smartbuy_wallet: walletPart > 0 ? { amount: walletPart } : undefined,
       notes: `App order ${order.order_number}`,
     }
 
+    // Invoicing takes stock and moves the order on, so a stale screen must not do it to an order the customer cancelled or
+    // that moved elsewhere. Asked last: nothing below pauses before the stock is deducted.
+    const server = await checkServer(db, [{ id: String(order.id), status: String(order.status), invoice_id: order.invoice_id || null }])
+    const raced = existingFor() // a second click finished while this one was waiting
+    if (raced) return { success: true, data: { id: raced.id, invoice_number: raced.invoice_number, already_existed: true } }
+    const moved = server.changed.get(String(order.id))
+    if (moved) return stale(moved)
+    const now = (db.prepare('SELECT status FROM customer_orders WHERE id=?').get(order.id) as { status: string } | undefined)?.status
+    if (now !== order.status) return movedTo(now)
+
     let result: any
     try {
-      result = await createInvoice(payload, { appOrder: { id: String(order.id), orderNumber: String(order.order_number) } })
+      result = await createInvoice(payload, {
+        appOrder: { id: String(order.id), orderNumber: String(order.order_number), keepStatus: shipped },
+        walletTransactionId: walletPart > 0 && order.wallet_transaction_id ? String(order.wallet_transaction_id) : undefined,
+      })
     } catch (err) {
       const again = existingFor() || (db.prepare('SELECT id, invoice_number FROM invoices WHERE source_order_id=?').get(order.id) as { id: string; invoice_number: string } | undefined)
       if (again && /UNIQUE/i.test(String((err as Error).message))) return { success: true, data: { id: again.id, invoice_number: again.invoice_number, already_existed: true } }
+      if (/SmartBuy Wallet/i.test(String((err as Error).message))) return { success: false, error: `The customer's wallet cannot pay Rs.${walletPart.toFixed(2)} for this order right now (${(err as Error).message}). Nothing was invoiced.` }
       if (/Insufficient/i.test(String((err as Error).message))) return { success: false, error: `Not enough stock to convert this order (${(err as Error).message}). Nothing was invoiced.` }
       throw err
     }
@@ -871,7 +894,7 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
       userId: (user?.id as string) || null, branchId: String(order.branch_id), action: 'APP_ORDER_CONVERTED',
       tableName: 'customer_orders', recordId: String(order.id), newValues: { invoice_id: result.data.id, invoice_number: result.data.invoice_number },
     })
-    return { success: true, data: { ...result.data, already_existed: false } }
+    return { success: true, data: { ...result.data, already_existed: false }, warning: server.warning }
   })
 
   // Convert QUOTATION → RETAIL (deducts stock, changes bill_type)
@@ -1242,8 +1265,8 @@ export function registerInvoiceHandlers(ipcMain: IpcMain) {
         await enqueuSync('coupon_redemptions', reversal.redemptionId, 'INSERT', reversal.redemptionRow)
       }
       for (const reversal of walletReversals) {
-        await enqueuSync('smartbuy_wallet', reversal.walletId, 'UPDATE', reversal.walletRow)
         await enqueuSync('smartbuy_wallet_transactions', reversal.transactionId, 'INSERT', reversal.transactionRow)
+        await enqueuSync('smartbuy_wallet', reversal.walletId, 'UPDATE', reversal.walletRow)
       }
       return { success: true }
   })

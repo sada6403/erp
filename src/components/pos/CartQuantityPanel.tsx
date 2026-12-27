@@ -33,7 +33,7 @@ export default function CartQuantityPanel({ product, initialText = '', mode, onS
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const unit = (product.unit || 'pcs').toLowerCase()
-  const presets = PRESETS[unit] || []
+  const presets = PRESETS[unit === 'ltr' ? 'l' : unit] || []
   const price = Number(product.selling_price ?? (product as { price?: number }).price ?? 0)
 
   useLayoutEffect(() => {

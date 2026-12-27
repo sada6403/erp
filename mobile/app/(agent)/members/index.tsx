@@ -17,7 +17,7 @@ import { useAgentMembers } from '@/features/agent/hooks';
 import { ReceiptModal } from '@/features/agent/components';
 import { buildCollectionText } from '@/features/agent/receipt';
 import { useCollectionsToday, useLogCollection } from '@/features/collections/hooks';
-import { useCompany } from '@/features/common/hooks';
+import { useCompany, useFeature } from '@/features/common/hooks';
 import type { MemberView } from '@/features/agent/types';
 
 const cleanName = (n: string) => n.replace(/\s*\(Member[^)]*\)\s*$/i, '');
@@ -30,6 +30,7 @@ export default function MembersScreen() {
   const router = useRouter();
   const showToast = useUiStore((s) => s.showToast);
   const company = useCompany();
+  const canAddMember = useFeature('add_member');
   const { data, isLoading, isError, refetch, isRefetching } = useAgentMembers();
   const today = useCollectionsToday();
   const log = useLogCollection();
@@ -92,7 +93,8 @@ export default function MembersScreen() {
         <Text size={18} weight={800}>{t('members.title')}</Text>
         <Text size={12} color="textMuted" style={{ marginTop: 3, marginBottom: 2 }}>{t('members.sub')}</Text>
       </View>
-      <Button label={t('joinReq.add')} icon={'➕'} variant="primaryBlock" fullWidth onPress={() => router.push('/add-member')} />
+      {canAddMember ? <Button label={t('reg.add')} icon={'🧾'} variant="primaryBlock" fullWidth onPress={() => router.push('/register-customer')} /> : null}
+      {canAddMember ? <Button label={t('joinReq.add')} icon={'➕'} variant="secondaryBlock" fullWidth onPress={() => router.push('/add-member')} /> : null}
 
       <Card radius={16} padding={14}>
         <Text size={11} weight={700} color="textMuted">{t('collect.todayTitle')}</Text>
@@ -140,6 +142,7 @@ export default function MembersScreen() {
                 </View>
                 <Text size={11} color="textMuted" style={{ marginVertical: 2 }}>{`${m.scheme_name} • ${t('schemes.paid')} ${formatRs(m.contributions_paid)}`}</Text>
                 {phone ? <Text size={11} weight={600} color="primary">{`📞 ${phone}`}</Text> : null}
+                <Button label={t('memberProfile.viewProfile')} icon={'👤'} variant="secondarySm" fullWidth onPress={() => router.push(`/members/${m.member_id}`)} style={{ marginTop: 6 }} />
                 {m.won_cycle_no ? <Text size={11} weight={700} color="goldText">{`🎉 ${t('schemes.won', { cycle: m.won_cycle_no })}`}</Text> : null}
                 {c ? (
                   <View style={{ marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: theme.colors.surfaceBorder }}>

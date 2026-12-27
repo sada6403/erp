@@ -5,7 +5,7 @@ import { readTargetBody, requireScope, setTarget, strictDescendant, targetHistor
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export const GET = appRoute({ auth: 'user', roles: ['agent'] }, async c => {
+export const GET = appRoute({ auth: 'user', roles: ['agent'], feature: 'targets' }, async c => {
   const { company, user, params } = need(c)
   const scope = await requireScope(company, user)
   visible(scope, params.id)
@@ -13,7 +13,7 @@ export const GET = appRoute({ auth: 'user', roles: ['agent'] }, async c => {
 })
 
 // Only a strict descendant's target can be set: nobody raises their own, a peer's or a boss's target.
-export const POST = appRoute({ auth: 'user', roles: ['agent'] }, async c => {
+export const POST = appRoute({ auth: 'user', roles: ['agent'], feature: 'targets' }, async c => {
   const { company, user, params, body } = need(c)
   const scope = await requireScope(company, user)
   strictDescendant(scope, params.id)

@@ -112,6 +112,147 @@ test('orders: create (idempotent), list, detail, tracking', async () => {
   assert.equal(tr.json.steps[0].key, 'placed')
 })
 
+test('catalog delta: reserving the last unit (and releasing it) is a product change for the list and the watermark', async () => {
+  const productId = seed.product_ids[4]
+  const db = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: +process.env.MYSQL_PORT, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: seed.db_schema })
+  const tick = () => new Promise(r => setTimeout(r, 1100)) // DATETIME columns have 1 s resolution
+  try {
+    await db.query("SET time_zone = '+00:00'") // the API stamps rows in UTC; a local-time stamp here would look like a future change
+    // exactly one unit, in the main branch only
+    await db.query('UPDATE stocks SET quantity = IF(branch_id = ?, 1, 0), damaged_qty = 0 WHERE product_id = ?', [seed.branches.main, productId])
+    const delta = async since => {
+      const r = await call('GET', `/catalog/products?limit=500&updated_since=${encodeURIComponent(since)}`)
+      assert.equal(r.status, 200)
+      return { item: r.json.items.find(p => p.id === productId), serverTime: r.json.server_time }
+    }
+    await tick()
+    const start = await call('GET', '/catalog/products?limit=500')
+    assert.equal(start.json.items.find(p => p.id === productId).in_stock, true)
+    const since = start.json.server_time
+    assert.equal((await delta(since)).item, undefined, 'nothing changed yet')
+    await tick()
+
+    const order = await call('POST', '/orders', { token: customer, headers: { 'idempotency-key': `last-${Date.now()}` }, body: { items: [{ product_id: productId, quantity: 1 }], branch_id: seed.branches.main, payment_method: 'cod', address: { recipient_name: 'Anula', phone: '0771110001', line1: '10 Temple Road', city: 'Colombo' } } })
+    assert.equal(order.status, 201, JSON.stringify(order.json))
+    const reserved = await delta(since)
+    assert.ok(reserved.item, 'the reserved product is in the delta')
+    assert.equal(reserved.item.in_stock, false)
+    assert.equal(reserved.item.available_qty, 0)
+    // The app only refetches when /watermark moves. Other suites write rows in parallel, so prove the reservation counts by giving
+    // it a stamp nothing else can have.
+    await db.query("UPDATE stock_reservations SET updated_at = '2035-01-01 00:00:00' WHERE order_id = ?", [order.json.id])
+    assert.equal((await call('GET', '/watermark')).json.areas.catalog, '2035-01-01T00:00:00.000Z')
+    await tick()
+
+    assert.equal((await call('POST', `/orders/${order.json.id}/cancel`, { token: customer })).status, 200)
+    const released = await delta(reserved.serverTime)
+    assert.ok(released.item, 'the released product is in the delta')
+    assert.equal(released.item.in_stock, true)
+  } finally { await db.end() }
+})
+
+const tenantDb = async () => {
+  const db = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: +process.env.MYSQL_PORT, user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: seed.db_schema })
+  await db.query("SET time_zone = '+00:00'")
+  return db
+}
+
+test('watermark: a variant stock change alone moves the catalog watermark', async () => {
+  const db = await tenantDb()
+  try {
+    const [[row]] = await db.query('SELECT id FROM product_variant_stocks WHERE product_id = ? LIMIT 1', [seed.product_ids[12]])
+    await db.query("UPDATE product_variant_stocks SET updated_at = '2036-01-01 00:00:00' WHERE id = ?", [row.id])
+    try {
+      assert.equal((await call('GET', '/watermark')).json.areas.catalog, '2036-01-01T00:00:00.000Z')
+    } finally { await db.query('UPDATE product_variant_stocks SET updated_at = UTC_TIMESTAMP() WHERE id = ?', [row.id]) }
+  } finally { await db.end() }
+})
+
+test('catalog in_stock=1: leaves out a product whose stock is all reserved (plain and variant, per branch)', async () => {
+  const plain = seed.product_ids[7], variable = seed.product_ids[13]
+  const { main, kandy } = seed.branches
+  const db = await tenantDb()
+  const [stocks] = await db.query('SELECT id, quantity, damaged_qty FROM stocks WHERE product_id = ?', [plain])
+  const [variantStocks] = await db.query('SELECT id, variant_id, quantity, damaged_qty FROM product_variant_stocks WHERE product_id = ?', [variable])
+  const order = `filter-test-${Date.now()}`
+  const reserve = (product, variant, branch, quantity, status = 'committed', expires = null) => db.query(
+    'INSERT INTO stock_reservations (id, order_id, product_id, variant_id, branch_id, quantity, status, expires_at) VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?)',
+    [order, product, variant, branch, quantity, status, expires])
+  const clear = () => db.query('DELETE FROM stock_reservations WHERE order_id = ?', [order])
+  // listed = returned by the filter; every listed item must also say in_stock
+  const listed = async (id, branch) => {
+    const r = await call('GET', `/catalog/products?limit=500&sort=name&in_stock=1${branch ? `&branch_id=${branch}` : ''}`)
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.deepEqual(r.json.items.filter(p => !p.in_stock).map(p => p.name), [])
+    return r.json.items.some(p => p.id === id)
+  }
+  try {
+    await db.query('UPDATE stocks SET quantity = IF(branch_id = ?, 2, 0), damaged_qty = 0 WHERE product_id = ?', [main, plain])
+    assert.equal(await listed(plain), true)
+    await reserve(plain, null, main, 1)
+    assert.equal(await listed(plain), true, 'one of two is still free')
+    await reserve(plain, null, main, 1)
+    assert.equal(await listed(plain), false, 'both reserved')
+    await db.query("UPDATE stock_reservations SET status = 'released' WHERE order_id = ?", [order])
+    assert.equal(await listed(plain), true, 'released reservations do not count')
+    await clear()
+    await reserve(plain, null, main, 2, 'active', '2000-01-01 00:00:00')
+    assert.equal(await listed(plain), true, 'expired holds do not count')
+    await clear()
+    assert.equal(await listed(plain, kandy), false, 'no stock in this branch')
+    assert.equal(await listed(plain, main), true)
+
+    // variants: only one variant has anything, in one branch
+    const one = variantStocks.find(v => v.quantity > 0).variant_id
+    await db.query('UPDATE product_variant_stocks SET quantity = IF(variant_id = ? AND branch_id = ?, 1, 0), damaged_qty = 0 WHERE product_id = ?', [one, main, variable])
+    assert.equal(await listed(variable), true)
+    await reserve(variable, one, main, 1)
+    assert.equal(await listed(variable), false, 'the only available variant is reserved')
+    assert.equal(await listed(variable, main), false)
+  } finally {
+    await clear()
+    for (const r of stocks) await db.query('UPDATE stocks SET quantity = ?, damaged_qty = ? WHERE id = ?', [r.quantity, r.damaged_qty, r.id])
+    for (const r of variantStocks) await db.query('UPDATE product_variant_stocks SET quantity = ?, damaged_qty = ? WHERE id = ?', [r.quantity, r.damaged_qty, r.id])
+    await db.end()
+  }
+})
+
+test('units: litres, millilitres and packs reach the app with the right step and quantity rules', async () => {
+  const id = seed.product_ids[10]
+  const db = await tenantDb()
+  const [[product]] = await db.query('SELECT unit, sale_by FROM products WHERE id = ?', [id])
+  const [stocks] = await db.query('SELECT id, quantity FROM stocks WHERE product_id = ?', [id])
+  const see = async (unit, saleBy) => {
+    await db.query('UPDATE products SET unit = ?, sale_by = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?', [unit, saleBy, id])
+    const r = await call('GET', '/catalog/products?limit=500')
+    const p = r.json.items.find(x => x.id === id)
+    return [p.unit, p.sale_by, p.qty_step, p.min_qty]
+  }
+  const quote = async quantity => {
+    const r = await call('POST', '/checkout/quote', { token: customer, body: { items: [{ product_id: id, quantity }], branch_id: seed.branches.main } })
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    return [r.json.lines[0].unit, r.json.lines[0].issue]
+  }
+  try {
+    await db.query('UPDATE stocks SET quantity = 5000 WHERE product_id = ?', [id])
+    assert.deepEqual(await see('ml', 'weight'), ['ml', 'weight', 50, 50])
+    assert.deepEqual(await quote(250), ['ml', null])
+    assert.deepEqual(await quote(0.5), ['ml', 'INVALID_QUANTITY'])
+    assert.deepEqual(await see('ltr', 'weight'), ['L', 'weight', 0.25, 0.25])
+    assert.deepEqual(await quote(1.5), ['L', null])
+    assert.deepEqual(await see('packet', 'normal'), ['pack', 'normal', 1, 1])
+    assert.deepEqual(await quote(2), ['pack', null])
+    assert.deepEqual(await quote(1.5), ['pack', 'INVALID_QUANTITY'])
+    assert.deepEqual(await see('pcs', 'weight'), ['pcs', 'normal', 1, 1], 'a counted unit is never sold in decimals')
+    assert.deepEqual(await see(null, 'weight'), ['kg', 'weight', 0.25, 0.25])
+    assert.deepEqual(await see('l', 'normal'), ['L', 'normal', 1, 1])
+  } finally {
+    await db.query('UPDATE products SET unit = ?, sale_by = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?', [product.unit, product.sale_by, id])
+    for (const s of stocks) await db.query('UPDATE stocks SET quantity = ? WHERE id = ?', [s.quantity, s.id])
+    await db.end()
+  }
+})
+
 test('timezone: timestamps are stored and returned as UTC (ISO, Z), not shifted by the DB server timezone', async () => {
   const d = await call('GET', `/orders/${orderId}`, { token: customer })
   assert.equal(d.status, 200)
@@ -239,6 +380,80 @@ test('agent: customer role 403, no token 401, wrong key 401, unknown member 404'
   }
   assert.equal((await call('GET', '/agent/members/00000000-0000-0000-0000-000000000000', { token: agent })).status, 404)
 })
+test('agent delivery: an app order cannot be started or completed until it has a standing invoice', async () => {
+  const id = seed.delivery_order_id
+  const db = await tenantDb()
+  const invoiceId = 'gate-test-inv'
+  const clear = async () => {
+    await db.query('DELETE FROM invoices WHERE id = ?', [invoiceId])
+    await db.query("DELETE FROM stock_reservations WHERE id = 'gate-test-res'")
+  }
+  const state = async () => {
+    const [[o]] = await db.query('SELECT status FROM customer_orders WHERE id = ?', [id])
+    const [[r]] = await db.query("SELECT status FROM stock_reservations WHERE id = 'gate-test-res'")
+    return [o.status, r.status]
+  }
+  try {
+    assert.ok(['127.0.0.1', 'localhost'].includes(process.env.MYSQL_HOST), 'tests only touch a local database')
+    await clear()
+    await db.query("DELETE FROM invoices WHERE id = 'cod-test-inv' OR source_order_id = ?", [id])
+    await db.query("UPDATE customer_orders SET channel = 'app', status = 'ready_for_delivery', invoice_id = NULL, delivered_at = NULL WHERE id = ?", [id])
+    const [[o]] = await db.query('SELECT branch_id, customer_id FROM customer_orders WHERE id = ?', [id])
+    const [[cashier]] = await db.query('SELECT id FROM users LIMIT 1')
+    await db.query("INSERT INTO stock_reservations (id, order_id, product_id, branch_id, quantity, status) VALUES ('gate-test-res', ?, ?, ?, 1, 'committed')", [id, seed.product_ids[0], o.branch_id])
+    const otp = (await call('GET', `/orders/${id}`, { token: customer })).json.delivery_otp
+    const refused = async why => {
+      for (const [p, body] of [['status', { status: 'in_transit' }], ['complete', { otp, event_id: `gate-${why}-${Date.now()}` }]]) {
+        const r = await call('POST', `/agent/deliveries/${id}/${p}`, { token: agent, body })
+        assert.equal(r.status, 409, `${why} ${p}: ${JSON.stringify(r.json)}`)
+        assert.equal(r.json.error.code, 'ORDER_NOT_INVOICED')
+      }
+    }
+
+    await refused('none')
+    assert.deepEqual(await state(), ['ready_for_delivery', 'committed'], 'nothing moved, stock still reserved')
+    await db.query("UPDATE customer_orders SET status = 'dispatched' WHERE id = ?", [id]) // an older POS can still dispatch without an invoice
+    await refused('dispatched')
+    assert.deepEqual(await state(), ['dispatched', 'committed'])
+    await db.query("UPDATE customer_orders SET status = 'ready_for_delivery' WHERE id = ?", [id])
+    await db.query(`INSERT INTO invoices (id, invoice_number, branch_id, customer_id, cashier_id, status, bill_type, subtotal, total_amount, source_order_id)
+      VALUES (?, 'TEST-GATE-0001', ?, ?, ?, 'cancelled', 'RETAIL', 10, 10, ?)`, [invoiceId, o.branch_id, o.customer_id, cashier.id, id])
+    await refused('cancelled-invoice')
+    assert.deepEqual(await state(), ['ready_for_delivery', 'committed'])
+
+    await db.query("UPDATE invoices SET status = 'completed' WHERE id = ?", [invoiceId])
+    const ok = await call('POST', `/agent/deliveries/${id}/status`, { token: agent, body: { status: 'in_transit' } })
+    assert.equal(ok.status, 200, JSON.stringify(ok.json))
+    assert.deepEqual(await state(), ['in_transit', 'released'])
+  } finally {
+    await clear()
+    await db.end()
+  }
+})
+
+test('POS cancel arriving by sync releases the reserved stock', async () => {
+  const productId = seed.product_ids[5]
+  const db = await tenantDb()
+  try {
+    await db.query('UPDATE stocks SET quantity = IF(branch_id = ?, 1, 0), damaged_qty = 0 WHERE product_id = ?', [seed.branches.main, productId])
+    const available = async () => (await call('GET', `/catalog/products?limit=500&branch_id=${seed.branches.main}`)).json.items.find(p => p.id === productId).available_qty
+    const order = await call('POST', '/orders', { token: customer, headers: { 'idempotency-key': `pos-cancel-${Date.now()}` }, body: { items: [{ product_id: productId, quantity: 1 }], branch_id: seed.branches.main, payment_method: 'cod', address: { recipient_name: 'Anula', phone: '0771110001', line1: '10 Temple Road', city: 'Colombo' } } })
+    assert.equal(order.status, 201, JSON.stringify(order.json))
+    assert.equal(await available(), 0)
+
+    const push = await fetch(`${BASE}/api/sync/push`, {
+      method: 'POST', headers: { 'x-api-key': seed.pos_api_key, 'content-type': 'application/json' },
+      body: JSON.stringify({ table: 'customer_orders', operation: 'UPDATE', recordId: order.json.id, record: { id: order.json.id, status: 'cancelled' }, eventId: `evt-pos-cancel-${Date.now()}` }),
+    })
+    assert.equal(push.status, 200, await push.text())
+
+    const [reservations] = await db.query('SELECT status FROM stock_reservations WHERE order_id = ?', [order.json.id])
+    assert.deepEqual(reservations.map(r => r.status), ['released'])
+    assert.equal(await available(), 1)
+    assert.equal((await call('GET', `/orders/${order.json.id}`, { token: customer })).json.status, 'cancelled')
+  } finally { await db.end() }
+})
+
 test('agent delivery: wrong OTP 400, correct OTP completes once (idempotent), other agent order is 404', async () => {
   const id = seed.delivery_order_id
   // Re-arm the seeded order so the suite can be re-run (LOCAL test DB only).

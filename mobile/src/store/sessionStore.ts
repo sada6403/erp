@@ -21,6 +21,9 @@ interface SessionState {
   /** Branch chosen at checkout; shown under the app title. */
   branchName: string | null;
   setBranchName: (n: string | null) => void;
+  /** Features the server says this person can use (from /me). null = not known yet: everything shows. */
+  features: string[] | null;
+  setFeatures: (f: string[] | null) => void;
   setUser: (u: AuthUser) => void;
   patchUser: (patch: Partial<AuthUser>) => void;
   setActiveRole: (r: NavRole) => void;
@@ -48,17 +51,19 @@ export const useSessionStore = create<SessionState>()(
       pushExplained: false,
       branchName: null,
       setBranchName: (branchName) => set({ branchName }),
-      setUser: (user) => set({ user, activeRole: defaultRoleFor(user), fieldView: false }),
+      features: null,
+      setFeatures: (features) => set({ features }),
+      setUser: (user) => set({ user, activeRole: defaultRoleFor(user), fieldView: false, features: null }),
       patchUser: (patch) => set((s) => (s.user ? { user: { ...s.user, ...patch } } : s)),
       setActiveRole: (activeRole) => set({ activeRole }),
       setPendingRoute: (pendingRoute) => set({ pendingRoute }),
       setPushExplained: (pushExplained) => set({ pushExplained }),
-      clear: () => set({ user: null, activeRole: 'customer', fieldView: false, pendingRoute: null }),
+      clear: () => set({ user: null, activeRole: 'customer', fieldView: false, pendingRoute: null, features: null }),
     }),
     {
       name: 'np-session',
       storage: createJSONStorage(() => zustandStorage),
-      partialize: (s) => ({ user: s.user, activeRole: s.activeRole, fieldView: s.fieldView, pushExplained: s.pushExplained, branchName: s.branchName }),
+      partialize: (s) => ({ user: s.user, activeRole: s.activeRole, fieldView: s.fieldView, pushExplained: s.pushExplained, branchName: s.branchName, features: s.features }),
     },
   ),
 );

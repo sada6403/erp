@@ -176,17 +176,21 @@ describe('Smart Buy join requests', () => {
   })
 
   it('JOIN-04 customer self join (same flow, source=self) -> approve links the member to the customer', async () => {
-    const f = joinForm({ full_name: 'Self Joiner', phone: `07${rnd(8)}` }).f
+    // A customer must type the code of the agent who gets the credit and choose the nearest branch (7fe8751); without the code the request is refused.
+    const missing = await api.postForm('/smartbuy/join-requests', joinForm({ full_name: 'Self Joiner', phone: `07${rnd(8)}`, branch_id: seed.branches.main }).f, { token: custB })
+    expect(missing.status).toBe(400)
+    expect(JSON.stringify(missing.json)).toContain('agent code')
+    const f = joinForm({ full_name: 'Self Joiner', phone: `07${rnd(8)}`, agent_code: 'AG001', branch_id: seed.branches.main }).f
     const r = await api.postForm('/smartbuy/join-requests', f, { token: custB })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
     const row = await db.one(`SELECT source, agent_id, customer_id FROM smartbuy_join_requests WHERE id = ?`, [r.json.id])
-    expect(row).toMatchObject({ source: 'self', agent_id: null })
+    expect(row).toMatchObject({ source: 'self', agent_id: seed.agent_id })
     expect(row.customer_id).toBe(seed.logins.other_customer.customer_id)
     const dec = await admin.post(`/join-requests/${r.json.id}/decision`, { decision: 'approve' })
     expect(dec.status).toBe(200)
     const m = await db.one(`SELECT customer_id, agent_id FROM chit_members WHERE id = ?`, [dec.json.member_id])
     expect(m.customer_id).toBe(seed.logins.other_customer.customer_id)
-    expect(m.agent_id).toBeNull()
+    expect(m.agent_id).toBe(seed.agent_id) // the agent whose code the customer typed gets the credit
     const my = await api.get('/smartbuy/me/schemes', { token: custB })
     expect(my.status).toBe(200)
     expect(my.json.items.some((x: any) => x.scheme_id === schemeId)).toBe(true)

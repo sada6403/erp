@@ -426,6 +426,37 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
   `ALTER TABLE customer_orders ADD COLUMN status_history TEXT NULL`,
   `ALTER TABLE customer_orders ADD COLUMN payment_reference VARCHAR(255) NULL`,
   `ALTER TABLE customer_orders ADD INDEX idx_customer_orders_app_user (app_user_id)`,
+  // Agent-assisted ordering (v1.1 M6): who placed the order for whom, and the wallet reservation that pays part of it.
+  `ALTER TABLE customer_orders ADD COLUMN placed_by_agent_id VARCHAR(191) NULL`,
+  `ALTER TABLE customer_orders ADD COLUMN on_behalf_of_customer_id VARCHAR(191) NULL`,
+  `ALTER TABLE customer_orders ADD COLUMN wallet_transaction_id VARCHAR(191) NULL`,
+  `ALTER TABLE customer_orders ADD INDEX idx_customer_orders_placed_by (placed_by_agent_id)`,
+  // Cloud-only (NOT synced, never reaches a POS PC): a keyed hash of the member's NIC, made when the join request is
+  // submitted, so an agent's "buy for customer" can be checked after the 30-day NIC wipe. The NIC itself is not kept.
+  `CREATE TABLE IF NOT EXISTS smartbuy_nic_verifiers (
+       request_id VARCHAR(191) NOT NULL PRIMARY KEY,
+       nic_hmac CHAR(64) NOT NULL,
+       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+     )`,
+  // Cloud-only: one row per verified "buying for customer" session, and every verification attempt (for the lockout).
+  `CREATE TABLE IF NOT EXISTS agent_proxy_sessions (
+       id VARCHAR(64) NOT NULL PRIMARY KEY,
+       agent_id VARCHAR(191) NOT NULL,
+       member_id VARCHAR(191) NOT NULL,
+       customer_id VARCHAR(191) NOT NULL,
+       expires_at DATETIME NOT NULL,
+       ended_at DATETIME NULL,
+       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       INDEX idx_proxy_sessions_agent (agent_id, created_at)
+     )`,
+  `CREATE TABLE IF NOT EXISTS agent_proxy_attempts (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       agent_id VARCHAR(191) NOT NULL,
+       member_id VARCHAR(191) NOT NULL,
+       ok TINYINT(1) NOT NULL,
+       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       INDEX idx_proxy_attempts (agent_id, member_id, created_at)
+     )`,
   `ALTER TABLE customer_orders ADD INDEX idx_customer_orders_agent (assigned_agent_id)`,
   `ALTER TABLE customer_orders ADD COLUMN invoice_id VARCHAR(191) NULL`,
   `ALTER TABLE invoices ADD COLUMN source_order_id VARCHAR(191) NULL`,
@@ -437,4 +468,191 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
   `ALTER TABLE customer_order_items ADD COLUMN variant_id VARCHAR(191) NULL`,
   `ALTER TABLE customer_order_items ADD COLUMN variant_name VARCHAR(255) NULL`,
   `ALTER TABLE customer_order_items ADD COLUMN product_name VARCHAR(255) NULL`,
+
+  // ── Smart Buy wallet (cloud-only, see lib/walletSync.ts) ──────────────
+  // Wallet spends a till pushed that the ledger could not cover, until an admin collects or writes them off.
+  `CREATE TABLE IF NOT EXISTS smartbuy_wallet_reviews (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       transaction_id VARCHAR(191) NOT NULL,
+       wallet_id VARCHAR(191) NULL,
+       customer_id VARCHAR(191) NOT NULL,
+       invoice_id VARCHAR(191) NULL,
+       redemption_id VARCHAR(191) NULL,
+       amount DECIMAL(14,2) NOT NULL,
+       ledger_balance DECIMAL(14,2) NOT NULL,
+       source VARCHAR(64) NULL,
+       payload TEXT NOT NULL,
+       device_id VARCHAR(255) NULL,
+       status VARCHAR(16) NOT NULL DEFAULT 'open',
+       reason TEXT NULL,
+       resolved_by VARCHAR(191) NULL,
+       resolved_at DATETIME NULL,
+       collection_method VARCHAR(24) NULL,
+       collection_reference VARCHAR(255) NULL,
+       write_off_transaction_id VARCHAR(191) NULL,
+       ${TS},
+       UNIQUE KEY uq_wallet_review_txn (transaction_id),
+       INDEX idx_wallet_review_status (status, created_at),
+       INDEX idx_wallet_review_invoice (invoice_id)
+     )`,
+  // Money reserved by a till that requires internet for wallet payments, until its ledger line arrives.
+  `CREATE TABLE IF NOT EXISTS smartbuy_wallet_holds (
+       transaction_id VARCHAR(191) NOT NULL PRIMARY KEY,
+       customer_id VARCHAR(191) NOT NULL,
+       amount DECIMAL(14,2) NOT NULL,
+       device_id VARCHAR(255) NULL,
+       expires_at DATETIME NOT NULL,
+       ${TS},
+       INDEX idx_wallet_hold_customer (customer_id, expires_at)
+     )`,
+  // ── SMS gateway (v1.1 N): all cloud-only. The API token and queued numbers / texts are stored encrypted (AES-GCM).
+  `CREATE TABLE IF NOT EXISTS sms_settings (
+       id VARCHAR(20) NOT NULL PRIMARY KEY,
+       provider VARCHAR(24) NOT NULL DEFAULT 'textlk',
+       enabled TINYINT(1) NOT NULL DEFAULT 0,
+       sender_id VARCHAR(20) NULL,
+       token_enc TEXT NULL,
+       unit_cost DECIMAL(10,4) NOT NULL DEFAULT 0,
+       low_balance_units INT NOT NULL DEFAULT 100,
+       last_balance DECIMAL(14,2) NULL,
+       last_balance_at DATETIME NULL,
+       updated_by VARCHAR(100) NULL,
+       ${TS}
+     )`,
+  // One row per event the admin has edited / switched on. No row = the code default, switched off.
+  `CREATE TABLE IF NOT EXISTS sms_templates (
+       event_key VARCHAR(40) NOT NULL PRIMARY KEY,
+       enabled TINYINT(1) NOT NULL DEFAULT 0,
+       text_en TEXT NULL,
+       text_ta TEXT NULL,
+       text_si TEXT NULL,
+       updated_by VARCHAR(100) NULL,
+       ${TS}
+     )`,
+  // The queue AND the delivery log. The number and text are only kept (encrypted) while the message is waiting.
+  `CREATE TABLE IF NOT EXISTS sms_log (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       event_key VARCHAR(40) NOT NULL,
+       dedupe_key VARCHAR(191) NOT NULL,
+       to_masked VARCHAR(20) NOT NULL,
+       to_hash CHAR(64) NOT NULL,
+       to_enc TEXT NULL,
+       body_enc TEXT NULL,
+       units INT NOT NULL DEFAULT 0,
+       encoding VARCHAR(8) NULL,
+       status VARCHAR(12) NOT NULL DEFAULT 'queued',
+       skip_reason VARCHAR(40) NULL,
+       attempts INT NOT NULL DEFAULT 0,
+       next_attempt_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       provider VARCHAR(24) NULL,
+       provider_message_id VARCHAR(100) NULL,
+       cost DECIMAL(12,4) NULL,
+       user_id VARCHAR(191) NULL,
+       last_error VARCHAR(300) NULL,
+       sent_at DATETIME NULL,
+       ${TS},
+       UNIQUE KEY uq_sms_log_dedupe (dedupe_key),
+       INDEX idx_sms_log_queue (status, next_attempt_at),
+       INDEX idx_sms_log_created (created_at)
+     )`,
+  // Blacklist (never send) and opt-out (the customer said no to non-transactional SMS). Keyed by a hash of the number.
+  `CREATE TABLE IF NOT EXISTS sms_suppressions (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       phone_hash CHAR(64) NOT NULL,
+       phone_masked VARCHAR(20) NOT NULL,
+       kind VARCHAR(12) NOT NULL,
+       reason VARCHAR(200) NULL,
+       created_by VARCHAR(100) NULL,
+       ${TS},
+       UNIQUE KEY uq_sms_supp (phone_hash, kind)
+     )`,
+  // Delivery verification / hand-over code: issued with the out-for-delivery SMS, checked by the app and the POS.
+  `CREATE TABLE IF NOT EXISTS delivery_verification (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       order_id VARCHAR(191) NOT NULL,
+       code_hash CHAR(64) NOT NULL,
+       expires_at DATETIME NOT NULL,
+       attempts INT NOT NULL DEFAULT 0,
+       verified_at DATETIME NULL,
+       superseded_at DATETIME NULL,
+       ${TS},
+       INDEX idx_delivery_verification_order (order_id, created_at)
+     )`,
+  // P6b: feature switches. Only RESTRICTIONS are ever stored (a row with enabled = 0); no row = on. Cloud-only.
+  `CREATE TABLE IF NOT EXISTS app_role_features (
+       role_key VARCHAR(20) NOT NULL,
+       feature VARCHAR(40) NOT NULL,
+       enabled TINYINT(1) NOT NULL DEFAULT 1,
+       updated_by VARCHAR(100) NULL,
+       ${TS},
+       PRIMARY KEY (role_key, feature)
+     )`,
+  `CREATE TABLE IF NOT EXISTS app_user_feature_overrides (
+       user_id VARCHAR(191) NOT NULL,
+       feature VARCHAR(40) NOT NULL,
+       enabled TINYINT(1) NOT NULL DEFAULT 0,
+       updated_by VARCHAR(100) NULL,
+       ${TS},
+       PRIMARY KEY (user_id, feature),
+       INDEX idx_app_user_feature_overrides_feature (feature)
+     )`,
+  // ── P6c: staff profile for people created by the staff import / office-staff path (cloud-only) ──
+  // Only what the app side needs: kind (office = Director/AGM, no commission), the NIC as a KEYED hash (never the number), join date.
+  // Salary, bank and targets from the spreadsheet are NOT stored here: they stay in the POS-only payroll record.
+  `CREATE TABLE IF NOT EXISTS staff_profiles (
+       agent_id VARCHAR(191) NOT NULL PRIMARY KEY,
+       kind VARCHAR(12) NOT NULL DEFAULT 'field',
+       nic_hmac CHAR(64) NULL,
+       join_date DATE NULL,
+       source_no INT NULL,
+       created_by VARCHAR(100) NULL,
+       ${TS},
+       INDEX idx_staff_profiles_nic (nic_hmac)
+     )`,
+  // ── M7: a Smart Buy customer registered by an agent in the field, with the membership fee the agent collected (cloud-only) ──
+  // One row exists only for a COMPLETED registration (the agent ticked "payment collected"); there is no draft row.
+  // The NIC is kept as a keyed hash (duplicate check) and never as the number. notes = the agent's meeting notes about the customer.
+  `CREATE TABLE IF NOT EXISTS smartbuy_registrations (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       client_event_id VARCHAR(64) NOT NULL,
+       agent_id VARCHAR(191) NOT NULL,
+       branch_id VARCHAR(191) NULL,
+       customer_id VARCHAR(191) NOT NULL,
+       member_id VARCHAR(191) NOT NULL,
+       scheme_id VARCHAR(191) NOT NULL,
+       app_user_id VARCHAR(191) NULL,
+       full_name VARCHAR(255) NOT NULL,
+       phone VARCHAR(20) NOT NULL,
+       nic_hmac CHAR(64) NULL,
+       notes TEXT NULL,
+       fee_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+       payment_collected TINYINT(1) NOT NULL DEFAULT 0,
+       collected_by_agent_id VARCHAR(191) NULL,
+       collected_at DATETIME NULL,
+       receipt_number VARCHAR(40) NOT NULL,
+       login_created TINYINT(1) NOT NULL DEFAULT 0,
+       ${TS},
+       UNIQUE KEY uq_sb_reg_event (agent_id, client_event_id),
+       UNIQUE KEY uq_sb_reg_receipt (receipt_number),
+       INDEX idx_sb_reg_agent (agent_id, created_at),
+       INDEX idx_sb_reg_branch (branch_id, created_at),
+       INDEX idx_sb_reg_nic (nic_hmac),
+       INDEX idx_sb_reg_updated (updated_at)
+     )`,
+  // v1.1 B: the 6-digit code that must be typed before the Smart Buy wallet can be spent (SMS event wallet_spend_otp). Cloud-only; only a keyed hash of the code.
+  `CREATE TABLE IF NOT EXISTS wallet_spend_otps (
+       id CHAR(36) NOT NULL PRIMARY KEY,
+       customer_id VARCHAR(191) NOT NULL,
+       requested_by_user_id VARCHAR(191) NULL,
+       code_hash CHAR(64) NOT NULL,
+       attempts INT NOT NULL DEFAULT 0,
+       expires_at DATETIME NOT NULL,
+       used_at DATETIME NULL,
+       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       INDEX idx_wallet_otp_customer (customer_id, created_at)
+     )`,
+  // the first-period contribution taken at registration (the chit_contributions row has the registration id)
+  `ALTER TABLE sms_settings ADD COLUMN languages VARCHAR(20) NOT NULL DEFAULT 'en,ta'`,
+  `ALTER TABLE smartbuy_registrations ADD COLUMN cycle_no INT NULL`,
+  `ALTER TABLE smartbuy_registrations ADD COLUMN contribution_id VARCHAR(191) NULL`,
 ]

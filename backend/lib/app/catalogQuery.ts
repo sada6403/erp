@@ -7,11 +7,32 @@ import { likeEscape, toIso } from './http'
 // Displayed price in SQL: discount first, then tax on top (same order as catalogLib.priceOf).
 const SHOWN_PRICE = (a: string) => `ROUND(ROUND(${a}.selling_price * (1 - COALESCE(${a}.discount_pct, 0) / 100), 2) * (1 + COALESCE(${a}.tax_rate, 0) / 100), 2)`
 
-// Effective change time: product row, stock rows or variant rows (so availability changes reach the delta).
+// Effective change time: product row, stock rows, variant rows or reservations (so availability changes reach the delta).
+// available_qty is stock minus reservations, so reserving or releasing the last unit must count as a product change.
 const EFF = `GREATEST(p.updated_at,
   COALESCE((SELECT MAX(s.updated_at) FROM stocks s WHERE s.product_id = p.id), p.updated_at),
   COALESCE((SELECT MAX(v.updated_at) FROM product_variants v WHERE v.product_id = p.id), p.updated_at),
-  COALESCE((SELECT MAX(vs.updated_at) FROM product_variant_stocks vs WHERE vs.product_id = p.id), p.updated_at))`
+  COALESCE((SELECT MAX(vs.updated_at) FROM product_variant_stocks vs WHERE vs.product_id = p.id), p.updated_at),
+  COALESCE((SELECT MAX(r.updated_at) FROM stock_reservations r WHERE r.product_id = p.id), p.updated_at))`
+
+// "In stock only": the same rule that sets in_stock on each item (loadStock + mapProduct in catalogLib).
+// Available = stock - damaged - live reservations, in the chosen branch if there is one; a product with variants
+// needs at least one active variant with something available.
+function inStockSql(branchId?: string | null): { sql: string; vals: string[] } {
+  const at = (a: string) => (branchId ? ` AND ${a}.branch_id = ?` : '')
+  const reserved = (variant: string) => `COALESCE((SELECT SUM(r.quantity) FROM stock_reservations r
+      WHERE r.product_id = p.id AND ${variant} AND (r.status = 'committed' OR (r.status = 'active' AND r.expires_at > NOW()))${at('r')}), 0)`
+  const sql = `(p.is_manage_stock = 0 OR p.track_stock = 0 OR CASE
+    WHEN EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.is_active = 1)
+    THEN EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.is_active = 1
+      AND COALESCE((SELECT SUM(vs.quantity - vs.damaged_qty) FROM product_variant_stocks vs WHERE vs.variant_id = v.id${at('vs')}), 0)
+        > ${reserved('r.variant_id = v.id')})
+    ELSE COALESCE((SELECT SUM(s.quantity - s.damaged_qty) FROM stocks s WHERE s.product_id = p.id${at('s')}), 0)
+        > ${reserved('r.variant_id IS NULL')}
+    END)`
+  // placeholders, in order: variant stock, variant reservations, product stock, product reservations
+  return { sql, vals: branchId ? [branchId, branchId, branchId, branchId] : [] }
+}
 
 export type ProductQuery = {
   updatedSince?: string | null
@@ -47,11 +68,7 @@ export async function queryProducts(company: AppCompany, o: ProductQuery, origin
   }
   if (o.minPrice != null) { where.push(`${SHOWN_PRICE('p')} >= ?`); vals.push(o.minPrice) }
   if (o.maxPrice != null) { where.push(`${SHOWN_PRICE('p')} <= ?`); vals.push(o.maxPrice) }
-  if (o.inStock) {
-    where.push(`(p.is_manage_stock = 0 OR p.track_stock = 0
-      OR EXISTS (SELECT 1 FROM stocks s WHERE s.product_id = p.id AND s.quantity - s.damaged_qty > 0)
-      OR EXISTS (SELECT 1 FROM product_variant_stocks vs WHERE vs.product_id = p.id AND vs.quantity - vs.damaged_qty > 0))`)
-  }
+  if (o.inStock) { const f = inStockSql(o.branchId); where.push(f.sql); vals.push(...f.vals) }
   const inner = `SELECT p.*, c.name AS category_name, ${EFF} AS eff FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE ${where.join(' AND ')}`
 
   const syncMode = !o.sort

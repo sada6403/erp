@@ -28,6 +28,7 @@ export const qk = {
     wishlist: ['me', 'wishlist'] as const,
     notifications: ['me', 'notifications'] as const,
     notificationSettings: ['me', 'notification-settings'] as const,
+    smsOptOut: ['me', 'sms-optout'] as const,
   },
 
   /** Checkout quote: never persisted. */
@@ -51,12 +52,21 @@ export const qk = {
     dashboard: ['agent', 'dashboard'] as const,
     deliveries: ['agent', 'deliveries'] as const,
     members: ['agent', 'members'] as const,
+    // one member's read-only profile (cached for offline reading, wiped on logout)
+    memberProfile: (id: string) => ['agent', 'member', id, 'profile'] as const,
+    memberCycles: (id: string) => ['agent', 'member', id, 'cycles'] as const,
+    memberWallet: (id: string) => ['agent', 'member', id, 'wallet'] as const,
+    memberBills: (id: string) => ['agent', 'member', id, 'bills'] as const,
+    memberDraws: (id: string) => ['agent', 'member', id, 'draws'] as const,
+    memberProxyOrders: (id: string) => ['agent', 'member', id, 'proxy-orders'] as const,
     commission: (month: string) => ['agent', 'commission', month] as const,
     bill: (id: string) => ['agent', 'bill', id] as const,
     // sales force (kept under the agent root: cached for offline reading, wiped on logout)
     staffDashboard: ['agent', 'staff', 'dashboard'] as const,
     team: (period: string) => ['agent', 'staff', 'team', period] as const,
     staffDetail: (id: string, period: string) => ['agent', 'staff', 'detail', id, period] as const,
+    staffReport: (range: string, group: string) => ['agent', 'staff', 'report', range, group] as const,
+    staffRegistrations: (range: string) => ['agent', 'staff', 'registrations', range] as const,
     visitsToday: ['agent', 'visits', 'today'] as const,
     visitReport: (period: string) => ['agent', 'visits', 'report', period] as const,
     collectionsToday: ['agent', 'collections', 'today'] as const,
