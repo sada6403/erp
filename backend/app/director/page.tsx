@@ -657,6 +657,7 @@ export default function DirectorPage() {
   const [accountEmail, setAccountEmail] = useState('')
   const [accountCurrentPassword, setAccountCurrentPassword] = useState('')
   const [accountNewPassword, setAccountNewPassword] = useState('')
+  const [accountConfirmPassword, setAccountConfirmPassword] = useState('')
   const [accountBusy, setAccountBusy] = useState(false)
   const [accountError, setAccountError] = useState('')
   const [accountSuccess, setAccountSuccess] = useState('')
@@ -1250,6 +1251,7 @@ export default function DirectorPage() {
     setAccountEmail(String(session?.email || ''))
     setAccountCurrentPassword('')
     setAccountNewPassword('')
+    setAccountConfirmPassword('')
     setAccountError('')
     setAccountSuccess('')
     setAccountModalOpen(true)
@@ -1278,6 +1280,10 @@ export default function DirectorPage() {
     }
     if (passwordChanged && accountNewPassword.length < 8) {
       setAccountError('New password must be at least 8 characters.')
+      return
+    }
+    if (passwordChanged && accountNewPassword !== accountConfirmPassword) {
+      setAccountError('New password and confirm password do not match.')
       return
     }
 
@@ -1317,6 +1323,7 @@ export default function DirectorPage() {
 
       setAccountCurrentPassword('')
       setAccountNewPassword('')
+      setAccountConfirmPassword('')
       const updatedParts: string[] = []
       if (res?.emailUpdated || emailChanged) updatedParts.push('email')
       if (res?.passwordUpdated || passwordChanged) updatedParts.push('password')
@@ -2816,6 +2823,17 @@ export default function DirectorPage() {
                   value={accountNewPassword}
                   onChange={(e) => setAccountNewPassword(e.target.value)}
                   placeholder="Leave blank to keep current password"
+                />
+              </div>
+              <div className={styles.fieldGroup}>
+                <label htmlFor="self-account-confirm-password">Confirm New Password</label>
+                <input
+                  id="self-account-confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={accountConfirmPassword}
+                  onChange={(e) => setAccountConfirmPassword(e.target.value)}
+                  placeholder="Re-enter new password"
                 />
               </div>
               {accountError && (
