@@ -1,0 +1,11 @@
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: #060B1A;
+  color: #CBD5E1;
+  overscroll-behavior: none;
+  overscroll-behavior-y: none;
+  min-height: 100dvh;
+  overflow-x: clip;
+}

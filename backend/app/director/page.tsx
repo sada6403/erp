@@ -5,6 +5,7 @@ import styles from './director.module.css'
 import { AlertsAndLogsTab } from './_components/AlertsAndLogsTab'
 import { AppMonitorTab } from './_components/AppMonitorTab'
 import { CustomersTab } from './_components/CustomersTab'
+import { ErrorBoundary } from './_components/ErrorBoundary'
 import { ReportsTab } from './_components/ReportsTab'
 import { SmartBuyTab } from './_components/SmartBuyTab'
 import { StatusBadge } from './_components/StatusBadge'
@@ -188,17 +189,54 @@ function today(): string {
   return ['year', 'month', 'day'].map((k) => parts.find((v) => v.type === k)!.value).join('-')
 }
 
+function sanitizeApiError(err: unknown, fallback = 'Unable to load data. Please try again.'): string {
+  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+  const firstLine = raw.split(/\r?\n/)[0]?.trim() || ''
+  if (!firstLine) return fallback
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(firstLine)) {
+    return 'Network error: unable to reach the server. Please check your connection and retry.'
+  }
+  if (/unexpected token|json|<!doctype|<html/i.test(firstLine)) {
+    return 'Unexpected server response. Please try again.'
+  }
+  if (/\bat\s+\S+\s*\(/.test(firstLine)) {
+    return fallback
+  }
+  return firstLine.length > 220 ? firstLine.slice(0, 217) + '...' : firstLine
+}
+
 async function api<T = any>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch('/api/management/' + path, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    cache: 'no-store',
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  })
-  const result = await response.json()
-  if (!response.ok || !result.success) {
-    throw Object.assign(new Error(result.error || 'Could not load report'), {
+  let response: Response
+  try {
+    response = await fetch('/api/management/' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      cache: 'no-store',
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+  } catch {
+    throw new Error('Network error: unable to reach the server. Please check your connection and retry.')
+  }
+
+  let result: any = null
+  try {
+    const text = await response.text()
+    result = text ? JSON.parse(text) : {}
+  } catch {
+    throw Object.assign(
+      new Error(
+        response.status >= 500
+          ? `Server error (${response.status}). Please try again.`
+          : `Unexpected server response (${response.status}).`
+      ),
+      { status: response.status }
+    )
+  }
+
+  if (!response.ok || !result?.success) {
+    const msg = sanitizeApiError(result?.error, 'Could not load report')
+    throw Object.assign(new Error(msg), {
       status: response.status,
     })
   }
@@ -671,6 +709,7 @@ export default function DirectorPage() {
 
   const [section, setSection] = useState<SectionId>('executive')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [metric, setMetric] = useState('netSales')
   const [activePreset, setActivePreset] = useState<'Today' | 'Weekly' | 'Monthly' | 'Yearly' | 'Custom'>('Monthly')
   const [filters, setFilters] = useState({
@@ -795,7 +834,7 @@ export default function DirectorPage() {
     if (!session) return
     api<{ branches: LocationItem[]; regions: LocationItem[]; zones: LocationItem[] }>('locations')
       .then(setLocations)
-      .catch((e) => setError(e.message))
+      .catch((e) => setError(sanitizeApiError(e, 'Failed to load locations.')))
   }, [session])
 
   const loadCoreOverview = useCallback(async () => {
@@ -814,7 +853,7 @@ export default function DirectorPage() {
         setError('')
       } else {
         setData(null)
-        setError((financeRes.reason as Error).message)
+        setError(sanitizeApiError(financeRes.reason, 'Failed to load financial overview.'))
         handleAuthError(financeRes.reason)
       }
 
@@ -822,7 +861,7 @@ export default function DirectorPage() {
         setAppOverview(normalizeAppOverview(overviewRes.value))
         setAppOverviewError('')
       } else {
-        setAppOverviewError((overviewRes.reason as Error).message)
+        setAppOverviewError(sanitizeApiError(overviewRes.reason, 'Failed to load app overview.'))
         handleAuthError(overviewRes.reason)
       }
 
@@ -830,7 +869,7 @@ export default function DirectorPage() {
         setAlertsData(normalizeAlerts(alertsRes.value))
         setAlertsError('')
       } else {
-        setAlertsError((alertsRes.reason as Error).message)
+        setAlertsError(sanitizeApiError(alertsRes.reason, 'Failed to load alerts.'))
         handleAuthError(alertsRes.reason)
       }
     } finally {
@@ -846,7 +885,7 @@ export default function DirectorPage() {
       const res = await api('app-monitor?' + buildFilterParams(filters))
       setAppActivity(normalizeAppActivity(res))
     } catch (e) {
-      setAppActivityError((e as Error).message)
+      setAppActivityError(sanitizeApiError(e, 'Failed to load live app monitor.'))
       handleAuthError(e)
     } finally {
       setAppActivityLoading(false)
@@ -861,7 +900,7 @@ export default function DirectorPage() {
       const res = await api('smartbuy?' + buildFilterParams(filters))
       setSmartBuy(normalizeSmartBuy(res))
     } catch (e) {
-      setSmartBuyError((e as Error).message)
+      setSmartBuyError(sanitizeApiError(e, 'Failed to load SmartBuy monitor.'))
       handleAuthError(e)
     } finally {
       setSmartBuyLoading(false)
@@ -882,7 +921,7 @@ export default function DirectorPage() {
       const res = await api('customers?' + qs)
       setCustomers(normalizeCustomers(res))
     } catch (e) {
-      setCustomersError((e as Error).message)
+      setCustomersError(sanitizeApiError(e, 'Failed to load customers.'))
       handleAuthError(e)
     } finally {
       setCustomersLoading(false)
@@ -897,7 +936,7 @@ export default function DirectorPage() {
       const res = await api('alerts?' + buildFilterParams(filters))
       setAlertsData(normalizeAlerts(res))
     } catch (e) {
-      setAlertsError((e as Error).message)
+      setAlertsError(sanitizeApiError(e, 'Failed to load alerts.'))
       handleAuthError(e)
     } finally {
       setAlertsLoading(false)
@@ -914,7 +953,7 @@ export default function DirectorPage() {
         setSelectedCustomer(normalized)
         return normalized
       } catch (e) {
-        setCustomersError((e as Error).message)
+        setCustomersError(sanitizeApiError(e, 'Failed to load customer profile.'))
         handleAuthError(e)
         return null
       } finally {
@@ -1487,7 +1526,14 @@ export default function DirectorPage() {
 
   return (
     <div className={`${styles.app} ${sidebarCollapsed ? styles.appCollapsed : ''}`}>
-      <aside className={styles.sidebar}>
+      {mobileMenuOpen && (
+        <div
+          className={styles.sidebarBackdrop}
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <aside className={`${styles.sidebar} ${mobileMenuOpen ? styles.sidebarMobileOpen : ''}`}>
         <div className={styles.sidebarHeader}>
           <a className={styles.brand} href="/director" title="Director Dashboard">
             {sidebarCollapsed ? 'DIR' : 'DIRECTOR'}
@@ -1517,7 +1563,10 @@ export default function DirectorPage() {
                     type="button"
                     className={isActive ? styles.active : ''}
                     title={item.label}
-                    onClick={() => setSection(item.id)}
+                    onClick={() => {
+                      setSection(item.id)
+                      setMobileMenuOpen(false)
+                    }}
                   >
                     <span className={styles.navLabelWrap}>
                       <span className={styles.navShort}>{item.short}</span>
@@ -1539,13 +1588,17 @@ export default function DirectorPage() {
             type="button"
             className={styles.sidebarAccountBtn}
             title="Account Settings"
-            onClick={openAccountModal}
+            onClick={() => {
+              setMobileMenuOpen(false)
+              openAccountModal()
+            }}
           >
             {sidebarCollapsed ? 'Acct' : 'Account Settings'}
           </button>
           <button
             type="button"
             onClick={async () => {
+              setMobileMenuOpen(false)
               try {
                 await api('logout', {})
               } finally {
@@ -1561,10 +1614,21 @@ export default function DirectorPage() {
 
       <main className={styles.main}>
         <header className={styles.header}>
-          <div>
-            <div className={styles.eyebrow}>COMPANY PERFORMANCE · DIRECTOR</div>
-            <h1>{activeNav.label}</h1>
-            <p>{activeNav.subtitle}</p>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+            <button
+              type="button"
+              className={styles.mobileMenuBtn}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((o) => !o)}
+            >
+              ☰
+            </button>
+            <div>
+              <div className={styles.eyebrow}>COMPANY PERFORMANCE · DIRECTOR</div>
+              <h1>{activeNav.label}</h1>
+              <p>{activeNav.subtitle}</p>
+            </div>
           </div>
 
           <div className={styles.headerActions}>
@@ -1761,11 +1825,15 @@ export default function DirectorPage() {
         )}
 
         {error && (
-          <p role="alert" className={styles.error}>
-            {error}
-          </p>
+          <div role="alert" className={styles.errorBanner}>
+            <span>{error}</span>
+            <button type="button" className={styles.miniBtnPrimary} onClick={refreshActiveSection}>
+              Retry
+            </button>
+          </div>
         )}
 
+        <ErrorBoundary resetKey={section} onReset={refreshActiveSection}>
         {section === 'executive' && (
           <>
             {alertsData && alertsData.counts.total > 0 && (
@@ -1843,9 +1911,12 @@ export default function DirectorPage() {
                 </button>
               </div>
               {appOverviewError && (
-                <p role="alert" className={styles.error}>
-                  {appOverviewError}
-                </p>
+                <div role="alert" className={styles.errorBanner}>
+                  <span>{appOverviewError}</span>
+                  <button type="button" className={styles.miniBtnPrimary} onClick={loadCoreOverview}>
+                    Retry
+                  </button>
+                </div>
               )}
               <section className={styles.metrics} style={{ marginBottom: 0 }}>
                 <article>
@@ -1920,17 +1991,36 @@ export default function DirectorPage() {
         )}
 
         {section === 'app-monitor' && (
-          <AppMonitorTab
-            overview={appOverview}
-            activity={appActivity}
-            loading={appActivityLoading}
-            error={appActivityError || appOverviewError}
-            onRefresh={() => {
-              loadCoreOverview()
-              loadAppMonitor()
-            }}
-            onResetAppPassword={handleResetAppPassword}
-          />
+          <>
+            {(appActivityError || appOverviewError) && (
+              <div role="alert" className={styles.errorBanner}>
+                <span>{appActivityError || appOverviewError}</span>
+                <button
+                  type="button"
+                  className={styles.miniBtnPrimary}
+                  onClick={() => {
+                    loadCoreOverview()
+                    loadAppMonitor()
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            {(appActivity || !(appActivityError || appOverviewError)) && (
+              <AppMonitorTab
+                overview={appOverview}
+                activity={appActivity}
+                loading={appActivityLoading}
+                error={undefined}
+                onRefresh={() => {
+                  loadCoreOverview()
+                  loadAppMonitor()
+                }}
+                onResetAppPassword={handleResetAppPassword}
+              />
+            )}
+          </>
         )}
 
         {section === 'branches' && (
@@ -2279,9 +2369,12 @@ export default function DirectorPage() {
                 </span>
               </div>
               {appActivityError && (
-                <p role="alert" className={styles.error}>
-                  {appActivityError}
-                </p>
+                <div role="alert" className={styles.errorBanner}>
+                  <span>{appActivityError}</span>
+                  <button type="button" className={styles.miniBtnPrimary} onClick={loadAppMonitor}>
+                    Retry
+                  </button>
+                </div>
               )}
               <div className={styles.tableWrap}>
                 <table>
@@ -2330,71 +2423,131 @@ export default function DirectorPage() {
         })()}
 
         {section === 'customers' && (
-          <CustomersTab
-            data={customers}
-            loading={customersLoading}
-            error={customersError}
-            search={customerSearch}
-            segment={customerSegment}
-            page={customerPage}
-            onSearchChange={(q) => {
-              setCustomerSearch(q)
-              setCustomerPage(1)
-            }}
-            onSegmentChange={(seg) => {
-              setCustomerSegment(seg)
-              setCustomerPage(1)
-            }}
-            onPageChange={(p) => setCustomerPage(p)}
-            onSelectCustomer={handleSelectCustomer}
-            selectedCustomer={selectedCustomer}
-            onCloseCustomer={() => {
-              setSelectedCustomer(null)
-              setCustomerStatement(null)
-            }}
-            detailLoading={customerDetailLoading}
-            onToggleCustomerStatus={handleToggleCustomerStatus}
-            onCreateCustomerCredentials={handleCreateCustomerCredentials}
-            statementData={customerStatement}
-            statementLoading={customerStatementLoading}
-            onLoadCustomerStatement={handleLoadCustomerStatement}
-            onExportCustomerStatement={handleExportCustomerStatement}
-          />
+          <>
+            {customersError && (
+              <div role="alert" className={styles.errorBanner}>
+                <span>{customersError}</span>
+                <button type="button" className={styles.miniBtnPrimary} onClick={loadCustomers}>
+                  Retry
+                </button>
+              </div>
+            )}
+            {(customers || !customersError) && (
+              <CustomersTab
+                data={customers}
+                loading={customersLoading}
+                error={undefined}
+                search={customerSearch}
+                segment={customerSegment}
+                page={customerPage}
+                onSearchChange={(q) => {
+                  setCustomerSearch(q)
+                  setCustomerPage(1)
+                }}
+                onSegmentChange={(seg) => {
+                  setCustomerSegment(seg)
+                  setCustomerPage(1)
+                }}
+                onPageChange={(p) => setCustomerPage(p)}
+                onSelectCustomer={handleSelectCustomer}
+                selectedCustomer={selectedCustomer}
+                onCloseCustomer={() => {
+                  setSelectedCustomer(null)
+                  setCustomerStatement(null)
+                }}
+                detailLoading={customerDetailLoading}
+                onToggleCustomerStatus={handleToggleCustomerStatus}
+                onCreateCustomerCredentials={handleCreateCustomerCredentials}
+                statementData={customerStatement}
+                statementLoading={customerStatementLoading}
+                onLoadCustomerStatement={handleLoadCustomerStatement}
+                onExportCustomerStatement={handleExportCustomerStatement}
+              />
+            )}
+          </>
         )}
 
         {section === 'smartbuy' && (
-          <SmartBuyTab
-            data={smartBuy}
-            loading={smartBuyLoading}
-            error={smartBuyError}
-            onRefresh={loadSmartBuy}
-          />
+          <>
+            {smartBuyError && (
+              <div role="alert" className={styles.errorBanner}>
+                <span>{smartBuyError}</span>
+                <button type="button" className={styles.miniBtnPrimary} onClick={loadSmartBuy}>
+                  Retry
+                </button>
+              </div>
+            )}
+            {(smartBuy || !smartBuyError) && (
+              <SmartBuyTab
+                data={smartBuy}
+                loading={smartBuyLoading}
+                error={undefined}
+                onRefresh={loadSmartBuy}
+              />
+            )}
+          </>
         )}
 
         {section === 'alerts' && (
-          <AlertsAndLogsTab
-            alertsData={alertsData}
-            activityData={appActivity}
-            loading={alertsLoading || appActivityLoading}
-            error={alertsError || appActivityError}
-            onRefresh={() => {
-              loadAlerts()
-              loadAppMonitor()
-            }}
-          />
+          <>
+            {(alertsError || appActivityError) && (
+              <div role="alert" className={styles.errorBanner}>
+                <span>{alertsError || appActivityError}</span>
+                <button
+                  type="button"
+                  className={styles.miniBtnPrimary}
+                  onClick={() => {
+                    loadAlerts()
+                    loadAppMonitor()
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            {(alertsData || !(alertsError || appActivityError)) && (
+              <AlertsAndLogsTab
+                alertsData={alertsData}
+                activityData={appActivity}
+                loading={alertsLoading || appActivityLoading}
+                error={undefined}
+                onRefresh={() => {
+                  loadAlerts()
+                  loadAppMonitor()
+                }}
+              />
+            )}
+          </>
         )}
 
         {section === 'reports' && (
-          <ReportsTab
-            finance={data}
-            appOverview={appOverview}
-            smartBuy={smartBuy}
-            customers={customers}
-            appActivity={appActivity}
-            locations={locations}
-            filters={filters}
-          />
+          <>
+            {(appOverviewError || appActivityError || smartBuyError || customersError) && (
+              <div role="alert" className={styles.errorBanner}>
+                <span>
+                  {appOverviewError || appActivityError || smartBuyError || customersError}
+                </span>
+                <button
+                  type="button"
+                  className={styles.miniBtnPrimary}
+                  onClick={refreshActiveSection}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            <ReportsTab
+              finance={data}
+              appOverview={appOverview}
+              smartBuy={smartBuy}
+              customers={customers}
+              appActivity={appActivity}
+              locations={locations}
+              filters={filters}
+            />
+          </>
         )}
+        </ErrorBoundary>
 
         {data && (
           <footer className={styles.footer}>

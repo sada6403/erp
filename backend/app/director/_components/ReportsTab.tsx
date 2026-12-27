@@ -62,8 +62,11 @@ export interface ReportsTabProps {
 }
 
 function escapeCsvCell(val: unknown): string {
-  const s = val == null ? '' : String(val)
-  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+  let s = val == null ? '' : String(val)
+  if (/^\s*[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`
+  }
+  if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) {
     return `"${s.replace(/"/g, '""')}"`
   }
   return s
