@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS users (
   branch_id     CHAR(36),
   role_id       CHAR(36)     NOT NULL,
   name          VARCHAR(255) NOT NULL,
-  email         VARCHAR(255) NOT NULL UNIQUE,
+  email         VARCHAR(255) UNIQUE,
   phone         VARCHAR(50),
   password_hash VARCHAR(255) NOT NULL,
   pin_hash      VARCHAR(255),

@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS users (
   branch_id     TEXT REFERENCES branches(id) ON DELETE SET NULL,
   role_id       TEXT NOT NULL REFERENCES roles(id) ON DELETE RESTRICT,
   name          TEXT NOT NULL,
-  email         TEXT NOT NULL UNIQUE,
+  email         TEXT UNIQUE,
   password_hash TEXT NOT NULL,
   pin           TEXT,
   is_active     BOOLEAN NOT NULL DEFAULT true,
