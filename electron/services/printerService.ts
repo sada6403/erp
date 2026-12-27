@@ -165,7 +165,7 @@ export async function printHtml(
   const tmpPath = path.join(app.getPath('temp'), `invoice-${Date.now()}.html`)
   fs.writeFileSync(tmpPath, html, 'utf-8')
   const windowSize = design === 'thermal'
-    ? { width: paperType === '58mm' ? 320 : 420, height: 900 }
+    ? { width: paperType === '58mm' ? 220 : 302, height: 400 }
     : design === 'dot'
       ? { width: 1000, height: 720 }
       : { width: 860, height: 1200 }
@@ -181,10 +181,11 @@ export async function printHtml(
 
     win.webContents.on('did-finish-load', async () => {
       const options = printOptionsForDesign(design, paperType, opts)
-      if (opts.fitContentHeight && design === 'thermal') {
-        // A fixed 297mm page feeds blank paper and makes the driver cut long
-        // bills in the middle. Size the page to the rendered bill instead.
-        const px = Number(await win.webContents.executeJavaScript('Math.ceil(Math.max(document.body.scrollHeight, document.documentElement.scrollHeight))').catch(() => 0))
+      const shouldFit = opts.fitContentHeight ?? (design === 'thermal')
+      if (shouldFit && design === 'thermal') {
+        // Measure body height (not documentElement.scrollHeight which is clamped to window height)
+        // so short receipts never feed extra blank paper.
+        const px = Number(await win.webContents.executeJavaScript('Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight))').catch(() => 0))
         if (px > 0) options.pageSize = { width: (options.pageSize as { width: number }).width, height: thermalPageHeightMicrons(px) }
       }
       win.webContents.print(options, (success, errorType) => {
@@ -285,10 +286,10 @@ export async function printHtmlForModule(
       : null)
   if (row && row.connection_type === 'windows_driver' && row.printer_name) {
     return printHtml(html, opts.design, opts.paperType, {
-      deviceName: row.printer_name, silent: true, copies: row.copies,
+      deviceName: row.printer_name, silent: true, copies: row.copies, fitContentHeight: opts.design === 'thermal',
     })
   }
-  return printHtml(html, opts.design, opts.paperType)
+  return printHtml(html, opts.design, opts.paperType, { fitContentHeight: opts.design === 'thermal' })
 }
 
 // ─── ESC/POS target resolution only — never touches buildEscPos/sendRawToPrinter.

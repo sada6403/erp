@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.12.1 - 2026-12-27 - Fix thermal receipt clipping and blank paper
+
+- Printing: narrowed thermal receipt printable band (`252px` for `80mm`, `168px` for `58mm` with `2px 6px` padding) and switched `@page` size to `auto` height so left/right characters never clip.
+- Printing: `printHtml()` now measures `document.body.getBoundingClientRect().height` (not `documentElement.scrollHeight` clamped to the window height) and enables `fitContentHeight` in `printHtmlForModule()` for `thermal` receipts, eliminating extra blank paper at the top.
+
 ## 2.11.13 - 2026-12-09 - Fix zero line totals on invoice detail and reprint
 
 - Invoices & Reports: `reports:transactionDetail` now returns `discount`, `tax`, and `total` aliases alongside `discount_amount`, `tax_amount`, and `line_total`. `InvoiceDetailModal`, `TransactionReportPage`, `buildInvoicePrintPayload`, PDF export, and Excel export now fall back to `line_total`, `discount_amount`, and `tax_amount`, fixing `0.00` per-item totals when viewing or reprinting saved bills.

@@ -160,13 +160,13 @@ async function buildInvoiceHtml(payload: InvoicePayload, settings: Record<string
   const dotMatrix = paperType === 'dot_matrix'
   const pageWidth = dotMatrix ? '920px' : paperType === '80mm' ? '302px' : paperType === '58mm' ? '220px' : paperType === 'A5' ? '559px' : paperType === 'B5' ? '665px' : '794px'
   const pageMinHeight = paperType === '80mm' || paperType === '58mm' || dotMatrix ? 'auto' : paperType === 'A5' ? '780px' : paperType === 'B5' ? '945px' : '1100px'
-  const pagePadding = dotMatrix ? '24px 36px' : paperType === '80mm' || paperType === '58mm' ? '4px 2px' : '48px'
-  // Thermal heads print 72mm of an 80mm roll (48mm of 58mm). Keep the bill inside
-  // that printable band and centred, so text is not cut off or pushed sideways.
-  const contentWidth = paperType === '80mm' ? '272px' : paperType === '58mm' ? '181px' : pageWidth
+  const pagePadding = dotMatrix ? '24px 36px' : paperType === '80mm' || paperType === '58mm' ? '2px 6px' : '48px'
+  // Thermal heads print ~72mm of an 80mm roll (~48mm of 58mm). Keep the bill inside
+  // a conservative printable band (66.6mm / 44.5mm) and centred, so left/right edges never clip.
+  const contentWidth = paperType === '80mm' ? '252px' : paperType === '58mm' ? '168px' : pageWidth
   const compact = paperType === '80mm' || paperType === '58mm'
   const thermal = activeDesign === 'thermal'
-  const printPageSize = dotMatrix ? '241mm 279mm' : paperType === '58mm' ? '58mm 297mm' : paperType === '80mm' ? '80mm 297mm' : paperType === 'A5' ? 'A5' : paperType === 'B5' ? 'B5' : 'A4'
+  const printPageSize = dotMatrix ? '241mm 279mm' : paperType === '58mm' ? '58mm auto' : paperType === '80mm' ? '80mm auto' : paperType === 'A5' ? 'A5' : paperType === 'B5' ? 'B5' : 'A4'
 
   // Real barcode (Code39 of the invoice no) + real QR encoding the full bill (scannable)
   const barcodeSvg = showBarcode ? buildBarcodeSvg(String(payload.invoice_number || '')) : ''
