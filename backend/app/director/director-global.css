@@ -2,10 +2,19 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
   background-color: #060B1A;
   color: #CBD5E1;
   overscroll-behavior: none;
   overscroll-behavior-y: none;
+  overscroll-behavior-x: none;
   min-height: 100dvh;
-  overflow-x: clip;
+  overflow-x: hidden;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+* {
+  box-sizing: border-box;
 }
