@@ -2160,12 +2160,13 @@ export default function DirectorPage() {
                   </span>
                 </div>
                 <section className={styles.panel}>
-                  <h2>Targets and achievements</h2>
+                  <h2>Staff Directory, Targets &amp; Performance</h2>
                   <div className={styles.tableWrap}>
                     <table>
                       <thead>
                         <tr>
-                          <th>Employee</th>
+                          <th>Staff Details</th>
+                          <th>Branch</th>
                           <th>Role</th>
                           <th>Status</th>
                           <th>Target</th>
@@ -2173,18 +2174,29 @@ export default function DirectorPage() {
                           <th>COGS</th>
                           <th>Gross profit</th>
                           <th>Margin %</th>
-                          <th>Unknown cost</th>
                           <th>Achievement</th>
+                          <th>Last Login</th>
                           <th>Actions</th>
                         </tr>
                       </thead>
                       <tbody>
                         {data.employees.map((e) => {
                           const isActive = String(e.status).toLowerCase() === 'active'
+                          const contactLine = [e.login_id ? `ID: ${e.login_id}` : '', e.email || '', e.phone || '']
+                            .filter(Boolean)
+                            .join(' · ')
                           return (
                           <tr key={e.id}>
-                            <td>{e.name}</td>
-                            <td>{String(e.role_code).replace(/_/g, ' ')}</td>
+                            <td>
+                              <strong>{e.name}</strong>
+                              {contactLine && (
+                                <div className={styles.muted} style={{ fontSize: 12, marginTop: 2 }}>
+                                  {contactLine}
+                                </div>
+                              )}
+                            </td>
+                            <td>{e.branch_name || 'All Branches'}</td>
+                            <td>{e.role_name || String(e.role_code).replace(/_/g, ' ')}</td>
                             <td>
                               <StatusBadge label={e.status} />
                             </td>
@@ -2196,17 +2208,11 @@ export default function DirectorPage() {
                               {e.marginPct == null ? '—' : Number(e.marginPct).toFixed(2) + '%'}
                             </td>
                             <td>
-                              {e.unknownCost && e.unknownCost > 0 ? (
-                                <StatusBadge label={`${e.unknownCost} qty`} tone="warning" />
-                              ) : (
-                                '0'
-                              )}
-                            </td>
-                            <td>
                               {e.achievement == null
                                 ? '—'
                                 : Number(e.achievement).toFixed(2) + '%'}
                             </td>
+                            <td>{e.last_login_at ? formatDateTime(e.last_login_at) : 'Never'}</td>
                             <td>
                               <div className={styles.inlineActions}>
                                 <button
@@ -2236,7 +2242,7 @@ export default function DirectorPage() {
                         )})}
                         {!data.employees.length && (
                           <tr>
-                            <td colSpan={11}>No management employees assigned to this scope.</td>
+                            <td colSpan={12}>No staff members found in this scope.</td>
                           </tr>
                         )}
                       </tbody>

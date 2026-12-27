@@ -19,6 +19,13 @@ export interface FinanceBranchRow {
 export interface FinanceEmployeeRow {
   id: string
   name: string
+  email?: string | null
+  login_id?: string | null
+  phone?: string | null
+  branch_name?: string | null
+  role_name?: string | null
+  last_login_at?: string | null
+  is_active?: number | boolean
   role_code: string
   status: string
   target: number

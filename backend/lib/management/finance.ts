@@ -70,8 +70,25 @@ export async function finance(ctx:ManagementContext,q:URLSearchParams){
  const regionIds=[...new Set(branches.map(b=>b.region_id).filter(Boolean).map(String))]
  const zoneIds=[...new Set(branches.map(b=>b.zone_id).filter(Boolean).map(String))]
  const inList=(col:string,vals:string[])=>vals.length?`${col} IN (${vals.map(()=>'?').join(',')})`:'1=0'
- const people=(await ctx.client.query<Row>(`SELECT u.id,u.name,u.is_active,a.status,a.role_code,a.scope_type,a.scope_id,a.manager_user_id FROM management_access a JOIN users u ON u.id=a.user_id
-  WHERE a.role_code<>'director' AND ((a.scope_type='branch' AND ${inList('a.scope_id',ids.map(String))}) OR (a.scope_type='region' AND ${inList('a.scope_id',regionIds)}) OR (a.scope_type='zone' AND ${inList('a.scope_id',zoneIds)}) OR (?=1 AND a.scope_type='company'))`,[...ids,...regionIds,...zoneIds,companyWide?1:0])).rows
+ const userCols=(await ctx.client.query<{COLUMN_NAME:string}>("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME IN ('login_id','phone')")).rows.map(c=>c.COLUMN_NAME)
+ const hasLoginId=userCols.includes('login_id')
+ const hasPhone=userCols.includes('phone')
+ const people=(await ctx.client.query<Row>(`SELECT u.id,u.name,u.email,u.is_active,u.branch_id,u.last_login_at,
+  ${hasLoginId?'u.login_id':'NULL AS login_id'},${hasPhone?'u.phone':'NULL AS phone'},
+  COALESCE(b.name,'All Branches') AS branch_name,COALESCE(r.name,'Staff') AS role_name,
+  COALESCE(a.role_code,LOWER(REPLACE(COALESCE(r.name,'staff'),' ','_'))) AS role_code,
+  CASE WHEN u.is_active=1 AND (a.status IS NULL OR a.status='active') THEN 'active' ELSE 'inactive' END AS status,
+  COALESCE(a.scope_type,'branch') AS scope_type,COALESCE(a.scope_id,u.branch_id) AS scope_id,a.manager_user_id
+  FROM users u
+  LEFT JOIN roles r ON r.id=u.role_id
+  LEFT JOIN branches b ON b.id=u.branch_id
+  LEFT JOIN management_access a ON a.user_id=u.id
+  WHERE COALESCE(a.role_code,'')<>'director' AND COALESCE(u.role_id,'')<>'management-web-only'
+  AND (
+   (a.user_id IS NOT NULL AND ((a.scope_type='branch' AND ${inList('a.scope_id',ids.map(String))}) OR (a.scope_type='region' AND ${inList('a.scope_id',regionIds)}) OR (a.scope_type='zone' AND ${inList('a.scope_id',zoneIds)}) OR (?=1 AND a.scope_type='company')))
+   OR (a.user_id IS NULL AND (${inList('u.branch_id',ids.map(String))} OR (?=1 AND u.branch_id IS NULL)))
+  )
+  ORDER BY u.is_active DESC, u.name ASC`,[...ids,...regionIds,...zoneIds,companyWide?1:0,...ids,companyWide?1:0])).rows
  const performance=[]
  const creditedUser=await attributionExpression(ctx)
  const joins=await attributionJoins(ctx)
