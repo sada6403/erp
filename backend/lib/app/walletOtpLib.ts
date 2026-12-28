@@ -10,7 +10,7 @@ import type { AppCompany } from './context'
 import { appSecretFor } from './context'
 import { fail } from './http'
 import { maskPhone, normalizePhone, sha256 } from './security'
-import { sendSms } from '../sms/smsService'
+import { sendSms, smsEventReady } from '../sms/smsService'
 
 export const OTP_TTL_SECONDS = 5 * 60
 export const OTP_MAX_ATTEMPTS = 3
@@ -30,6 +30,9 @@ export interface WalletOtpIssued { expires_in_seconds: number; resend_in_seconds
 export async function requestWalletOtp(company: AppCompany, o: { customerId: string; phone: string | null; requestedBy: string }): Promise<WalletOtpIssued> {
   const local = o.phone ? normalizePhone(o.phone) : null
   if (!local) fail(409, 'NO_PHONE', 'This customer has no mobile number to send the code to.')
+  // Gateway or event switched off: say so up front. Nothing is stored, so a code that cannot be sent never uses up the customer's
+  // "one every 45 seconds / 5 an hour" allowance (before, every failed try counted and the person ended up locked out as well).
+  if (!(await smsEventReady(company.tp, 'wallet_spend_otp'))) fail(503, 'SMS_UNAVAILABLE', 'The code could not be sent right now, so the wallet cannot be used. Pay on delivery instead, or try again later.')
   const last = (await company.tp.query<Row>(
     `SELECT TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age FROM wallet_spend_otps WHERE customer_id = ? ORDER BY created_at DESC LIMIT 1`, [o.customerId])).rows[0]
   if (last && Number(last.age) < OTP_RESEND_SECONDS) {
@@ -47,8 +50,8 @@ export async function requestWalletOtp(company: AppCompany, o: { customerId: str
   const sent = await sendSms(company.tp, { event: 'wallet_spend_otp', phone: local, vars: { code, minutes: String(OTP_TTL_SECONDS / 60) }, key: `walletotp:${id}`, userId: o.requestedBy })
     .catch(() => 'error' as const)
   if (sent !== 'queued') {
-    // no code reached (or will reach) the customer: nothing may be spent with this row
-    await company.tp.query(`UPDATE wallet_spend_otps SET used_at = NOW() WHERE id = ?`, [id])
+    // no code reached (or will reach) the customer: the row is removed, so it can neither be spent nor count against the rate limits
+    await company.tp.query(`DELETE FROM wallet_spend_otps WHERE id = ?`, [id])
     if (sent === 'suppressed') fail(409, 'SMS_BLOCKED', 'Text messages to this number are blocked. Ask the shop for help.')
     fail(503, 'SMS_UNAVAILABLE', 'The code could not be sent right now, so the wallet cannot be used. Pay on delivery instead, or try again later.')
   }

@@ -79,7 +79,23 @@ test('WO-02 only a customer can ask here; and if the SMS cannot go, no code exis
   const r = await call('POST', '/wallet/spend-otp', { token: tok, body: {} })
   assert.equal(r.status, 503); assert.equal(r.json.error.code, 'SMS_UNAVAILABLE')
   assert.equal((await rows(`SELECT 1 FROM wallet_spend_otps WHERE customer_id = ? AND used_at IS NULL`, [customerId])).length, 0, 'a code that was never sent must not work')
+  // internal testing M4: a request that cannot be sent leaves NOTHING behind, so it never uses up the 45-second / 5-an-hour allowance
+  assert.equal((await rows(`SELECT 1 FROM wallet_spend_otps WHERE customer_id = ?`, [customerId])).length, 0, 'no row at all')
+  for (let i = 0; i < 6; i++) assert.equal((await call('POST', '/wallet/spend-otp', { token: tok, body: {} })).json.error.code, 'SMS_UNAVAILABLE') // never WALLET_OTP_LIMIT
+  // the checkout quote tells the app up front, so it can explain instead of offering a wallet it cannot confirm
+  const off = await call('POST', '/checkout/quote', { token: tok, body: { items: items(), branch_id: seed.branches.main } })
+  if (off.json.wallet?.eligible) assert.equal(off.json.wallet.code_sms_ready, false)
   await saveTemplate(q, 'wallet_spend_otp', { enabled: true }, 'test')
+  const on = await call('POST', '/checkout/quote', { token: tok, body: { items: items(), branch_id: seed.branches.main } })
+  if (on.json.wallet?.eligible) assert.equal(on.json.wallet.code_sms_ready, true)
+  assert.equal((await call('POST', '/wallet/spend-otp', { token: tok, body: {} })).status, 200, 'switched back on: the very next request works')
+  // gateway off (the production state while SMS is paused) behaves the same
+  await clear()
+  await saveSettings(q, { enabled: false }, 'test')
+  const gw = await call('POST', '/wallet/spend-otp', { token: tok, body: {} })
+  assert.equal(gw.status, 503); assert.equal(gw.json.error.code, 'SMS_UNAVAILABLE')
+  assert.equal((await rows(`SELECT 1 FROM wallet_spend_otps WHERE customer_id = ?`, [customerId])).length, 0)
+  await saveSettings(q, { provider: 'dryrun', enabled: true }, 'test')
   await clear()
 })
 

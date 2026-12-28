@@ -183,6 +183,14 @@ export type SendOpts = {
 }
 const dedupeKey = (event: string, key: string) => { const k = `${event}:${key}`; return k.length <= 190 ? k : `${event}:${createHash('sha256').update(key).digest('hex')}` }
 
+/** True when `event` would actually be queued right now: the gateway is on AND the event's template is enabled. Sends and logs nothing. */
+export async function smsEventReady(db: Q, event: string): Promise<boolean> {
+  const s = await getSettings(db)
+  if (!s.enabled) return false
+  const r = (await templateRows(db)).get(event)
+  return Number(r?.enabled ?? 0) === 1
+}
+
 export async function sendSms(db: Q, o: SendOpts): Promise<SendResult> {
   const s = await getSettings(db)
   if (!s.enabled && !o.force) return 'gateway_off'
