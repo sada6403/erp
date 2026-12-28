@@ -168,7 +168,7 @@ export default function ChitSchemesPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader title="Smart Buy" subtitle={`${filtered.length} scheme(s)`}
+      <PageHeader title="Running Schemes" subtitle={`${filtered.length} scheme(s) — the schemes customers are enrolled in, each created from a template in the Scheme Catalog`}
         actions={
           <div className="flex gap-2">
             <button onClick={exportCsv} disabled={exporting || filtered.length === 0} className="btn-secondary btn-sm gap-1.5"><Download size={13} /> CSV</button>

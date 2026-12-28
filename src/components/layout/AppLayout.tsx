@@ -115,8 +115,8 @@ const NAV_GROUPS: NavGroup[] = [
       // too (see its own isSuperAdmin check). Not a security relaxation:
       // the route/backend were already this permissive, the menu just
       // hadn't caught up.
-      { to: '/admin/scheme-master', label: 'Scheme Master', perm: ['chits'] },
-      { to: '/admin/chits', label: 'Schemes', perm: ['chits'] },
+      { to: '/admin/scheme-master', label: 'Scheme Catalog', perm: ['chits'] }, // the TEMPLATES (was "Scheme Master"); running schemes are the next entry
+      { to: '/admin/chits', label: 'Running Schemes', perm: ['chits'] }, // the schemes customers are enrolled in (was "Schemes")
       { to: '/admin/smart-buy-calculator', label: 'Viability Calculator', perm: ['chits'] },
       { to: '/admin/chit-customers', label: 'Customers', perm: ['chits'] },
       { to: '/admin/smart-buy-agents', label: 'Agents', perm: ['chits'] },
