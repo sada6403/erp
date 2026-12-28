@@ -26,6 +26,7 @@ import { addressSchema, type AddressForm } from '@/features/auth/schemas';
 import { useAddresses, useBranches, useCreateAddress, useCreateOrder, useQuote } from '@/features/shop/hooks';
 import { useServerActionGuard, useServerStatus } from '@/features/common/hooks';
 import { DEV_COUPON, couponAvailable } from '@/features/shop/coupon';
+import { missingForPayment, missingForPlace } from '@/features/shop/checkoutMissing';
 
 /** Checkout steps 2 (address + branch) and 3 (payment + server quote + place order). */
 export default function CheckoutScreen() {
@@ -51,6 +52,8 @@ export default function CheckoutScreen() {
   const [walletCode, setWalletCode] = useState('');
   const [otpBox, setOtpBox] = useState(0); // bumped to start the code box over (a used-up or expired code)
   const [adding, setAdding] = useState(false);
+  const [tried2, setTried2] = useState(false); // the customer tapped Next with something missing: now point at it
+  const [tried3, setTried3] = useState(false);
   const idemKey = useRef(uuid());
 
   const addresses = useAddresses();
@@ -94,8 +97,26 @@ export default function CheckoutScreen() {
     }
   });
 
+  const missing2 = missingForPayment({ addressId });
+  const missing3 = missingForPlace({ walletAmount, walletCodeReady: walletCodeReady(walletCode) });
+  const addressMissing = tried2 && missing2.includes('address');
+  const codeMissing = tried3 && missing3.includes('walletCode');
+
+  const toPayment = () => {
+    if (missing2.length) {
+      setTried2(true);
+      if (list.length === 0) setAdding(true); // nothing saved yet: open the form straight away
+      return;
+    }
+    setStep(3);
+  };
+
   const place = () =>
     guard(async () => {
+      if (missing3.length) {
+        setTried3(true);
+        return;
+      }
       if (!quote.data || !addressId) return;
       try {
         const order = await createOrder.mutateAsync({
@@ -151,6 +172,17 @@ export default function CheckoutScreen() {
             {t('checkout.addressTitle')}
           </Text>
           {addresses.isLoading ? <Loading /> : addresses.isError ? <ErrorState onRetry={() => addresses.refetch()} /> : null}
+          {!addressId && !addresses.isLoading ? (
+            <View
+              accessibilityRole="alert"
+              style={{ padding: 12, borderRadius: radii.control, borderWidth: addressMissing ? 2 : 1, borderColor: addressMissing ? theme.colors.error : theme.colors.warning, backgroundColor: theme.colors.surface, marginBottom: 12 }}
+            >
+              <Text size={13} weight={800} color={addressMissing ? 'error' : 'textMain'}>
+                {addressMissing ? '⚠ ' : ''}{t('checkout.missingAddressTitle')}
+              </Text>
+              <Text size={11.5} color="textMuted" style={{ marginTop: 3 }}>{t('checkout.missingAddressBody')}</Text>
+            </View>
+          ) : null}
           <View style={{ gap: 10, marginBottom: 14 }}>
             {list.map((a) => (
               <Pressable key={a.id} accessibilityRole="radio" accessibilityState={{ selected: addressId === a.id }} onPress={() => setAddressId(a.id)} style={optionStyle(addressId === a.id)}>
@@ -173,11 +205,12 @@ export default function CheckoutScreen() {
 
           {adding ? (
             <Card style={{ marginBottom: 14 }}>
-              <FormField control={form.control} name="label" label={t('checkout.addrLabel')} />
-              <FormField control={form.control} name="recipient_name" label={t('checkout.addrName')} />
-              <FormField control={form.control} name="phone" label={t('auth.mobile')} keyboardType="phone-pad" />
-              <FormField control={form.control} name="line1" label={t('checkout.addrLine')} />
-              <FormField control={form.control} name="city" label={t('checkout.addrCity')} />
+              <FormField control={form.control} name="label" label={`${t('checkout.addrLabel')} *`} />
+              <FormField control={form.control} name="recipient_name" label={`${t('checkout.addrName')} *`} />
+              <FormField control={form.control} name="phone" label={`${t('auth.mobile')} *`} keyboardType="phone-pad" placeholder="07XXXXXXXX" />
+              <FormField control={form.control} name="line1" label={`${t('checkout.addrLine')} *`} />
+              <FormField control={form.control} name="city" label={`${t('checkout.addrCity')} *`} />
+              <Text size={10.5} color="textMuted" style={{ marginBottom: 8 }}>{t('checkout.requiredNote')}</Text>
               <Button label={t('checkout.saveAddress')} loading={createAddress.isPending} onPress={saveAddress} fullWidth />
               <Button label={t('common.cancel')} variant="link" onPress={() => setAdding(false)} style={{ marginTop: 12 }} />
             </Card>
@@ -233,7 +266,7 @@ export default function CheckoutScreen() {
 
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button label={`← ${t('checkout.backToCart')}`} variant="secondarySm" onPress={() => router.back()} />
-            <Button label={`${t('checkout.choosePayment')} ➔`} variant="primarySm" disabled={!addressId} onPress={() => setStep(3)} style={{ flex: 1 }} />
+            <Button label={`${t('checkout.choosePayment')} ➔`} variant="primarySm" onPress={toPayment} style={{ flex: 1 }} />
           </View>
         </>
       ) : (
@@ -254,7 +287,11 @@ export default function CheckoutScreen() {
               </View>
             </Pressable>
             {/* Smart Buy wallet: offered only when the server says this customer has usable wallet money. */}
-            {offer ? (
+            {offer && offer.code_sms_ready === false ? (
+              <View style={{ padding: 12, borderRadius: radii.control, borderWidth: 1, borderColor: theme.colors.warning, backgroundColor: theme.colors.surface }}>
+                <Text size={12} color="textMuted">{t('checkout.walletPaused')}</Text>
+              </View>
+            ) : offer ? (
               <Pressable
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: useWallet }}
@@ -305,7 +342,7 @@ export default function CheckoutScreen() {
           {useWallet && offer ? (
             <Field label={t('checkout.walletAmount')} value={walletText} keyboardType="decimal-pad" onChangeText={(v) => { setWalletText(v); idemKey.current = uuid(); }} />
           ) : null}
-          {walletAmount > 0 ? <WalletOtpBox key={otpBox} request={() => smartbuyApi.walletSpendOtp()} code={walletCode} onCode={setWalletCode} /> : null}
+          {walletAmount > 0 ? <WalletOtpBox key={otpBox} request={() => smartbuyApi.walletSpendOtp()} code={walletCode} onCode={setWalletCode} invalid={codeMissing} /> : null}
 
           <Card padding={14} radius={radii.lg} style={{ marginBottom: 16 }}>
             {quote.isLoading ? (
@@ -353,7 +390,7 @@ export default function CheckoutScreen() {
               label={`${t('checkout.placeOrder')} ➔`}
               variant="checkout"
               loading={createOrder.isPending}
-              disabled={!quote.data || !quote.data.can_order || (walletAmount > 0 && !walletCodeReady(walletCode))}
+              disabled={!quote.data || !quote.data.can_order}
               onPress={place}
               style={{ flex: 1 }}
             />

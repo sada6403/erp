@@ -5,6 +5,7 @@ import type { WalletOtpResponse } from '@contracts/smartbuy';
 import { Button } from '@/components/Button';
 import { Text } from '@/components/Text';
 import { Card, Field } from '@/components/ui';
+import { useTheme } from '@/theme';
 import { errorMessage } from '@/lib/errors';
 import { useUiStore } from '@/store/uiStore';
 
@@ -13,13 +14,16 @@ import { useUiStore } from '@/store/uiStore';
  * the code. The server checks it when the order is placed; nothing about the code is kept on the phone beyond what the person types.
  * `forMember`: an agent is buying for a verified member, so the code goes to the MEMBER's phone and they read it out.
  */
-export function WalletOtpBox({ request, code, onCode, forMember = false }: {
+export function WalletOtpBox({ request, code, onCode, forMember = false, invalid = false }: {
   request: () => Promise<WalletOtpResponse>;
   code: string;
   onCode: (v: string) => void;
   forMember?: boolean;
+  /** The customer tried to place the order without a valid code: outline the box and say what is missing. */
+  invalid?: boolean;
 }) {
   const { t } = useTranslation();
+  const theme = useTheme();
   const showToast = useUiStore((s) => s.showToast);
   const [sent, setSent] = useState<WalletOtpResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,8 +51,9 @@ export function WalletOtpBox({ request, code, onCode, forMember = false }: {
   };
 
   return (
-    <Card style={{ marginBottom: 14 }}>
+    <Card style={[{ marginBottom: 14 }, invalid ? { borderWidth: 2, borderColor: theme.colors.error } : null]}>
       <Text size={13} weight={800} style={{ marginBottom: 6 }}>{t('walletOtp.title')}</Text>
+      {invalid ? <Text size={12} weight={700} color="error" style={{ marginBottom: 8 }}>⚠ {t('checkout.walletCodeMissing')}</Text> : null}
       {!sent ? (
         <>
           <Text size={12} color="textMuted" style={{ marginBottom: 10 }}>{t('walletOtp.needed')}</Text>
