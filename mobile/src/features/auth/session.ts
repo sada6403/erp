@@ -8,6 +8,7 @@ import { useSessionStore, defaultRoleFor } from '@/store/sessionStore';
 import { useCartStore } from '@/store/cartStore';
 import { useCollectionStore } from '@/store/collectionStore';
 import { useOutboxStore, uuid } from '@/store/outboxStore';
+import { useRegistrationDraft } from '@/store/registrationDraftStore';
 import { flushOutbox } from '@/features/common/outbox';
 import i18n from '@/i18n';
 import { useUiStore } from '@/store/uiStore';
@@ -83,6 +84,7 @@ export async function logout(): Promise<boolean> {
   clearUserCache();
   useOutboxStore.getState().clear();
   useCollectionStore.getState().clear();
+  useRegistrationDraft.getState().clear(); // a half-typed customer (name, phone, NIC) must not outlive the agent's session
   useCartStore.getState().setCoupon(null);
   useSessionStore.getState().clear();
   resumeRegistration();

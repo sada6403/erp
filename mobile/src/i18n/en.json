@@ -905,7 +905,7 @@
     "permission": "Allow photo access to upload your slip.",
     "failed": "Could not upload the slip. Try again."
   },
-  "reg": {
+  "reg": {"draftSaved":"Draft saved on this phone. You can leave and come back.","clearDraft":"Clear draft",
     "title": "Add Smart Buy customer",
     "sub": "Enter the customer's details and your meeting notes, then tap Confirm. A First payment bill opens: the registration is created only when you complete that bill.",
     "add": "Register & collect first payment",
