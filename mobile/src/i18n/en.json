@@ -436,7 +436,7 @@
     "track": "Track order",
     "continue": "Continue shopping"
   },
-  "orders": {
+  "orders": {"openProduct":"Open product page",
     "title": "My Orders",
     "sub": "Your recent orders",
     "empty": "No orders yet",

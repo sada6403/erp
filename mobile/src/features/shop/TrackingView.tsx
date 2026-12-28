@@ -8,7 +8,7 @@ import { Button } from '@/components/Button';
 import { Gradient } from '@/components/Gradient';
 import { Card, ErrorState, SkeletonList } from '@/components/ui';
 import { Screen } from '@/components/Shell';
-import { formatQty, formatRs } from '@/lib/money';
+import { formatRs } from '@/lib/money';
 import { formatDate, formatTime } from '@/lib/format';
 import { errorMessage } from '@/lib/errors';
 import { useUiStore } from '@/store/uiStore';
@@ -16,6 +16,7 @@ import { useCancelOrder, useOrder, useTracking } from './hooks';
 import { useServerActionGuard } from '@/features/common/hooks';
 import { stageTone } from './stageTone';
 import { SlipCard } from './SlipCard';
+import { OrderLineRow } from './OrderLineRow';
 
 /**
  * Order tracking (#view-customer-track): header card, secure delivery OTP box, 5-step timeline,
@@ -189,15 +190,7 @@ export function TrackingView({ id }: { id: string }) {
       {/* Real order lines (not in the demo, needed to see what was ordered) */}
       <Card radius={radii.card} padding={14}>
         {o.items.map((it) => (
-          <View key={`${it.product_id}:${it.variant_id}`} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, paddingVertical: 4 }}>
-            <Text size={12} style={{ flex: 1 }}>
-              {it.name}
-              {it.variant_name ? ` · ${it.variant_name}` : ''} × {formatQty(it.quantity, it.unit)}
-            </Text>
-            <Text size={12} color="textMuted">
-              {formatRs(it.line_total)}
-            </Text>
-          </View>
+          <OrderLineRow key={`${it.product_id}:${it.variant_id}`} item={it} onOpen={(href) => router.push(href as never)} />
         ))}
         <View style={{ height: 1, backgroundColor: theme.colors.surfaceBorder, marginVertical: 8 }} />
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
