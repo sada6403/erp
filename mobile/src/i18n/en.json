@@ -458,7 +458,7 @@
       "cancelled": "Cancelled"
     }
   },
-  "auth": {
+  "auth": {"forgotTitle":"Forgot your password?","forgotSub":"Enter your mobile number, member number or agent code and we will help you get back in.","sendResetRequest":"Send reset request","forgotSentTitle":"Request sent","forgotSentBranch":"Your branch has been told. They will send you a new temporary password on WhatsApp. Sign in with it, then choose your own password.","forgotSentEmail":"We sent a 6-digit code to your verified email. Enter it below with your new password.","backToSignIn":"Back to sign in","resendCode":"Send a new code",
     "back": "Back to Store",
     "changePassword": "Change password",
     "changePasswordSub": "Choose a new password for your account",
