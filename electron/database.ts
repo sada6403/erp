@@ -2642,6 +2642,50 @@ function runMigrations(): void {
     }
   }
 
+  // ── users.email nullable (matches the cloud schema) ──────────────────────
+  // The cloud `users.email` allows NULL, but the POS table was created with
+  // `email TEXT NOT NULL UNIQUE`. A cloud staff record with no email therefore
+  // failed the local pull upsert on every sync cycle ("NOT NULL constraint
+  // failed: users.email") and stayed stuck in background repair. SQLite cannot
+  // ALTER a column, so: rename -> recreate from the live DDL with only that
+  // constraint relaxed -> copy -> drop. UNIQUE stays (SQLite allows many NULLs).
+  // Existing rows are copied untouched; the migration only ever permits NULL.
+  const usersEmailFixName = 'users_email_nullable_v1'
+  const usersEmailFixDone = db.prepare(`SELECT 1 FROM app_migrations WHERE name = ?`).get(usersEmailFixName)
+  if (!usersEmailFixDone) {
+    try {
+      const emailCol = (db.prepare(`PRAGMA table_info(users)`).all() as { name: string; notnull: number }[])
+        .find(c => c.name === 'email')
+      if (emailCol && emailCol.notnull) {
+        const ddl = (db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='users'`).get() as { sql: string }).sql
+        const relaxed = ddl.replace(/(\bemail\s+TEXT)\s+NOT\s+NULL/i, '$1')
+        if (relaxed === ddl) throw new Error('could not find "email TEXT NOT NULL" in the users table definition')
+        const dependents = db.prepare(
+          `SELECT sql FROM sqlite_master WHERE tbl_name='users' AND type IN ('index','trigger') AND sql IS NOT NULL`
+        ).all() as { sql: string }[]
+        db.pragma('foreign_keys = OFF')
+        // Same reason as the installments rebuild above: keep other tables'
+        // REFERENCES users(id) pointing at the literal name "users".
+        db.pragma('legacy_alter_table = ON')
+        db.transaction(() => {
+          db.exec(`ALTER TABLE users RENAME TO users_pre_nullable_email`)
+          db.exec(relaxed.replace(/^\s*CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?/i, 'CREATE TABLE '))
+          db.exec(`INSERT INTO users SELECT * FROM users_pre_nullable_email`)
+          db.exec(`DROP TABLE users_pre_nullable_email`)
+          for (const d of dependents) db.exec(d.sql)
+        })()
+        db.pragma('legacy_alter_table = OFF')
+        db.pragma('foreign_keys = ON')
+        console.log('[DB] Migration: users.email relaxed to nullable (matches cloud schema)')
+      }
+      db.prepare(`INSERT OR IGNORE INTO app_migrations (name) VALUES (?)`).run(usersEmailFixName)
+    } catch (err) {
+      db.pragma('legacy_alter_table = OFF')
+      db.pragma('foreign_keys = ON')
+      console.error('[DB] users.email nullable migration failed:', err)
+    }
+  }
+
   // ── One-time backfill: waive existing draw/final-cycle winners' balances ──
   // Confirmed business rule: this SmartBuy scheme is a promotional lucky
   // draw, not a loan-financed pool — a draw or final-cycle winner's

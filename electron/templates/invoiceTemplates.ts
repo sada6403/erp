@@ -132,7 +132,7 @@ async function buildInvoiceHtml(payload: InvoicePayload, settings: Record<string
   const thermalRoll = activeDesign === 'thermal'
   const narrowRoll = thermalRoll && paperType === '58mm'
   const colWidths = !thermalRoll ? { name: 44, qty: 10, unit: 22, disc: 12, amount: 24 }
-    : narrowRoll ? { name: showDiscountColumn ? 30 : 42, qty: 14, unit: 0, disc: 22, amount: showDiscountColumn ? 34 : 44 }
+    : narrowRoll ? { name: showDiscountColumn ? 27 : 39, qty: 17, unit: 0, disc: 22, amount: showDiscountColumn ? 34 : 44 }
     : { name: showDiscountColumn ? 30 : 37, qty: 9, unit: showDiscountColumn ? 21 : 25, disc: 15, amount: showDiscountColumn ? 25 : 29 }
   const itemRows = payload.items.map(item => `
     <tr>
@@ -289,9 +289,9 @@ td{padding:11px 14px;font-size:12px;color:#374151}
 .pv.green{color:#15803d}
 
 .tot-box{width:256px}
-.trow{display:flex;justify-content:space-between;padding:7px 0;font-size:13px;border-bottom:1px solid #f3f4f6}
+.trow{display:flex;justify-content:space-between;gap:8px;padding:7px 0;font-size:13px;border-bottom:1px solid #f3f4f6}
 .tl{color:#4b5563}
-.tv{font-weight:500;color:#111}
+.tv{font-weight:500;color:#111;white-space:nowrap;margin-left:auto}
 .trow.disc .tv{color:#dc2626}
 .trow.grand{background:#15803d;margin:10px -14px 0;padding:14px 14px;border-radius:10px;border:none}
 .trow.grand .tl,.trow.grand .tv{color:#fff;font-size:16px;font-weight:800}
@@ -319,7 +319,7 @@ ${compact ? `
 .logo{width:42px;height:42px;border-radius:9px}.co-name{font-size:19px}.co-sub{font-size:10px}.inv-word{font-size:19px;letter-spacing:1px;color:#111}.inv-num{font-size:11px}
 .gbar{height:2px;margin:6px 0}.two{display:block;margin-bottom:8px}.meta-box{min-width:0;margin-top:6px;padding:6px;border-radius:6px}
 .info-box h4{font-size:10px}.info-box p{font-size:11px;line-height:1.4}.mrow{padding:3px 0}.mv{font-size:11px}.ml{font-size:9px}
-table{margin-bottom:8px;table-layout:fixed}th,td{padding:4px 2px;font-size:11px;overflow-wrap:break-word}th{font-size:9px;letter-spacing:0}td.tr{white-space:nowrap;font-size:10px}.pname{font-size:12px}.psku{font-size:10px}
+table{margin-bottom:8px;table-layout:fixed}th,td{padding:4px 2px;font-size:11px;overflow-wrap:break-word}th{font-size:9px;letter-spacing:0;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}td.tr{white-space:nowrap;font-size:10px}.pname{font-size:12px}.psku{font-size:10px}
 .bottom{display:block;margin-bottom:8px}.pay-box{padding:8px;margin-bottom:6px;border-radius:6px}.pay-box h4{font-size:10px}.badge{font-size:10px;padding:3px 8px}.prow{font-size:11px;padding:3px 0}.tot-box{width:100%}
 .trow{font-size:12px;padding:4px 0}.trow.grand{padding:8px 10px;border-radius:6px}.trow.grand .tl,.trow.grand .tv{font-size:15px}.note{padding:6px 8px;margin-bottom:8px}.note p,.foot .contact{font-size:10px}.foot{padding-top:8px}.foot .ty{font-size:14px}
 .barcode{margin:6px auto 2px;max-width:130px}.barcode svg{height:28px}.bc-num{font-size:10px;margin-bottom:4px}.qr{width:72px;height:72px;margin:6px auto}
