@@ -55,7 +55,7 @@ describe('users.email nullable upgrade of an existing database', () => {
     expect(db.prepare(`SELECT 1 FROM app_migrations WHERE name='users_email_nullable_v1'`).get()).toBeTruthy()
     // Other tables still point at users, and the temp table is gone.
     expect(db.prepare(`SELECT name FROM sqlite_master WHERE name LIKE 'users_pre_nullable%' OR name='users_tmp'`).all()).toEqual([])
-    expect(db.prepare(`SELECT COUNT(*) AS n FROM sqlite_master WHERE sql LIKE '%users_pre_nullable_email%'`).get().n).toBe(0)
+    expect((db.prepare(`SELECT COUNT(*) AS n FROM sqlite_master WHERE sql LIKE '%users_pre_nullable_email%'`).get() as { n: number }).n).toBe(0)
     expect(db.pragma('foreign_key_check')).toEqual([])
     db.prepare(`INSERT INTO users (id, role_id, name, email, password_hash) VALUES ('u-null', ?, 'No email', NULL, 'h')`).run(roleId)
     expect(() => db.prepare(`INSERT INTO users (id, role_id, name, email, password_hash) VALUES ('u-dup', ?, 'Dup', 'keep@example.test', 'h')`).run(roleId)).toThrow(/UNIQUE/)
