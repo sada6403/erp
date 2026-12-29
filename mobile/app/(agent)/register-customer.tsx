@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { draftHasData, useRegistrationDraft } from '@/store/registrationDraftStore';
 import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +19,6 @@ import { useOpenSchemes } from '@/features/smartbuy/hooks';
 import { toAppError } from '@/api/client';
 import { errorMessage } from '@/lib/errors';
 import { formatRs } from '@/lib/money';
-import { uuid } from '@/store/outboxStore';
 import { useUiStore } from '@/store/uiStore';
 import { radii, useTheme } from '@/theme';
 
@@ -38,18 +38,20 @@ export default function RegisterCustomerScreen() {
   const schemes = useOpenSchemes();
   const register = useRegisterMember();
   const check = useRegisterCheck();
-  const [schemeId, setSchemeId] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [nic, setNic] = useState('');
-  const [address, setAddress] = useState('');
-  const [notes, setNotes] = useState('');
-  const [bill, setBill] = useState<RegistrationBillPreview | null>(null); // the First payment bill page (nothing is created until it is completed)
-  const [eventId, setEventId] = useState(() => uuid()); // one id per attempt: a retry after a dropped connection never registers twice
+  // The form is a saved draft (see registrationDraftStore): it survives leaving the screen, closing the app and a restart.
+  const draft = useRegistrationDraft();
+  const { schemeId, name, phone, nic, address, notes, bill, eventId, confirmExisting } = draft;
+  const setSchemeId = (v: string | null) => draft.patch({ schemeId: v });
+  const setName = (v: string) => draft.patch({ name: v });
+  const setPhone = (v: string) => draft.patch({ phone: v });
+  const setNic = (v: string) => draft.patch({ nic: v });
+  const setAddress = (v: string) => draft.patch({ address: v });
+  const setNotes = (v: string) => draft.patch({ notes: v });
+  const setBill = (v: RegistrationBillPreview | null) => draft.patch({ bill: v }); // the First payment bill page (nothing is created until it is completed)
+  const setConfirmExisting = (v: 'ask' | 'yes' | null) => draft.patch({ confirmExisting: v });
+  const hasDraft = draftHasData(draft);
   const [done, setDone] = useState<RegisterMemberResponse | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
-  // the server found an app account on this number: the agent must confirm before Smart Buy is added to it (it never says whose account it is)
-  const [confirmExisting, setConfirmExisting] = useState<'ask' | 'yes' | null>(null);
   const items = schemes.data?.items ?? [];
   const chosen = schemeId ?? items[0]?.id ?? null;
   const scheme = items.find((s) => s.id === chosen);
@@ -62,7 +64,7 @@ export default function RegisterCustomerScreen() {
   const complete = async (confirmed = confirmExisting === 'yes') => {
     try {
       const res = await register.mutateAsync(buildCompleteBody(form, eventId, confirmed));
-      setDone(res); setBill(null); setShowReceipt(true); // the bill opens ready to print or share
+      setDone(res); draft.clear(); setShowReceipt(true); // the registration is done: drop the draft (customer details); the bill opens ready to print or share
     } catch (e) {
       if (toAppError(e).code === 'ACCOUNT_EXISTS') { setBill(null); setConfirmExisting('ask'); return; }
       showToast(errorMessage(e, t));
@@ -86,7 +88,7 @@ export default function RegisterCustomerScreen() {
     }
   };
   const another = () => {
-    setDone(null); setName(''); setPhone(''); setNic(''); setAddress(''); setNotes(''); setBill(null); setEventId(uuid()); setConfirmExisting(null);
+    setDone(null); draft.clear();
   };
 
   if (done) {
@@ -124,6 +126,12 @@ export default function RegisterCustomerScreen() {
         <Text size={18} weight={800}>{t('reg.title')}</Text>
         <Text size={12} color="textMuted" style={{ marginTop: 3 }}>{t('reg.sub')}</Text>
       </View>
+      {hasDraft ? (
+        <View accessibilityRole="summary" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Text size={11.5} color="textMuted" style={{ flex: 1 }}>{t('reg.draftSaved')}</Text>
+          <Pressable accessibilityRole="button" hitSlop={10} onPress={() => draft.clear()}><Text size={11.5} weight={700} color="primary">{t('reg.clearDraft')}</Text></Pressable>
+        </View>
+      ) : null}
       {schemes.isError ? <ErrorState onRetry={() => schemes.refetch()} /> : (
         <Card radius={16} padding={16}>
           <Text size={11} weight={700} color="textMuted" style={{ marginBottom: 6 }}>{t('joinReq.scheme')}</Text>

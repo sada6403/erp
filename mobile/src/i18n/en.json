@@ -379,7 +379,7 @@
     "couponOk": "✓ Promo code applied",
     "couponBad": "✕ Invalid promo code"
   },
-  "checkout": {
+  "checkout": {"missingAddressTitle":"Add your delivery address","missingAddressBody":"We need to know where to bring your order. Choose a saved address above, or tap + Add address.","requiredNote":"* Required","walletCodeMissing":"Enter the 6-digit code we texted you to use your wallet.","walletPaused":"Paying with your wallet is paused right now because we can't text the confirmation code. You can still pay on delivery.",
     "stepCart": "Cart",
     "stepAddress": "Address",
     "stepPayment": "Payment",
@@ -436,7 +436,7 @@
     "track": "Track order",
     "continue": "Continue shopping"
   },
-  "orders": {
+  "orders": {"openProduct":"Open product page",
     "title": "My Orders",
     "sub": "Your recent orders",
     "empty": "No orders yet",
@@ -458,7 +458,7 @@
       "cancelled": "Cancelled"
     }
   },
-  "auth": {
+  "auth": {"forgotTitle":"Forgot your password?","forgotSub":"Enter your mobile number, member number or agent code and we will help you get back in.","sendResetRequest":"Send reset request","forgotSentTitle":"Request sent","forgotSentBranch":"Your branch has been told. They will send you a new temporary password on WhatsApp. Sign in with it, then choose your own password.","forgotSentEmail":"We sent a 6-digit code to your verified email. Enter it below with your new password.","backToSignIn":"Back to sign in","resendCode":"Send a new code",
     "back": "Back to Store",
     "changePassword": "Change password",
     "changePasswordSub": "Choose a new password for your account",
@@ -905,7 +905,7 @@
     "permission": "Allow photo access to upload your slip.",
     "failed": "Could not upload the slip. Try again."
   },
-  "reg": {
+  "reg": {"draftSaved":"Draft saved on this phone. You can leave and come back.","clearDraft":"Clear draft",
     "title": "Add Smart Buy customer",
     "sub": "Enter the customer's details and your meeting notes, then tap Confirm. A First payment bill opens: the registration is created only when you complete that bill.",
     "add": "Register & collect first payment",

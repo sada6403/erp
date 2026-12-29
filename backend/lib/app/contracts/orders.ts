@@ -42,7 +42,7 @@ export interface QuoteResponse {
    * Smart Buy wallet, for products only (never the delivery fee). `max_usable` = what this cart may pay from the wallet
    * now: the smaller of the product subtotal and the money no other order or till has reserved.
    */
-  wallet: { eligible: false } | { eligible: true; balance: number; reserved: number; max_usable: number }
+  wallet: { eligible: false } | { eligible: true; balance: number; reserved: number; max_usable: number; /** false while the shop's text messages are off: the spend code cannot be sent, so the app must not offer the wallet. Absent on older servers (treat as true). */ code_sms_ready?: boolean }
   estimated_delivery_date: string | null
 }
 

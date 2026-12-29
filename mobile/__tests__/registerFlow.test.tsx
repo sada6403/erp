@@ -7,6 +7,7 @@ import type { RegisterMemberResponse, RegistrationBillPreview } from '@contracts
 import RegisterCustomerScreen from '../app/(agent)/register-customer';
 import { AppApiError } from '@/api/client';
 import { buildCheckBody, buildCompleteBody, billLine } from '@/features/agent/registrationFlow';
+import { useRegistrationDraft } from '@/store/registrationDraftStore';
 
 const mockCheck = jest.fn();
 const mockRegister = jest.fn();
@@ -42,7 +43,7 @@ async function fillForm() {
 }
 const press = async (label: string) => { await fireEvent.press(screen.getByLabelText(label)); };
 
-beforeEach(() => { mockCheck.mockReset(); mockRegister.mockReset(); mockToast.mockReset(); mockCheck.mockResolvedValue(bill); mockRegister.mockResolvedValue(result()); });
+beforeEach(() => { useRegistrationDraft.getState().clear(); mockCheck.mockReset(); mockRegister.mockReset(); mockToast.mockReset(); mockCheck.mockResolvedValue(bill); mockRegister.mockResolvedValue(result()); });
 
 describe('M7 registration flow', () => {
   it('Confirm only checks and opens the First payment bill; nothing is registered, and there is no payment tick on the form', async () => {

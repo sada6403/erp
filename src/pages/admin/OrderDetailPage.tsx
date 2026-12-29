@@ -7,6 +7,7 @@ import OrderActions from '@/components/orders/OrderActions'
 import { parseUtc } from '@/lib/datetime'
 import { orderMoney, statusLabel } from '@/lib/orderStatus'
 import { useAuthStore } from '@/store/authStore'
+import { resolveImageSrc } from '@/lib/imageUrl'
 
 type Order = Record<string, any>
 
@@ -98,8 +99,20 @@ export default function OrderDetailPage() {
             <div className="overflow-x-auto"><table className="w-full">
               <thead><tr>{['Item', 'Quantity', 'Unit price', 'Total'].map((h, i) => <th key={h} className={`table-header px-3 py-2 ${i ? 'text-right' : 'text-left'}`}>{h}</th>)}</tr></thead>
               <tbody>{items.map(i => <tr key={i.id} className="table-row">
-                <td className="table-cell">{i.product_name}{i.variant_name ? ` (${i.variant_name})` : ''}
-                  {i.sku && <p className="text-xs text-slate-500 font-mono">{i.sku}</p>}</td>
+                <td className="table-cell">
+                  <div className="flex items-center gap-2">
+                    <div className="w-10 h-10 rounded-md overflow-hidden shrink-0 flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-400 text-xs" aria-hidden="true">
+                      {i.product_image
+                        ? <img src={resolveImageSrc(i.product_image)} alt="" className="w-full h-full object-cover" onError={e => { e.currentTarget.style.visibility = 'hidden' }} />
+                        : '📦'}
+                    </div>
+                    <div className="min-w-0">
+                      <span className={Number(i.product_missing) === 1 ? 'italic text-slate-500' : ''}>{i.product_name}{i.variant_name ? ` (${i.variant_name})` : ''}</span>
+                      {i.sku && <p className="text-xs text-slate-500 font-mono">{i.sku}</p>}
+                      {Number(i.product_missing) === 1 && <p className="text-xs text-slate-500">Removed from the catalog. Quantity and price are as ordered.</p>}
+                    </div>
+                  </div>
+                </td>
                 <td className="table-cell text-right whitespace-nowrap">{Number(i.quantity)} {i.unit}</td>
                 <td className="table-cell text-right whitespace-nowrap">{orderMoney(i.unit_price)} / {i.unit}</td>
                 <td className="table-cell text-right font-semibold whitespace-nowrap">{orderMoney(i.line_total)}</td>

@@ -20,20 +20,12 @@ import {
   ChevronRight, Wallet, ShieldCheck, RefreshCw, Ticket,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { awardEmptyReason, groupRounds, needsProductPick, roundBadge } from '@/lib/awardRounds'
 
 type Row = Record<string, unknown>
 type Step = 'scheme' | 'winner' | 'verify' | 'product' | 'confirm' | 'done'
 
 const money = (v: unknown) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-
-// A draw/final-batch winner now receives their full entitlement as a POS
-// voucher immediately (chits:draws:conduct) — nothing left for this wizard
-// to do for them. Only a member who genuinely still needs a specific
-// product picked against their balance (earlyRedeem, pre-voucher-model) —
-// no invoice AND no voucher yet — belongs on this "pending" list.
-function needsProductPick(w: Row): boolean {
-  return !w.redemption_invoice_id && !w.voucher_code
-}
 
 function maskPhone(phone: unknown): string {
   const s = String(phone || '')
@@ -103,25 +95,8 @@ export default function SmartBuyAwardWizardPage() {
   }
 
   // Step 1 — group the winners report into scheme/round cards.
-  const rounds = useMemo(() => {
-    const map = new Map<string, Row & { total: number; pending: number; awarded: number }>()
-    for (const w of winners) {
-      const key = `${w.scheme_id}__${w.cycle_no}`
-      let g = map.get(key)
-      if (!g) {
-        g = {
-          key, scheme_id: w.scheme_id, scheme_name: w.scheme_name, scheme_number: w.scheme_number,
-          branch_name: w.branch_name, cycle_no: w.cycle_no, draw_date: w.draw_date, chit_value: w.chit_value,
-          total: 0, pending: 0, awarded: 0,
-        }
-        map.set(key, g)
-      }
-      g.total += 1
-      if (needsProductPick(w)) g.pending += 1
-      else g.awarded += 1
-    }
-    return Array.from(map.values()).sort((a, b) => String(b.draw_date || '').localeCompare(String(a.draw_date || '')))
-  }, [winners])
+  const rounds = useMemo(() => groupRounds(winners), [winners])
+  const emptyReason = awardEmptyReason(rounds)
 
   const roundWinners = useMemo(() => {
     if (!roundKey) return []
@@ -319,12 +294,28 @@ export default function SmartBuyAwardWizardPage() {
         {/* STEP 1 — Scheme / Round */}
         {step === 'scheme' && (
           <div className="space-y-4 max-w-4xl mx-auto">
-            <p className="text-sm" style={{ color: 'var(--text-2)' }}>Select a scheme round with winners awaiting a product.</p>
+            <p className="text-sm" style={{ color: 'var(--text-2)' }}>
+              Select a scheme round with winners awaiting a product. Winners of a conducted draw normally receive their prize as a voucher straight away; this page is for members who still need a product picked.
+            </p>
             {loading ? (
               <div className="text-center py-16 text-sm" style={{ color: 'var(--text-3)' }}>Loading winners...</div>
             ) : rounds.length === 0 ? (
-              <div className="text-center py-16 text-sm" style={{ color: 'var(--text-3)' }}>No winners found. Conduct a draw first.</div>
+              <div className="text-center py-12 text-sm space-y-2" style={{ color: 'var(--text-3)' }}>
+                <p className="font-medium" style={{ color: 'var(--text-2)' }}>No winners to award yet.</p>
+                <p>Winners appear here after a draw has been conducted (Smart Buy → Schemes → open a scheme → Conduct draw).</p>
+                <p>You only see schemes of your own branch unless you are a Super Admin.</p>
+                <div className="flex justify-center gap-2 pt-2">
+                  <button className="btn-secondary" onClick={() => loadWinners()}>Refresh</button>
+                  <button className="btn-primary" onClick={() => navigate('/admin/chits')}>Go to Schemes</button>
+                </div>
+              </div>
             ) : (
+              <>
+              {emptyReason === 'nothing_pending' && (
+                <div className="rounded-lg px-3 py-2 text-sm" style={{ background: 'color-mix(in srgb, #22c55e 12%, transparent)', color: 'var(--text-2)' }}>
+                  Nothing is waiting for a product. Every winner so far already has a voucher or an awarded product, so there is no one to award here.
+                </div>
+              )}
               <div className="grid gap-3 sm:grid-cols-2">
                 {rounds.map(r => (
                   <button
@@ -348,12 +339,13 @@ export default function SmartBuyAwardWizardPage() {
                           color: r.pending > 0 ? '#f59e0b' : '#22c55e',
                         }}
                       >
-                        {r.pending > 0 ? `${r.pending} awaiting product` : 'All awarded'}
+                        {roundBadge(r)}
                       </span>
                     </div>
                   </button>
                 ))}
               </div>
+              </>
             )}
           </div>
         )}

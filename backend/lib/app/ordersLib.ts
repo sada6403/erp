@@ -17,7 +17,7 @@ import { memberWalletAllowed, walletAllowed } from './featureLib'
 import type { QueryClient } from '../db'
 import { deliveryOtp, deliveryOtpHash, sha256 } from './security'
 import { ORDER_EVENT, smsOrderEvent } from '../sms/hooks'
-import type { Q as SmsQ } from '../sms/smsService'
+import { smsEventReady, type Q as SmsQ } from '../sms/smsService'
 import { unitInfo } from './units'
 import { enqueueNotification } from './notify'
 import { notifyStaffOfOrder } from './orderAlertLib'
@@ -144,7 +144,8 @@ export async function walletOffer(company: AppCompany, customerId: string | null
   if (!customerId || !(await getModules(company)).smartbuy) return { eligible: false }
   const w = await availableWalletCents(company.tp as unknown as QueryClient, customerId, false)
   if (w.ledger <= 0) return { eligible: false }
-  return { eligible: true, balance: w.ledger / 100, reserved: w.held / 100, max_usable: Math.min(w.available / 100, Math.floor(subtotal * 100) / 100) }
+  const code_sms_ready = await smsEventReady(company.tp as unknown as SmsQ, 'wallet_spend_otp').catch(() => false)
+  return { eligible: true, balance: w.ledger / 100, reserved: w.held / 100, max_usable: Math.min(w.available / 100, Math.floor(subtotal * 100) / 100), code_sms_ready }
 }
 
 export async function buildQuote(company: AppCompany, items: CartLineInput[], branchIdIn?: string | null, walletCustomerId: string | null = null): Promise<QuoteResponse> {

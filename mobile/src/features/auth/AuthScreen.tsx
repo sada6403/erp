@@ -19,9 +19,12 @@ import { authApi } from '@/api/endpoints';
 import { useSessionStore } from '@/store/sessionStore';
 import { useUiStore } from '@/store/uiStore';
 import { homeRouteFor, login, register, viaPushExplainer } from './session';
+import { forgotIdentifierError, forgotOutcome } from './forgotFlow';
+import { KeyboardAvoid } from '@/components/KeyboardAvoid';
 import { perf, perfNow } from '@/lib/perf';
 import { useCompany } from '@/features/common/hooks';
 import { loginSchema, registerSchema, resetSchema, type LoginForm, type RegisterForm } from './schemas';
+import { Field } from '@/components/ui';
 
 const logo = require('../../../assets/logo.jpg');
 
@@ -30,6 +33,7 @@ const rememberKey = `auth.rememberedIdentifier:${ENV.apiBaseUrl}:${ENV.appKey}`;
 const DEV_LOGIN = __DEV__ && ENV.useMocks ? { identifier: '0771234567', password: 'dev-password' } : { identifier: '', password: '' };
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset';
+type ForgotState = { identifier: string; error?: string; sent: 'none' | 'branch' };
 
 const useStyles = makeStyles((t) => ({
   nav: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: t.colors.surfaceBorder },
@@ -79,6 +83,7 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [forgotId, setForgotId] = useState('');
+  const [forgot, setForgot] = useState<ForgotState>({ identifier: '', sent: 'none' });
 
   const loginForm = useForm<LoginForm>({ resolver: zodResolver(loginSchema), defaultValues: DEV_LOGIN, mode: 'onTouched' });
   useEffect(()=>{try{const remembered=storage.getItem(rememberKey);if(remembered)loginForm.setValue('identifier',remembered)}catch{}},[loginForm]);
@@ -129,20 +134,29 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
     }
   });
 
+  /** "Forgot password?" opens its own step (never a silent toast): the identifier typed on Sign in carries over. */
+  const openForgot = () => {
+    setForgot({ identifier: loginForm.getValues('identifier').trim(), sent: 'none' });
+    setMode('forgot');
+  };
+
   const onForgot = async () => {
-    const id = loginForm.getValues('identifier').trim();
-    if (!id) {
-      loginForm.setError('identifier', { message: 'validation.identifierRequired' });
+    const id = (mode === 'reset' ? forgotId : forgot.identifier).trim();
+    const err = forgotIdentifierError(id);
+    if (err) {
+      setForgot((f) => ({ ...f, error: err }));
       return;
     }
     setBusy(true);
     try {
       const res = await authApi.forgot({ identifier: id });
       setForgotId(id);
-      showToast(res.message);
-      if (res.method === 'email_code') {
+      if (forgotOutcome(res).kind === 'email_code') {
         resetForm.reset({ code: '', password: '' });
         setMode('reset');
+      } else {
+        setForgot({ identifier: id, sent: 'branch' });
+        setMode('forgot');
       }
     } catch (e) {
       showToast(errorMessage(e, t));
@@ -187,7 +201,8 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
           <Text size={12} weight={700}>{t('auth.back')}</Text>
         </Pressable>
       </View>
-      <ScrollView contentContainerStyle={{ paddingTop: 18, paddingHorizontal: 16, paddingBottom: 36 + insets.bottom }} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoid>
+      <ScrollView contentContainerStyle={{ paddingTop: 18, paddingHorizontal: 16, paddingBottom: 36 + insets.bottom }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <View style={{ alignItems: 'center', marginBottom: 18 }}>
           <View style={[{ width: 82, height: 82, borderRadius: radii.circle, marginBottom: 10, backgroundColor: theme.colors.primary }, shadows.card]}>
             <Gradient from={theme.colors.primary} to={theme.colors.accent} style={{ width: 82, height: 82, borderRadius: radii.circle, padding: 3 }}>
@@ -218,7 +233,7 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
                 </View>
                 <Text size={12} weight={600} color="textMuted">{t('auth.rememberMe')}</Text>
               </Pressable>
-              <Pressable accessibilityRole="link" hitSlop={{ top: 12, bottom: 12, left: 12 }} onPress={onForgot}>
+              <Pressable accessibilityRole="link" hitSlop={{ top: 12, bottom: 12, left: 12 }} onPress={openForgot}>
                 <Text size={11.5} weight={700} color="primary" style={{ textDecorationLine: 'underline' }}>{t('auth.forgot')}</Text>
               </Pressable>
             </View>
@@ -254,16 +269,47 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
           </View>
         ) : null}
 
+        {mode === 'forgot' ? (
+          <View>
+            <Text size={15} weight={800} style={{ marginBottom: 6 }}>{forgot.sent === 'branch' ? t('auth.forgotSentTitle') : t('auth.forgotTitle')}</Text>
+            {forgot.sent === 'branch' ? (
+              <View>
+                <Text size={13} color="textMuted" style={{ marginBottom: 16 }}>{t('auth.forgotSentBranch')}</Text>
+                <Button label={t('auth.backToSignIn')} onPress={() => setMode('login')} />
+              </View>
+            ) : (
+              <View>
+                <Text size={12} color="textMuted" style={{ marginBottom: 12 }}>{t('auth.forgotSub')}</Text>
+                <Field
+                  label={t('auth.identifier')}
+                  left="👤"
+                  placeholder={t('auth.identifierPlaceholder')}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={forgot.identifier}
+                  onChangeText={(v) => setForgot({ identifier: v, sent: 'none' })}
+                  error={forgot.error}
+                />
+                <Button label={t('auth.sendResetRequest')} loading={busy} onPress={onForgot} />
+                <Button label={t('auth.backToSignIn')} variant="link" onPress={() => setMode('login')} />
+              </View>
+            )}
+          </View>
+        ) : null}
+
         {mode === 'reset' ? (
           <View>
             <Text size={15} weight={800} style={{ marginBottom: 12 }}>{t('auth.resetTitle')}</Text>
+            <Text size={12} color="textMuted" style={{ marginBottom: 12 }}>{t('auth.forgotSentEmail')}</Text>
             <FormField control={resetForm.control} name="code" label={t('auth.code')} keyboardType="number-pad" maxLength={6} />
             <FormField control={resetForm.control} name="password" label={t('auth.newPassword')} secureTextEntry={!show} right={eye} autoCapitalize="none" />
             <Button label={t('auth.resetPassword')} loading={busy} onPress={onReset} />
+            <Button label={t('auth.resendCode')} variant="link" loading={busy} onPress={onForgot} />
             <Button label={t('common.cancel')} variant="link" onPress={() => setMode('login')} />
           </View>
         ) : null}
       </ScrollView>
+      </KeyboardAvoid>
     </View>
   );
 }

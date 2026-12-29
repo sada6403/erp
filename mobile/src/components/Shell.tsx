@@ -14,6 +14,7 @@ import { hasFeature, type FeatureKey } from '@/lib/features';
 import { useIsStaff } from '@/features/staff/hooks';
 import { Text } from './Text';
 import { OfflineBanner } from './Overlays';
+import { KeyboardAvoid } from './KeyboardAvoid';
 
 const logo = require('../../assets/logo.jpg');
 
@@ -298,14 +299,17 @@ export function Screen({
 }) {
   const theme = useTheme();
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: theme.colors.surfaceSubtle }}
-      contentContainerStyle={[{ padding: padded ? 16 : 0, paddingBottom: padded ? 40 : 24, gap }, contentStyle]}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} colors={[theme.colors.primary]} /> : undefined}
-    >
-      {children}
-    </ScrollView>
+    <KeyboardAvoid>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.colors.surfaceSubtle }}
+        contentContainerStyle={[{ padding: padded ? 16 : 0, paddingBottom: padded ? 40 : 24, gap }, contentStyle]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} colors={[theme.colors.primary]} /> : undefined}
+      >
+        {children}
+      </ScrollView>
+    </KeyboardAvoid>
   );
 }
 

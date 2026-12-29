@@ -130,8 +130,12 @@ export function orderDetail(db: Database.Database, id: string, branchLimit: stri
   delete order.delivery_otp_hash
 
   // The name the customer saw at order time wins over today's product name. The unit is the product's current one,
-  // resolved as the POS counter does (base unit row first).
-  const items = db.prepare(`SELECT oi.*, COALESCE(NULLIF(oi.product_name, ''), p.name, 'Unknown product') product_name, p.sku,
+  // resolved as the POS counter does (base unit row first). A line whose product is no longer in this PC's catalog AND carries no
+  // order-time name (orders saved before the name was recorded, whose products were later removed) is flagged `product_missing` so the
+  // page can say so plainly; the photo comes from the catalog product (the chosen variant's own photo first).
+  const items = db.prepare(`SELECT oi.*, COALESCE(NULLIF(TRIM(oi.product_name), ''), NULLIF(TRIM(p.name), ''), 'Product no longer in the catalog') product_name, p.sku,
+      CASE WHEN p.id IS NULL THEN 1 ELSE 0 END product_missing,
+      COALESCE((SELECT NULLIF(v.image_url, '') FROM product_variants v WHERE v.id = oi.variant_id), NULLIF(p.image_url, '')) product_image,
       COALESCE((SELECT NULLIF(uom_name, '') FROM product_uom WHERE product_id = oi.product_id AND is_base = 1 LIMIT 1),
                NULLIF(p.unit, ''), 'pcs') unit
     FROM customer_order_items oi LEFT JOIN products p ON p.id = oi.product_id

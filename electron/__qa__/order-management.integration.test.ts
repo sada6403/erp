@@ -189,6 +189,20 @@ describe('orders:get', () => {
     expect(data).not.toHaveProperty('delivery_otp_hash')
   })
 
+  it('a line whose product left the catalog and has no order-time name says so plainly (not "Unknown product"); a present product gives name, photo and no flag', async () => {
+    order('gone', { channel: 'app' })
+    db.pragma('foreign_keys = OFF') // such lines exist on real PCs: the product was deleted after the order was saved (sync inserts them with the check off)
+    insert('customer_order_items', { id: 'g1', order_id: 'gone', product_id: 'p-deleted-long-ago', quantity: 2, unit_price: 10, line_total: 20 })
+    insert('customer_order_items', { id: 'g2', order_id: 'gone', product_id: 'p-rice', quantity: 1, unit_price: 10, line_total: 10 })
+    insert('customer_order_items', { id: 'g3', order_id: 'gone', product_id: 'p-deleted-long-ago', quantity: 1, unit_price: 5, line_total: 5, product_name: '  Carrot  ' })
+    db.pragma('foreign_keys = ON')
+    const { data } = await call('orders:get', 'gone')
+    const by = (id: string) => data.items.find((i: any) => i.id === id)
+    expect(by('g1')).toMatchObject({ product_name: 'Product no longer in the catalog', product_missing: 1, product_image: null, quantity: 2, line_total: 20 })
+    expect(by('g2')).toMatchObject({ product_name: 'Rice (renamed)', product_missing: 0 })
+    expect(by('g3')).toMatchObject({ product_name: 'Carrot', product_missing: 1 }) // the order-time name still wins when the product itself is gone
+  })
+
   it('names the field agent who placed an order for a customer, and the customer it was placed for', async () => {
     order('app-by-agent', { channel: 'app', customer_id: 'cust-1', customer_name: 'Recipient Rani', placed_by_agent_id: 'agent-1', on_behalf_of_customer_id: 'cust-1' })
     const { data } = await call('orders:get', 'app-by-agent')

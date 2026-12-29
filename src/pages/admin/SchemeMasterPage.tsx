@@ -65,7 +65,7 @@ export default function SchemeMasterPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader title="SmartBuy Scheme Master" subtitle={`${templates.length} scheme(s) — the catalog Smart Buy Managers select from, they never type these details`}
+      <PageHeader title="Scheme Catalog" subtitle={`${templates.length} template(s) — the ready-made plans (name, payment, duration, prize) that Smart Buy Managers pick from. Customers are NOT enrolled here: start a scheme from a template under Running Schemes.`}
         actions={isSuperAdmin ? (
           <button onClick={() => { setEditing(null); setShowForm(true) }} className="btn-primary btn-sm gap-1.5">
             <Plus size={14} /> New Scheme
