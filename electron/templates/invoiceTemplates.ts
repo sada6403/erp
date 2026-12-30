@@ -379,8 +379,8 @@ tbody tr:nth-child(even){background:#fff!important}
 ` : ''}
 
 @media print{
-  html,body{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
-  .page{padding:${pagePadding}}
+  html,body{${compact ? 'width:100%;margin:0;' : ''}-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  .page{${compact ? `width:${contentWidth};max-width:100%;margin:0 auto;` : ''}padding:${pagePadding}}
 }
 </style>
 </head>
