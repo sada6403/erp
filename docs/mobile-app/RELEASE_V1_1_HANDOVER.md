@@ -102,7 +102,7 @@ cd mobile
 ```
 
 Equivalent manual command: `npx eas-cli@latest build --platform android --profile production`.
-`versionCode` is 10 in `app.config.ts`; it must be bumped by hand for every further Play upload.
+`versionCode` is 11 in `app.config.ts`; it must be bumped by hand for every further Play upload.
 After the build: check the AAB size, install with `bundletool`, log in with a reviewer account, place a TEST order.
 
 **Play Console declarations for this release:** Bluetooth printing is new. The manifest declares
@@ -124,6 +124,32 @@ npm run check:play-manifest                      # after a local prebuild, if yo
 ```
 
 The Bluetooth printer module (`mobile/modules/bt-printer/android`) is now tracked in git (it was ignored before, so a clean EAS build had no printer support). A fresh checkout builds it without extra steps.
+
+## 6a. Launch changes in vc11 (login-first, invite-only, credentials fallback, new design)
+
+Built from commit `4e6d4c6` (branch `launch/v1.1-ux`, same tip as `release/v1.1`). Nothing here is deployed.
+
+**Login-first and invite-only (`INVITE_ONLY` flag).**
+- The app opens on the login screen; there is no guest browsing. Signed-in features are unchanged.
+- `mobile/app.config.ts`: `INVITE_ONLY = process.env.INVITE_ONLY !== '0'` (exposed as `extra.inviteOnly`). Default is ON: the Sign-up entry is hidden and the login screen shows an "Invitation only" note.
+  To reopen public sign-up without code changes, build with `INVITE_ONLY=0`.
+- Server switch (needs the backend deploy below): `app_settings.invite_only` (key `invite_only`, default empty = off). `/api/app/v1/status` returns `invite_only: true|false|null`; when it is `1`, `POST /auth/register` answers `403 INVITE_ONLY`.
+  The app uses the server value when present (`resolveInviteOnly(server, buildDefault)`), else the build default. Setting it to `0` reopens sign-up without a new build.
+- Until the backend is deployed and `invite_only=1` is set (a production data edit, needs Moni's go), invite-only is enforced only inside the app; a client calling the API directly could still register.
+
+**Credentials after agent registration.**
+- Server side already queued the `customer_invite` SMS (section 7) when an agent registers a customer; respects the gateway on/off switch and the customer's language.
+- New: `registerMember` may return a one-time `login_fallback { user_id, temp_password }`, only when a login was created, the member number is new, and the invite SMS was NOT queued (gateway/event off, or sending skipped). It is never logged, stored or returned on a replay.
+- The agent app shows it in a masked box (Show/Hide) with a "Send on WhatsApp" button. While the SMS gateway is OFF in production, agents will always get this fallback; once Text.lk and `customer_invite` are enabled, SMS is the default and the box does not appear.
+- Tests: `backend/tests/member-reg-m7.test.ts` (MR-12) and `backend/tests/invite-only.test.mjs` (IO-1..4), both wired in `backend/scripts/test-run.cjs`.
+
+**Design system.**
+- Tokens/components: `mobile/src/theme/tokens.ts`, `mobile/src/components/launch.tsx` (SectionLabel, Heading, HeroCard, StatusPill, DetailRow/Card, OrderStepper, LangToggle, ActiveOrderCard), plus restyled Card/Button/Text/Field.
+- Light page, white 16px cards, solid brand header (logo left, EN/தமிழ் toggle and bell right), amber full-width primary buttons, labeled stepper Placed -> Assigned -> On the way -> Delivered.
+- Customer tabs are now Home / Order / Track / Account (Categories is reachable from the Home category pills and `/categories`; the colour-theme picker was removed). Track has an order-number lookup. Settings is grouped into cards. Agent screens and Smart Buy use the same system; English Smart Buy tab labels were shortened (Schemes, Draws, Shop).
+- Before/after screenshots: `Claude outputs/v1.1-fixes-2026-12-29/launch-screenshots/`. Wallet/passbook screens are black in screenshots by design (screen capture is blocked).
+
+**Backend deploy for these changes (hold until Moni says go).** Only `backend/` changes are involved (no schema change; `invite_only` is a settings row). Order: merge to main -> Deploy VPS action -> then, with Moni's go, set `app_settings.invite_only=1` for the production company.
 
 ## 7. SMS events to enable (POS -> App Control -> SMS), in this order
 
