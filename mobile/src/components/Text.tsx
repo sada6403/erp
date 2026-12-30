@@ -19,6 +19,15 @@ export interface TextProps extends RNTextProps {
   letterSpacing?: number;
 }
 
+/**
+ * Launch legibility rule: nothing below 12 sp, and the 12-14 sp body sizes the screens ask for are lifted by 1 sp (so 13 reads as 14, 14 as 15).
+ * Headings (15+) are left as designed. One place, so every customer, agent and manager screen follows it.
+ */
+export function legibleSize(size: number): number {
+  if (size < 12) return 12;
+  return size <= 14 ? size + 1 : size;
+}
+
 /** App text: theme colour tokens + the right font face for the current language. */
 export function Text({
   weight = 400,
@@ -35,16 +44,17 @@ export function Text({
   const theme = useTheme();
   const lang = useThemeStore((s) => s.language);
   const family = mono ? monoFamily(weight) : fontFamily(weight, lang);
+  const px = legibleSize(size);
   return (
     <RNText
       {...rest}
       style={[
         {
           fontFamily: family,
-          fontSize: size,
+          fontSize: px,
           color: theme.colors[color],
           textAlign: align,
-          lineHeight: lineHeight ?? (lineHeightRatio ? size * lineHeightRatio : undefined),
+          lineHeight: lineHeight ?? (lineHeightRatio ? px * lineHeightRatio : undefined),
           letterSpacing,
           // Android adds font padding that makes Tamil/Sinhala glyphs clip.
           includeFontPadding: false,

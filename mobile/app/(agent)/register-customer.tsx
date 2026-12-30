@@ -8,7 +8,9 @@ import { Button } from '@/components/Button';
 import { Screen } from '@/components/Shell';
 import { Text } from '@/components/Text';
 import { Card, ErrorState, Field, SkeletonList } from '@/components/ui';
+import { Heading, SectionLabel } from '@/components/launch';
 import { ReceiptModal } from '@/features/agent/components';
+import { CredentialsFallback } from '@/features/agent/CredentialsFallback';
 import { FirstPaymentBill } from '@/features/agent/FirstPaymentBill';
 import { useRegisterCheck, useRegisterMember } from '@/features/agent/hooks';
 import { isValidMobile, isValidNic } from '@/features/agent/joinValidation';
@@ -51,6 +53,7 @@ export default function RegisterCustomerScreen() {
   const setConfirmExisting = (v: 'ask' | 'yes' | null) => draft.patch({ confirmExisting: v });
   const hasDraft = draftHasData(draft);
   const [done, setDone] = useState<RegisterMemberResponse | null>(null);
+  const [donePhone, setDonePhone] = useState<string>(''); // kept for the WhatsApp fallback only (the draft is cleared on completion)
   const [showReceipt, setShowReceipt] = useState(false);
   const items = schemes.data?.items ?? [];
   const chosen = schemeId ?? items[0]?.id ?? null;
@@ -64,7 +67,7 @@ export default function RegisterCustomerScreen() {
   const complete = async (confirmed = confirmExisting === 'yes') => {
     try {
       const res = await register.mutateAsync(buildCompleteBody(form, eventId, confirmed));
-      setDone(res); draft.clear(); setShowReceipt(true); // the registration is done: drop the draft (customer details); the bill opens ready to print or share
+      setDonePhone(phone); setDone(res); draft.clear(); setShowReceipt(true); // the registration is done: drop the draft (customer details); the bill opens ready to print or share
     } catch (e) {
       if (toAppError(e).code === 'ACCOUNT_EXISTS') { setBill(null); setConfirmExisting('ask'); return; }
       showToast(errorMessage(e, t));
@@ -88,14 +91,15 @@ export default function RegisterCustomerScreen() {
     }
   };
   const another = () => {
-    setDone(null); draft.clear();
+    setDone(null); setDonePhone(''); draft.clear();
   };
 
   if (done) {
     const smsOk = done.invite_sms === 'queued' || done.invite_sms === 'login_exists' || done.invite_sms === 'replay';
     return (
       <Screen>
-        <Text size={18} weight={800}>{t('reg.doneTitle')}</Text>
+        <SectionLabel>{t('nav.members')}</SectionLabel>
+        <Heading title={t('reg.doneTitle')} />
         <Card radius={16} padding={16}>
           <Text size={14} weight={700}>{done.receipt.customer_name}</Text>
           <Text size={12} color="textMuted">{`${done.receipt.scheme_name} • ${formatRs(done.receipt.fee_amount, { decimals: 0 })} • ${done.receipt.receipt_number}`}</Text>
@@ -104,6 +108,9 @@ export default function RegisterCustomerScreen() {
             {done.login_created ? (smsOk ? t('reg.smsSent') : t('reg.smsNotSent')) : t('reg.hadAccount')}
           </Text>
         </Card>
+        {done.login_fallback ? (
+          <CredentialsFallback userId={done.login_fallback.user_id} password={done.login_fallback.temp_password} phone={donePhone} appName={company?.name || t('app.name')} />
+        ) : null}
         <Button label={t('reg.receipt')} icon={'🧾'} variant="primaryBlock" fullWidth onPress={() => setShowReceipt(true)} />
         <Button label={t('reg.another')} variant="secondaryBlock" fullWidth onPress={another} />
         <Button label={t('common.back')} variant="secondaryBlock" fullWidth onPress={() => (router.canGoBack() ? router.back() : router.replace('/members'))} />
@@ -122,9 +129,9 @@ export default function RegisterCustomerScreen() {
 
   return (
     <Screen onRefresh={() => { void schemes.refetch(); }} refreshing={schemes.isRefetching}>
-      <View>
-        <Text size={18} weight={800}>{t('reg.title')}</Text>
-        <Text size={12} color="textMuted" style={{ marginTop: 3 }}>{t('reg.sub')}</Text>
+      <View style={{ gap: 6 }}>
+        <SectionLabel>{t('nav.members')}</SectionLabel>
+        <Heading title={t('reg.title')} sub={t('reg.sub')} />
       </View>
       {hasDraft ? (
         <View accessibilityRole="summary" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>

@@ -51,6 +51,9 @@ try {
   code = code || (ft.status ?? 1)
   const fa = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/features-api.test.mjs'])
   code = code || (fa.status ?? 1)
+  // Invite-only launch switch (app_settings.invite_only): register refusal, /status, sign-in unaffected; restores the setting afterwards.
+  const io = run(['--env-file=.env', '--test', 'tests/invite-only.test.mjs'])
+  code = code || (io.status ?? 1)
   // P6c: staff-sheet rules (pure), then the import / office-staff / bulk-login / branch-scope tests (fake people, removed afterwards).
   const sp = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/staff-import-map.test.mjs'])
   code = code || (sp.status ?? 1)

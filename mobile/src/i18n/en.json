@@ -71,7 +71,7 @@
     "agentField": "Field agent",
     "manager": "Management"
   },
-  "nav": {
+  "nav": {"home":"Home","order":"Order","track":"Track","account":"Account",
     "groceries": "Groceries",
     "categories": "Categories",
     "cart": "Cart",
@@ -263,7 +263,7 @@
     "weekly": "Weekly",
     "monthly": "Monthly"
   },
-  "home": {
+  "home": {"welcomeBack":"Welcome back","hi":"Hi, {{name}}","hello":"Hello",
     "allItems": "All Items",
     "endsIn": "Ends in",
     "exploreDeals": "Explore Flash Deals",
@@ -458,7 +458,7 @@
       "cancelled": "Cancelled"
     }
   },
-  "auth": {"forgotTitle":"Forgot your password?","forgotSub":"Enter your mobile number, member number or agent code and we will help you get back in.","sendResetRequest":"Send reset request","forgotSentTitle":"Request sent","forgotSentBranch":"Your branch has been told. They will send you a new temporary password on WhatsApp. Sign in with it, then choose your own password.","forgotSentEmail":"We sent a 6-digit code to your verified email. Enter it below with your new password.","backToSignIn":"Back to sign in","resendCode":"Send a new code",
+  "auth": {"inviteTitle":"Invitation only","inviteBody":"Your agent or the shop registers you. Your User ID and a temporary password arrive by SMS. Need help? Ask your agent.","forgotTitle":"Forgot your password?","forgotSub":"Enter your mobile number, member number or agent code and we will help you get back in.","sendResetRequest":"Send reset request","forgotSentTitle":"Request sent","forgotSentBranch":"Your branch has been told. They will send you a new temporary password on WhatsApp. Sign in with it, then choose your own password.","forgotSentEmail":"We sent a 6-digit code to your verified email. Enter it below with your new password.","backToSignIn":"Back to sign in","resendCode":"Send a new code",
     "back": "Back to Store",
     "changePassword": "Change password",
     "changePasswordSub": "Choose a new password for your account",
@@ -546,7 +546,7 @@
     "offers": "Offers",
     "offersSub": "Deals and promotions"
   },
-  "settings": {
+  "settings": {"secAccount":"Account","secPreferences":"Preferences","secNotifications":"Notifications","secSecurity":"Security","secHelp":"Help & contact","secAbout":"About",
     "title": "Account & Preferences",
     "sub": "Account and preferences",
     "guest": "Sign in to see your account",
@@ -868,6 +868,7 @@
     "ALREADY_MEMBER": "This person is already a member of this scheme.",
     "SCHEME_FULL": "This scheme is full.",
     "PAYMENT_NOT_COLLECTED": "Tick \"payment collected\" after you receive the first payment.",
+    "INVITE_ONLY": "Sign-up is by invitation only. Ask your agent or the shop to register you.",
     "ACCOUNT_EXISTS": "This number already has an account. Confirm to add Smart Buy to it.",
     "FEE_CHANGED": "The scheme amount changed. Check the first payment and try again.",
     "WALLET_OTP_REQUIRED": "Enter the 6-digit code sent by SMS.",
@@ -880,7 +881,8 @@
     "SMS_BLOCKED": "Text messages to this number are blocked. Ask the shop for help.",
     "SMS_UNAVAILABLE": "The code could not be sent right now, so the wallet cannot be used. Pay on delivery instead, or try again later."
   },
-  "track": {
+  "stepper": {"placed":"Placed","assigned":"Assigned","on_the_way":"On the way","delivered":"Delivered","tap":"Tap to see live status ›"},
+  "track": {"label":"Track","title":"Where is my order?","sub":"Enter the order number from your confirmation, or pick an order below.","orderNumber":"Order number","orderNumberPh":"Order number","trackOrder":"Track order","notFound":"No order with that number on your account.","active":"Your active orders","noneActive":"No orders on their way right now.","history":"Order history","yourDriver":"Your driver","callDriver":"Call driver","orderDetails":"Order details","ordered":"Ordered","payment":"Payment","deliverTo":"Deliver to","pay":{"cod":"Cash on delivery","bank_transfer":"Bank transfer"},
     "orderN": "Order #{{n}}",
     "eta": "Estimated Delivery:",
     "otpLabel": "YOUR SECURE DELIVERY OTP",
@@ -905,7 +907,7 @@
     "permission": "Allow photo access to upload your slip.",
     "failed": "Could not upload the slip. Try again."
   },
-  "reg": {"draftSaved":"Draft saved on this phone. You can leave and come back.","clearDraft":"Clear draft",
+  "reg": {"credentialsTitle":"Give the customer their login","credentialsHint":"The SMS could not be sent, so send the login on WhatsApp now. The temporary password is shown only here and only once.","sendWhatsApp":"Send login on WhatsApp","showPassword":"Show password","hidePassword":"Hide password","waMessage":"Welcome to {{app}}! Your app login. User ID: {{id}} Temporary password: {{password}} You must change it when you first sign in.","passwordLabel":"Temporary password","draftSaved":"Draft saved on this phone. You can leave and come back.","clearDraft":"Clear draft",
     "title": "Add Smart Buy customer",
     "sub": "Enter the customer's details and your meeting notes, then tap Confirm. A First payment bill opens: the registration is created only when you complete that bill.",
     "add": "Register & collect first payment",
@@ -925,7 +927,7 @@
     "doneTitle": "Registration complete",
     "userId": "User ID",
     "smsSent": "The login and the payment receipt were sent to the customer by SMS.",
-    "smsNotSent": "The registration is done, but the login SMS could not be sent. Ask the office to send the login from App Users.",
+    "smsNotSent": "The login SMS was not sent. Use the WhatsApp button below to give the customer their login.",
     "hadAccount": "This number already has an app account. Its password was not changed.",
     "receipt": "Receipt",
     "another": "Register another customer",

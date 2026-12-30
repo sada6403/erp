@@ -60,6 +60,11 @@ export interface RegisterMemberResponse {
   login_created: boolean
   invite_sms: string
   receipt_sms: string
+  /**
+   * Only when a new login was created but its SMS was NOT queued (gateway/event off, bad number, error): the one-time credentials so the agent can hand them
+   * over (WhatsApp fallback). Never present when the SMS was queued, never on a replay, never stored or logged.
+   */
+  login_fallback?: { user_id: string; temp_password: string } | null
   receipt: RegistrationReceipt
 }
 export interface RegistrationListItem {

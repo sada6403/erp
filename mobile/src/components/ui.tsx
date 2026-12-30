@@ -9,7 +9,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { makeStyles, radii, useTheme, type ThemeColors } from '@/theme';
+import { makeStyles, radii, shadows, useTheme, type ThemeColors } from '@/theme';
 import { stepQty, formatQty, type QtyRules } from '@/lib/money';
 import { Text, useBodyFont } from './Text';
 import { Button } from './Button';
@@ -19,8 +19,8 @@ import { Gradient } from './Gradient';
 export function Card({
   children,
   style,
-  radius = radii.card,
-  padding = 14,
+  radius = radii.lg,
+  padding = 16,
   onPress,
   accessibilityLabel,
 }: {
@@ -36,8 +36,9 @@ export function Card({
     backgroundColor: t.colors.surface,
     borderRadius: radius,
     borderWidth: 1,
-    borderColor: t.colors.surfaceBorder,
+    borderColor: t.colors.divider,
     padding,
+    ...shadows.soft,
   };
   if (onPress) {
     return (
@@ -133,11 +134,11 @@ export function SectionHeader({ icon, title, right }: { icon?: string; title: st
 export function ScreenHeading({ title, sub }: { title: string; sub?: string }) {
   return (
     <View>
-      <Text size={18} weight={800}>
+      <Text size={26} weight={800} lineHeightRatio={1.2}>
         {title}
       </Text>
       {sub ? (
-        <Text size={12} color="textMuted" style={{ marginTop: 3, marginBottom: 16 }}>
+        <Text size={15} color="textMuted" lineHeightRatio={1.4} style={{ marginTop: 6, marginBottom: 16 }}>
           {sub}
         </Text>
       ) : null}
@@ -251,16 +252,16 @@ export function Field({
   const font = useBodyFont();
   return (
     <View style={{ marginBottom: 12 }}>
-      <Text size={11} weight={700} color="textMuted" style={{ marginBottom: 4 }}>
+      <Text size={14} weight={700} style={{ marginBottom: 6 }}>
         {label}
       </Text>
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          minHeight: plain ? 44 : undefined,
-          borderRadius: plain ? radii.chip : radii.input,
-          borderWidth: plain ? 1 : 1.5,
+          minHeight: 54,
+          borderRadius: radii.control,
+          borderWidth: 1.5,
           paddingHorizontal: 12,
           backgroundColor: plain || focus ? t.colors.surface : t.colors.surfaceSubtle,
           borderColor: error ? t.colors.error : focus ? t.colors.primary : t.colors.surfaceBorder,
@@ -279,16 +280,16 @@ export function Field({
             setFocus(false);
             input.onBlur?.(e);
           }}
-          style={[{ flex: 1, fontSize: 13, fontFamily: font, color: t.colors.textMain, paddingVertical: 10, minHeight: plain ? undefined : 44 }, input.style]}
+          style={[{ flex: 1, fontSize: 16, fontFamily: font, color: t.colors.textMain, paddingVertical: 12, minHeight: 52 }, input.style]}
         />
         {right}
       </View>
       {error ? (
-        <Text size={10} color="error" style={{ marginTop: 4 }}>
+        <Text size={13} color="error" style={{ marginTop: 4 }}>
           {tr(error, { defaultValue: error })}
         </Text>
       ) : hint ? (
-        <Text size={10} color="textMuted" style={{ marginTop: 5 }}>
+        <Text size={13} color="textMuted" style={{ marginTop: 5 }}>
           {hint}
         </Text>
       ) : null}

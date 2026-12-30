@@ -10,6 +10,8 @@ export interface StatusResponse {
   /** Modules the company has enabled; hide Smart Buy / Installments UI when false. */
   modules: { smartbuy: boolean; installments: boolean }
   delivery: { flat_fee: number; free_over: number | null }
+  /** Optional. true = only customers an agent/admin registered can log in (the app hides sign-up); false = public sign-up open; absent/null = the app build default. */
+  invite_only?: boolean | null
   bank_transfer: { enabled: boolean; instructions: string | null }
   // In-app updates (additive; all optional for older clients)
   /** Echo of the resolved lookup (?platform=android|ios, ?channel=test|production; defaults android / production). */

@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { perf } from '@/lib/perf';
 import { Image } from 'expo-image';
 import { Pressable, RefreshControl, ScrollView, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
-import { usePathname, useRouter } from 'expo-router';
+import { Redirect, usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { makeStyles, radii, shadows, useTheme, BOTTOM_NAV_HEIGHT } from '@/theme';
@@ -13,45 +13,41 @@ import { useCompany } from '@/features/common/hooks';
 import { hasFeature, type FeatureKey } from '@/lib/features';
 import { useIsStaff } from '@/features/staff/hooks';
 import { Text } from './Text';
+import { LangToggle } from './launch';
 import { OfflineBanner } from './Overlays';
 import { KeyboardAvoid } from './KeyboardAvoid';
 
 const logo = require('../../assets/logo.jpg');
 
 const useHeaderStyles = makeStyles((t) => ({
+  // launch design: a solid brand-colour bar, logo on the left, language switch on the right
   bar: {
     paddingHorizontal: 16,
-    paddingBottom: 8,
-    backgroundColor: t.colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: t.colors.divider,
+    paddingBottom: 12,
+    backgroundColor: t.colors.primary,
   },
-  top: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   avatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     overflow: 'hidden',
     backgroundColor: t.colors.surface,
-    borderWidth: 1.5,
-    borderColor: t.colors.surfaceBorder,
-    ...shadows.avatarLogo,
+    borderWidth: 2,
+    borderColor: t.colors.glass30,
   },
-  right: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: t.colors.surfaceBorder,
-    backgroundColor: t.colors.surfaceSubtle,
+    backgroundColor: t.colors.glass25,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badge: {
     position: 'absolute',
-    top: -2,
-    right: -2,
+    top: -3,
+    right: -3,
     minWidth: 18,
     height: 18,
     borderRadius: 9,
@@ -60,20 +56,6 @@ const useHeaderStyles = makeStyles((t) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  account: {
-    width: 88,
-    height: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 6,
-    backgroundColor: t.colors.container,
-    borderWidth: 1.5,
-    borderColor: t.colors.primary,
-    borderRadius: radii.pill,
-  },
-  initial: { width: 26, height: 26, borderRadius: 13, backgroundColor: t.colors.primary, alignItems: 'center', justifyContent: 'center' },
 }));
 
 export const HEADER_LOGO = 42;
@@ -100,66 +82,38 @@ export function nameFontSize(lines: string[], width: number): number {
   return Math.max(NAME_MIN, Math.min(NAME_MAX, Math.floor(width / (longest * 0.62))));
 }
 
-/** App header, one row: [logo] [name, 2 lines] ... [bell] [Login | account]. Fixed sizes so the name never moves. */
+/** App header, one row: [logo] ........ [bell] [EN | தமிழ்]. A solid brand bar; the company name is shown on the pages themselves. */
 export function AppHeader() {
   useEffect(() => perf('header:mounted'), []);
   const s = useHeaderStyles();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const user = useSessionStore((x) => x.user);
   const loggedIn = useSessionStore(selectIsLoggedIn);
   const unread = useUnreadCount();
   const company = useCompany();
-  const lines = splitName(company?.name || t('app.name')).filter(Boolean) as string[];
-  const nameW = width - 32 - HEADER_LOGO - HEADER_ICON - HEADER_ACCOUNT_W - HEADER_GAP * 3;
-  const fs = nameFontSize(lines, nameW);
-  const initial = (user?.name || user?.phone || '?').trim().charAt(0).toUpperCase();
-  const first = (user?.name || '').trim().split(/\s+/)[0];
   return (
-    <View style={[s.bar, { paddingTop: Math.max(8, insets.top) }]}>
+    <View style={[s.bar, { paddingTop: Math.max(10, insets.top + 6) }]}>
       <View style={s.top}>
-        <View style={s.avatar}>
-          <Image source={logo} style={{ width: '100%', height: '100%' }} contentFit="cover" accessibilityLabel={t('app.name')} />
+        <View style={s.avatar} testID="header-company-name" accessibilityLabel={company?.name || t('app.name')}>
+          <Image source={logo} style={{ width: '100%', height: '100%' }} contentFit="cover" accessibilityLabel={company?.name || t('app.name')} />
         </View>
-        <View style={{ flex: 1, minWidth: 0 }} testID="header-company-name">
-          {lines.map((l, i) => (
-            <Text key={i} size={fs} weight={800} color="primary" numberOfLines={1} lineHeightRatio={1.15}>
-              {l}
-            </Text>
-          ))}
-        </View>
-        <Pressable accessibilityRole="button" testID="header-bell" accessibilityLabel={t('header.notifications')} hitSlop={4} onPress={() => (loggedIn ? router.push('/notifications') : router.push('/login'))} style={{ width: HEADER_ICON }}>
-          <View style={s.iconBtn}>
-            <Text size={15}>🔔</Text>
-            {unread > 0 ? (
-              <View style={s.badge}>
-                <Text size={9} weight={800} color="white">
-                  {unread > 99 ? '99+' : unread}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        </Pressable>
+        <View style={{ flex: 1 }} />
         {loggedIn ? (
-          <Pressable accessibilityRole="button" testID="header-account" accessibilityLabel={t('header.account')} style={s.account} onPress={() => router.push('/settings')}>
-            <View style={s.initial}>
-              <Text size={13} weight={800} color="white">
-                {initial}
-              </Text>
+          <Pressable accessibilityRole="button" testID="header-bell" accessibilityLabel={t('header.notifications')} hitSlop={6} onPress={() => router.push('/notifications')}>
+            <View style={s.iconBtn}>
+              <Text size={17}>🔔</Text>
+              {unread > 0 ? (
+                <View style={s.badge}>
+                  <Text size={12} weight={800} color="white">
+                    {unread > 99 ? '99+' : unread}
+                  </Text>
+                </View>
+              ) : null}
             </View>
-            <Text size={11.5} weight={700} color="primary" numberOfLines={1} style={{ flex: 1 }}>
-              {first || t('header.account')}
-            </Text>
           </Pressable>
-        ) : (
-          <Pressable accessibilityRole="button" testID="header-login" accessibilityLabel={t('header.login')} style={s.account} onPress={() => router.push('/login')}>
-            <Text size={12} weight={800} color="primary" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} align="center" style={{ flex: 1 }}>
-              {t('header.login')}
-            </Text>
-          </Pressable>
-        )}
+        ) : null}
+        <LangToggle />
       </View>
     </View>
   );
@@ -180,11 +134,10 @@ interface NavItem {
 
 export const NAV_ITEMS: Record<NavRole, NavItem[]> = {
   customer: [
-    { key: 'shop', icon: '🌾', labelKey: 'nav.groceries', href: '/', match: ['/', '/product', '/catalog', '/flash-deals', '/smartbuy-promo', '/join', '/join-requests'] },
-    { key: 'categories', icon: '🏷️', labelKey: 'nav.categories', href: '/categories', match: ['/categories'] },
-    { key: 'cart', icon: '🛒', labelKey: 'nav.cart', href: '/cart', match: ['/cart', '/checkout', '/buy-checkout'] },
-    { key: 'orders', icon: '📦', labelKey: 'nav.orders', href: '/orders', match: ['/orders', '/order-confirmed'] },
-    { key: 'settings', icon: '⚙️', labelKey: 'nav.settings', href: '/settings', match: ['/settings'] },
+    { key: 'shop', icon: '🏠', labelKey: 'nav.home', href: '/', match: ['/', '/product', '/catalog', '/categories', '/flash-deals', '/smartbuy-promo', '/join', '/join-requests'] },
+    { key: 'cart', icon: '🛒', labelKey: 'nav.order', href: '/cart', match: ['/cart', '/checkout', '/buy-checkout'] },
+    { key: 'orders', icon: '📍', labelKey: 'nav.track', href: '/orders', match: ['/orders', '/order-confirmed'] },
+    { key: 'settings', icon: '👤', labelKey: 'nav.account', href: '/settings', match: ['/settings'] },
   ],
   smartbuy: [
     { key: 'schemes', icon: '💎', labelKey: 'nav.mySchemes', href: '/schemes', match: ['/schemes', '/statement', '/join', '/join-requests'] },
@@ -225,7 +178,7 @@ export function RoleTabBar({ role }: { role: NavRole }) {
   const { width } = useWindowDimensions();
   const features = useSessionStore((s) => s.features);
   const items = NAV_ITEMS[role].filter((i) => (!i.staffOnly || isStaff) && hasFeature(features, i.feature));
-  const tabWidth = Math.min(62, Math.floor((width - 12) / items.length));
+  const tabWidth = Math.min(items.length <= 4 ? 84 : 62, Math.floor((width - 12) / items.length));
   return (
     <View
       accessibilityRole="tablist"
@@ -239,6 +192,7 @@ export function RoleTabBar({ role }: { role: NavRole }) {
         backgroundColor: theme.colors.surface,
         borderTopWidth: 1,
         borderTopColor: theme.colors.divider,
+        ...shadows.soft,
       }}
     >
       {items.map((item) => {
@@ -258,11 +212,11 @@ export function RoleTabBar({ role }: { role: NavRole }) {
               alignItems: 'center',
               justifyContent: 'center',
               gap: 3,
-              backgroundColor: active ? theme.colors.navIndicator : theme.colors.transparent,
+              backgroundColor: active ? theme.colors.goldBg2 : theme.colors.transparent,
             }}
           >
             <View>
-              <Text size={19}>{item.icon}</Text>
+              <Text size={22}>{item.icon}</Text>
               {item.key === 'cart' && count > 0 ? (
                 <View style={{ position: 'absolute', top: -4, right: -8, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: theme.colors.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2 }}>
                   <Text size={9} weight={800} color="white">
@@ -271,7 +225,7 @@ export function RoleTabBar({ role }: { role: NavRole }) {
                 </View>
               ) : null}
             </View>
-            <Text size={10} weight={700} color={active ? 'navActive' : 'textMuted'} numberOfLines={1}>
+            <Text size={12} weight={active ? 800 : 600} color={active ? 'textMain' : 'textMuted'} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
               {label}
             </Text>
           </Pressable>
@@ -301,8 +255,8 @@ export function Screen({
   return (
     <KeyboardAvoid>
       <ScrollView
-        style={{ flex: 1, backgroundColor: theme.colors.surfaceSubtle }}
-        contentContainerStyle={[{ padding: padded ? 16 : 0, paddingBottom: padded ? 40 : 24, gap }, contentStyle]}
+        style={{ flex: 1, backgroundColor: theme.colors.pageFill }}
+        contentContainerStyle={[{ padding: padded ? 20 : 0, paddingBottom: padded ? 40 : 24, gap: Math.max(gap, 16) }, contentStyle]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} colors={[theme.colors.primary]} /> : undefined}
@@ -316,8 +270,11 @@ export function Screen({
 /** Header + offline banner + content + role tab bar, for screens outside the role tab groups. */
 export function Frame({ children, tabs = true, header = true, role }: { children: React.ReactNode; tabs?: boolean; header?: boolean; role?: NavRole }) {
   const active = useSessionStore((s) => s.activeRole);
+  const loggedIn = useSessionStore(selectIsLoggedIn);
   const insets = useSafeAreaInsets();
   const theme = useTheme();
+  // Login-first: nothing outside the sign-in screens is shown to a signed-out phone.
+  if (!loggedIn) return <Redirect href="/login" />;
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.surface, paddingTop: header ? 0 : insets.top }}>
       {header ? <AppHeader /> : null}

@@ -4,6 +4,7 @@ import { appRoute } from '@/lib/app/context'
 import { EMAIL_RE, fail, only, optStr, reqStr } from '@/lib/app/http'
 import { queueEmail } from '@/lib/app/emailService'
 import { smsAccountEvent } from '@/lib/sms/hooks'
+import { getSettings, flag } from '@/lib/app/settings'
 import { assertPasswordPolicy, hashPassword, issueTokens, normalizePhone, toAuthUser } from '@/lib/app/security'
 import type { RegisterResponse } from '@/lib/app/contracts/auth'
 
@@ -11,6 +12,8 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export const POST = appRoute({ auth: 'none', limiter: 'auth' }, async ({ company, body }) => {
+  // Invite-only launch: accounts are created by an agent or admin. The switch lives in app_settings.invite_only (see settings.ts).
+  if (flag((await getSettings(company)).invite_only)) fail(403, 'INVITE_ONLY', 'Sign-up is by invitation only. Ask your agent or the shop to register you.')
   const b = await body()
   only(b, ['name', 'phone', 'password', 'email', 'device_id'])
   const name = reqStr(b.name, 'name', 2, 100)

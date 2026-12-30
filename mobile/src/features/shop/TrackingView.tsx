@@ -7,6 +7,7 @@ import { Text } from '@/components/Text';
 import { Button } from '@/components/Button';
 import { Gradient } from '@/components/Gradient';
 import { Card, ErrorState, SkeletonList } from '@/components/ui';
+import { DetailCard, DetailRow, OrderStepper, SectionLabel, StatusPill } from '@/components/launch';
 import { Screen } from '@/components/Shell';
 import { formatRs } from '@/lib/money';
 import { formatDate, formatTime } from '@/lib/format';
@@ -61,25 +62,15 @@ export function TrackingView({ id }: { id: string }) {
       }}
       refreshing={order.isRefetching}
     >
-      {/* .tracking-header-card */}
-      <Card radius={radii.card} padding={14}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <Text size={14} weight={800}>
-            {t('track.orderN', { n: o.order_number })}
-          </Text>
-          <View style={{ backgroundColor: theme.colors[tone.bg], paddingHorizontal: 8, paddingVertical: 3, borderRadius: radii.lg - 4 }}>
-            <Text size={11} weight={800} color={tone.fg === 'warningText' ? 'warning' : tone.fg}>
-              {t(`orders.stage.${o.stage}`)}
-            </Text>
-          </View>
+      {/* status: number, pill, labelled stepper */}
+      <Card padding={18} style={{ gap: 14 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <Text size={17} weight={800} style={{ flex: 1 }} numberOfLines={1}>{`#${o.order_number}`}</Text>
+          <StatusPill label={t(`orders.stage.${o.stage}`)} tone={o.stage === 'delivered' ? 'success' : o.stage === 'cancelled' ? 'error' : 'info'} />
         </View>
-        {o.estimated_delivery_date && o.stage !== 'cancelled' ? (
-          <Text size={12} color="textMuted">
-            {t('track.eta')}{' '}
-            <Text size={12} weight={700} color="textMuted">
-              {formatDate(o.estimated_delivery_date)}
-            </Text>
-          </Text>
+        <OrderStepper stage={o.stage} />
+        {o.estimated_delivery_date && o.stage !== 'cancelled' && o.stage !== 'delivered' ? (
+          <Text size={14} color="textMuted">{`${t('track.eta')} ${formatDate(o.estimated_delivery_date)}`}</Text>
         ) : null}
       </Card>
 
@@ -101,129 +92,32 @@ export function TrackingView({ id }: { id: string }) {
         </Gradient>
       ) : null}
 
-      {/* .timeline-stepper (a cancelled order has no progress to show) */}
-      {steps.length > 0 && o.stage !== 'cancelled' ? (
-        <Card radius={radii.card} padding={18} style={{ gap: 16 }}>
-          {steps.map((s, i) => {
-            const active = i === activeIdx;
-            const last = i === steps.length - 1;
-            const bullet = (
-              <View
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: radii.circle,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  zIndex: 2,
-                  backgroundColor: s.done ? theme.colors.success : active ? theme.colors.accent : theme.colors.fill,
-                }}
-              >
-                <Text size={11} weight={800} color={s.done ? 'white' : active ? 'accentText' : 'textSubtle'}>
-                  {s.done ? '✓' : active ? '🛵' : '📦'}
-                </Text>
-              </View>
-            );
-            return (
-              <View key={s.key} style={{ flexDirection: 'row', gap: 12 }}>
-                {/* the connector line runs from below the bullet to the next one (gap 16) */}
-                {!last ? <View style={{ position: 'absolute', top: 26, left: 11, bottom: -16, width: 2, backgroundColor: s.done ? theme.colors.success : theme.colors.slate200 }} /> : null}
-                {active ? (
-                  <View style={{ width: 24 + rings.accent4.width * 2, height: 24 + rings.accent4.width * 2, margin: -rings.accent4.width, borderRadius: radii.circle, backgroundColor: rings.accent4.color, alignItems: 'center', justifyContent: 'center' }}>
-                    {bullet}
-                  </View>
-                ) : (
-                  bullet
-                )}
-                <View style={{ flex: 1 }}>
-                  <Text size={13} weight={800}>
-                    {s.label}
-                  </Text>
-                  {s.at ? (
-                    <Text size={11} color="textMuted">
-                      {formatTime(s.at)} • {formatDate(s.at)}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-            );
-          })}
-        </Card>
-      ) : null}
-
-      {/* .assigned-agent-card */}
+      {/* assigned delivery agent */}
       {agent ? (
-        <Card radius={radii.card} padding={14} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ width: 44, height: 44, borderRadius: radii.circle, backgroundColor: theme.colors.container, alignItems: 'center', justifyContent: 'center' }}>
-            <Text size={22}>🛵</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text size={13} weight={800}>
-              {agent.name}
-            </Text>
-          </View>
+        <Gradient from={theme.colors.primaryDark} to={theme.colors.primary} style={{ borderRadius: radii.hero, padding: 20, gap: 12 }}>
+          <SectionLabel color="accent">{t('track.yourDriver')}</SectionLabel>
+          <Text size={26} weight={800} color="white">{agent.name}</Text>
           {agent.phone ? (
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('common.call')}
-                hitSlop={5}
-                onPress={() => Linking.openURL(`tel:${agent.phone}`)}
-                style={{ width: 38, height: 38, borderRadius: radii.circle, backgroundColor: theme.colors.container, alignItems: 'center', justifyContent: 'center' }}
-              >
-                <Text size={16}>📞</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('common.whatsapp')}
-                hitSlop={5}
-                onPress={() => Linking.openURL(`https://wa.me/${agent.phone!.replace(/\D/g, '')}`)}
-                style={{ width: 38, height: 38, borderRadius: radii.circle, backgroundColor: theme.colors.whatsappBg, alignItems: 'center', justifyContent: 'center' }}
-              >
-                <Text size={16}>💬</Text>
-              </Pressable>
+            <View style={{ gap: 10 }}>
+              <Button label={t('track.callDriver')} icon="📞" variant="primaryBlock" fullWidth onPress={() => Linking.openURL(`tel:${agent.phone}`)} />
+              <Button label={t('common.whatsapp')} icon="💬" variant="secondaryBlock" fullWidth onPress={() => Linking.openURL(`https://wa.me/${agent.phone!.replace(/\D/g, '')}`)} />
             </View>
           ) : null}
-        </Card>
+        </Gradient>
       ) : null}
 
-      {/* Real order lines (not in the demo, needed to see what was ordered) */}
-      <Card radius={radii.card} padding={14}>
+      {/* order details: items, then muted label / bold value rows */}
+      <DetailCard title={t('track.orderDetails')}>
         {o.items.map((it) => (
           <OrderLineRow key={`${it.product_id}:${it.variant_id}`} item={it} onOpen={(href) => router.push(href as never)} />
         ))}
-        <View style={{ height: 1, backgroundColor: theme.colors.surfaceBorder, marginVertical: 8 }} />
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-          <Text size={12} color="textMuted">
-            {t('checkout.sumSubtotal')}
-          </Text>
-          <Text size={12} color="textMuted">
-            {formatRs(o.subtotal)}
-          </Text>
-        </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-          <Text size={12} color="textMuted">
-            {t('checkout.sumDelivery')}
-          </Text>
-          <Text size={12} color="textMuted">
-            {formatRs(o.delivery_fee)}
-          </Text>
-        </View>
-        <View style={{ height: 1, backgroundColor: theme.colors.surfaceBorder, marginVertical: 8 }} />
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text size={15} weight={700}>
-            {t('checkout.sumTotal')}
-          </Text>
-          <Text size={15} weight={700}>
-            {formatRs(o.total_amount)}
-          </Text>
-        </View>
-        {o.address ? (
-          <Text size={11} color="textMuted" style={{ marginTop: 8 }}>
-            📍 {o.address}
-          </Text>
-        ) : null}
-      </Card>
+        <DetailRow label={t('track.ordered')} value={`${formatDate(o.created_at)}, ${formatTime(o.created_at)}`} />
+        <DetailRow label={t('checkout.sumSubtotal')} value={formatRs(o.subtotal)} />
+        <DetailRow label={t('checkout.sumDelivery')} value={formatRs(o.delivery_fee)} />
+        {o.payment_method ? <DetailRow label={t('track.payment')} value={t(`track.pay.${o.payment_method}`, { defaultValue: o.payment_method })} /> : null}
+        <DetailRow label={t('checkout.sumTotal')} value={formatRs(o.total_amount)} strong last={!o.address} />
+        {o.address ? <DetailRow label={t('track.deliverTo')} value={o.address} last /> : null}
+      </DetailCard>
 
       <SlipCard order={o} />
 

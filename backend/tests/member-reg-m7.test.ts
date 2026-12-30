@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise'
 import { commitImport } from '../lib/app/staffImportLib'
-import { hashPassword } from '../lib/app/security'
+import { hashPassword, verifyPassword } from '../lib/app/security'
 import { ownReceipt, previewRegistration, registerMember } from '../lib/app/memberRegLib'
 import { buildReport, resolveRange } from '../lib/app/staffReportLib'
 import { processDue, saveSettings, saveTemplate, type Q } from '../lib/sms/smsService'
@@ -400,4 +400,30 @@ test('MR-11 the existing-number confirmation happens at Confirm, before the bill
   const done = await registerMember(company, ctxOf(ids.foA1), { ...check, confirm_existing_account: true, payment_collected: true })
   assert.equal(done.login_created, false); assert.deepEqual(JSON.parse((await rows(`SELECT roles FROM app_users WHERE id = ?`, [uid]))[0].roles).sort(), ['customer', 'smartbuy'])
   assert.equal((await rows(`SELECT 1 FROM sms_log WHERE event_key = 'customer_invite' AND dedupe_key LIKE ?`, [`%reg:${done.id}`])).length, 0, 'no login text for an existing account')
+})
+
+test('MR-12 the login text is the default; only when it was NOT queued does the agent get the one-time credentials for the WhatsApp fallback (never on a replay)', async () => {
+  const queued = await registerMember(company, ctxOf(ids.foA1), body({ scheme_id: schemeFree, payment_collected: false, fee_amount: 0, full_name: 'Fake Customer Sms On' }))
+  assert.equal(queued.invite_sms, 'queued'); assert.ok(!queued.login_fallback, 'SMS queued: no password in the reply')
+  await saveSettings(q, { enabled: false }, 'test')
+  try {
+    const offBody = body({ scheme_id: schemeFree, payment_collected: false, fee_amount: 0, full_name: 'Fake Customer Sms Off' })
+    const off = await registerMember(company, ctxOf(ids.foA1), offBody)
+    assert.equal(off.login_created, true); assert.equal(off.invite_sms, 'gateway_off')
+    assert.ok(off.login_fallback); assert.equal(off.login_fallback!.user_id, off.member_no); assert.ok(off.login_fallback!.temp_password.length >= 8)
+    // the credentials really work and force a change at first login
+    const u = (await rows(`SELECT must_change_password, password_hash FROM app_users WHERE member_no = ?`, [off.member_no]))[0]
+    assert.equal(Number(u.must_change_password), 1)
+    assert.ok(await verifyPassword(off.login_fallback!.temp_password, String(u.password_hash)))
+    // never written to the audit trail or the sms log
+    for (const t of ['audit_logs', 'sms_log']) {
+      const dump = JSON.stringify(await rows(`SELECT * FROM ${t}`))
+      assert.ok(!dump.includes(off.login_fallback!.temp_password), `${t} must not contain the password`)
+    }
+    // a replay of the same registration never returns it again
+    const again = await registerMember(company, ctxOf(ids.foA1), offBody)
+    assert.equal(again.invite_sms, 'replay'); assert.ok(!again.login_fallback, 'a replay never returns the password')
+  } finally {
+    await saveSettings(q, { enabled: true }, 'test')
+  }
 })

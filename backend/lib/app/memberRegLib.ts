@@ -53,6 +53,8 @@ export interface RegistrationResultDto {
   /** what the SMS service did with each text: queued, or why not (gateway_off, event_off, suppressed, ...) */
   invite_sms: string
   receipt_sms: string
+  /** one-time login for the WhatsApp fallback; only when the login text was NOT queued (see contracts/memberRegistration.ts) */
+  login_fallback?: { user_id: string; temp_password: string } | null
   receipt: RegistrationReceiptDto
 }
 
@@ -239,7 +241,9 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
     ? await sendSms(company.tp, { event: 'membership_receipt', phone, vars: { amount: money(fee), receipt: (await receiptOf(company, regId))?.dto.receipt_number ?? '', scheme: schemeName }, key: `reg:${regId}`, userId }).catch(() => 'error' as const)
     : 'no_fee'
   const r = (await receiptOf(company, regId))!
-  return { id: regId, created: true, member_id: memberId, customer_id: customerId, member_no: memberNo, login_created: loginCreated, invite_sms: String(invite), receipt_sms: String(receiptSms), receipt: r.dto }
+  // The SMS is the default way the customer gets their login. Only when it was not queued does the agent get the one-time credentials for the WhatsApp fallback.
+  const loginFallback = loginCreated && memberNo && invite !== 'queued' && invite !== 'duplicate' ? { user_id: memberNo, temp_password: temp } : null
+  return { id: regId, created: true, member_id: memberId, customer_id: customerId, member_no: memberNo, login_created: loginCreated, invite_sms: String(invite), receipt_sms: String(receiptSms), login_fallback: loginFallback, receipt: r.dto }
 }
 
 export interface RegistrationBillPreviewDto {

@@ -25,6 +25,9 @@ const APP_ENV = process.env.APP_ENV ?? 'development';
 const ANDROID_PACKAGE = process.env.ANDROID_PACKAGE ?? 'com.naturalplantation.app.dev';
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://10.0.2.2:3000';
 const APP_KEY = process.env.APP_KEY ?? '';
+// Invite-only launch (default ON): public sign-up is hidden and only customers an agent/admin registered can log in. INVITE_ONLY=0 builds with sign-up open.
+// The server can override either way at any time without a rebuild (app_settings.invite_only, returned by /status).
+const INVITE_ONLY = process.env.INVITE_ONLY !== '0';
 // eas.json carries "__SET_AT_BUILD__" placeholders for production. Real values are supplied at build time
 // (eas env / --environment variables) and never committed. A production build must not ship with a placeholder.
 // Only an ACTUAL build refuses placeholders (EAS_BUILD is set on EAS build workers and by eas build --local). Config evaluation by eas credentials / version / expo config must still work.
@@ -120,6 +123,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     apiBaseUrlDevice: process.env.API_BASE_URL_DEVICE ?? 'http://localhost:3000',
     appKey: APP_KEY,
     useMocks: USE_MOCKS,
+    inviteOnly: INVITE_ONLY,
     androidPackage: ANDROID_PACKAGE,
     eas: EAS_PROJECT_ID ? { projectId: EAS_PROJECT_ID } : undefined,
   },

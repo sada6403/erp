@@ -8,6 +8,7 @@ import { qk } from '@/query/keys';
 import { selectIsOffline, useUiStore } from '@/store/uiStore';
 import { compareVersions } from '@/lib/format';
 import { ENV } from '@/lib/env';
+import { resolveInviteOnly } from '@/lib/inviteOnly';
 
 /** GET /status, cached in MMKV, refreshed on app foreground (focusManager). */
 export function useServerStatus() {
@@ -17,6 +18,12 @@ export function useServerStatus() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
   });
+}
+
+/** Invite-only: sign-up hidden, only agent/admin-registered customers log in. The server (app_settings.invite_only via /status) wins; otherwise the build default. */
+export function useInviteOnly(): boolean {
+  const { data } = useServerStatus();
+  return resolveInviteOnly(data?.invite_only, ENV.inviteOnly);
 }
 
 /** Company profile from POS Settings (name, contacts, legal links). Cached offline; refreshed when /watermark says it changed. */
