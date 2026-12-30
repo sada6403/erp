@@ -164,7 +164,7 @@ export default function SettingsScreen() {
           </View>
         </Card>
 
-        <SectionLabel>{t('settings.secNotifications')}</SectionLabel>
+        {user ? <SectionLabel>{t('settings.secNotifications')}</SectionLabel> : null}
         {user ? (
           <Card radius={radii.card} padding={16}>
             <CardTitle icon="🔔" title={t('settings.notifications')} />
@@ -178,7 +178,7 @@ export default function SettingsScreen() {
           </Card>
         ) : null}
 
-        <SectionLabel>{t('settings.secSecurity')}</SectionLabel>
+        {user ? <SectionLabel>{t('settings.secSecurity')}</SectionLabel> : null}
         {user ? (
           <Card radius={radii.card} padding={16}>
             <CardTitle icon="🔒" title={t('settings.security')} />
@@ -187,7 +187,7 @@ export default function SettingsScreen() {
           </Card>
         ) : null}
 
-        <SectionLabel>{t('settings.secHelp')}</SectionLabel>
+        {company && (company.support_phone || company.support_email || company.website || company.address) ? <SectionLabel>{t('settings.secHelp')}</SectionLabel> : null}
         {/* Help & contact: everything comes from POS company settings, nothing is hard-coded in the app */}
         {company && (company.support_phone || company.support_email || company.website || company.address) ? (
           <Card radius={radii.card} padding={16}>

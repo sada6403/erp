@@ -14,7 +14,8 @@ import { Gradient } from './Gradient';
  */
 
 /** Small-caps accent label above a heading ("TRACK", "YOUR ACTIVE ORDERS"). */
-export function SectionLabel({ children, color = 'accent', style }: { children: string; color?: keyof ThemeColors; style?: StyleProp<ViewStyle> }) {
+/** Small-caps section label. Default is a dark amber (readable on the light page); pass color="accent" on dark/brand surfaces. */
+export function SectionLabel({ children, color = 'warningText', style }: { children: string; color?: keyof ThemeColors; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={style}>
       <Text size={12} weight={800} color={color} letterSpacing={1.2} accessibilityRole="header">

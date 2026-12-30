@@ -225,7 +225,8 @@ export function RoleTabBar({ role }: { role: NavRole }) {
                 </View>
               ) : null}
             </View>
-            <Text size={12} weight={active ? 800 : 600} color={active ? 'textMain' : 'textMuted'} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {/* one size for every tab (11 -> 12sp after legibleSize); labels are kept short so autofit rarely kicks in */}
+            <Text size={11} weight={active ? 800 : 600} color={active ? 'textMain' : 'textMuted'} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
               {label}
             </Text>
           </Pressable>
