@@ -9,7 +9,7 @@ action and needs Moni's go in chat first.** No secret values appear in this file
 |---|---|---|
 | Desktop POS | 2.12.0 (`package.json`) | `npm run build:win` -> `release/Enterprise POS ERP Setup 2.12.0.exe` (+ `.blockmap`, `latest.yml`) |
 | Backend (Next.js + MySQL) | tip of `release/v1.1` | `docker compose up -d --build` from `backend/` (or the pm2 `pos-backend` flow in PRODUCTION_RUNBOOK section 3) |
-| Mobile app | 1.1.0, versionCode 10 (`mobile/app.config.ts`, production only) | signed AAB from EAS (section 6) |
+| Mobile app | 1.1.0, versionCode 11 (`mobile/app.config.ts`, production only) | signed AAB from EAS (section 6) |
 
 New cloud tables/columns are additive and are created on the first API hit per company by
 `ensureTenantCompatibility` (`backend/lib/appSchema.ts`). Nothing to run by hand:
@@ -88,7 +88,7 @@ docker compose up -d --build     # or the pm2 reload of pos-backend as in PRODUC
 curl -s https://posadmin.nfplantation.com/api/health -H "x-api-key: <sync key>"   # key from the secret store, never pasted into logs
 ```
 
-## 6. Signed production mobile build (vc10 / 1.1.0; vc9 was built but never uploaded). Needs Moni's keystore and passwords
+## 6. Signed production mobile build (vc11 / 1.1.0; vc9 and vc10 were built but never uploaded to production). Needs Moni's keystore and passwords
 
 `mobile/eas.json` profile `production`: `app-bundle`, `ANDROID_PACKAGE=nfgroups.naturefarming.app`,
 `credentialsSource: remote` (the Play upload key lives in EAS credentials; the local copy is
@@ -119,7 +119,7 @@ git checkout release/v1.1 && git pull          # or the merged main commit
 npx eas-cli@latest login                        # once
 npx eas-cli@latest env:list production          # API_BASE_URL, APP_KEY, GOOGLE_SERVICES_FILE must exist
 .\scripts\compare-upload-key.ps1                # fingerprint of C:\secure\nf-keys\nf-upload-NEW.jks (alias nf-upload) must match Play's upload key
-.\scripts\build-production.ps1                  # tsc + jest + eas build --platform android --profile production (versionCode 10, 1.1.0)
+.\scripts\build-production.ps1                  # tsc + jest + eas build --platform android --profile production (versionCode 11, 1.1.0)
 npm run check:play-manifest                      # after a local prebuild, if you build locally instead of on EAS
 ```
 
