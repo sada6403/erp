@@ -45,7 +45,7 @@ describe('login-first + invite-only', () => {
   it('the sign-in screen hides sign-up (tabs, /register) when invite-only and explains how to get an account', () => {
     const src = read('src/features/auth/AuthScreen.tsx');
     expect(src).toContain('useInviteOnly()');
-    expect(src).toMatch(/initialMode === 'register' && inviteOnly \? 'login'/);
+    expect(src).toMatch(/inviteOnly && chosenMode === 'register' \? 'login'/);
     expect(src).toMatch(/!inviteOnly && \(mode === 'login' \|\| mode === 'register'\)/);
     expect(src).toContain("t('auth.inviteBody')");
   });

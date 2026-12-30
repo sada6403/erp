@@ -1,8 +1,8 @@
 import React from 'react';
-import { Linking, Pressable, View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { useTheme, radii, rings } from '@/theme';
+import { useTheme, radii } from '@/theme';
 import { Text } from '@/components/Text';
 import { Button } from '@/components/Button';
 import { Gradient } from '@/components/Gradient';
@@ -15,7 +15,6 @@ import { errorMessage } from '@/lib/errors';
 import { useUiStore } from '@/store/uiStore';
 import { useCancelOrder, useOrder, useTracking } from './hooks';
 import { useServerActionGuard } from '@/features/common/hooks';
-import { stageTone } from './stageTone';
 import { SlipCard } from './SlipCard';
 import { OrderLineRow } from './OrderLineRow';
 
@@ -36,11 +35,8 @@ export function TrackingView({ id }: { id: string }) {
 
   if (!o) return <Screen>{order.isError ? <ErrorState onRetry={() => order.refetch()} /> : <SkeletonList rows={4} height={110} />}</Screen>;
 
-  const tone = stageTone(o.stage);
   const otp = tracking.data?.delivery_otp ?? o.delivery_otp;
   const agent = tracking.data?.agent ?? o.agent;
-  const steps = tracking.data?.steps ?? [];
-  const activeIdx = steps.findIndex((s) => !s.done);
   const closed = o.stage === 'delivered' || o.stage === 'cancelled';
 
   const doCancel = () =>

@@ -9,7 +9,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { makeStyles, radii, shadows, useTheme } from '@/theme';
 import { Text } from '@/components/Text';
 import { Button } from '@/components/Button';
-import { Gradient } from '@/components/Gradient';
 import { FormField } from '@/components/FormField';
 import { zodResolver } from '@/lib/zodResolver';
 import { errorMessage } from '@/lib/errors';
@@ -80,10 +79,10 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
   const showToast = useUiStore((x) => x.showToast);
   const inviteOnly = useInviteOnly();
   // Invite-only: there is no public sign-up, so a /register link just shows sign-in.
-  const [mode, setModeState] = useState<Mode>(initialMode === 'register' && inviteOnly ? 'login' : initialMode);
+  const [chosenMode, setModeState] = useState<Mode>(initialMode);
+  const mode: Mode = inviteOnly && chosenMode === 'register' ? 'login' : chosenMode;
   const [show, setShow] = useState(false);
   const setMode=(value:Mode)=>{setShow(false);setModeState(value === 'register' && inviteOnly ? 'login' : value)};
-  useEffect(() => { if (inviteOnly && mode === 'register') setModeState('login'); }, [inviteOnly, mode]);
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [forgotId, setForgotId] = useState('');
