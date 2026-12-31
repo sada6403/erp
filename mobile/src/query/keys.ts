@@ -53,6 +53,9 @@ export const qk = {
     dashboard: ['agent', 'dashboard'] as const,
     deliveries: ['agent', 'deliveries'] as const,
     members: ['agent', 'members'] as const,
+    // v1.5: the schemes an agent may add customers to (open + assigned to them), and the manager's scheme list
+    schemes: ['agent', 'schemes'] as const,
+    staffSchemes: ['agent', 'staff', 'schemes'] as const,
     // one member's read-only profile (cached for offline reading, wiped on logout)
     memberProfile: (id: string) => ['agent', 'member', id, 'profile'] as const,
     memberCycles: (id: string) => ['agent', 'member', id, 'cycles'] as const,

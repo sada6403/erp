@@ -303,7 +303,11 @@ on('GET', '/agent/dashboard', () => {
     },
   };
 });
-on('GET', '/agent/schemes', () => ({ items: [] }));
+const AGENT_SCHEME_BASE = { scheme_number: 'SB-1', status: 'active', next_draw_date: null, cycle_count: 12, frequency: 'monthly' as const };
+on('GET', '/agent/schemes', () => ({ items: [
+  { ...AGENT_SCHEME_BASE, id: 'sch-open', name: 'Gold Saver (open)', member_count: 2, assignment_type: 'open', contribution_amount: 2000, chit_value: 24000, capacity: 50, joined: 31, slots_remaining: 19, commission_pct: 5, commission_per_member: 1200, can_add: true, closed_reason: null },
+  { ...AGENT_SCHEME_BASE, id: 'sch-asg', name: 'Silver Saver (assigned to you)', member_count: 0, assignment_type: 'assigned', contribution_amount: 1000, chit_value: 12000, capacity: 20, joined: 20, slots_remaining: 0, commission_pct: 0, commission_per_member: 0, can_add: false, closed_reason: 'This scheme is full.' },
+] }));
 registerV12(on, HttpError, () => db.user?.name ?? null);
 on('GET', '/agent/members', () => ({
   items: DEMO_AGENT_MEMBERS.map((m) => ({

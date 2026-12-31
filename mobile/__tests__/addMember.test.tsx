@@ -10,7 +10,8 @@ import { BlinkRed } from '@/components/BlinkRed';
 const mockAdd = jest.fn();
 const mockToast = jest.fn();
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
-jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), replace: jest.fn(), canGoBack: () => true }) }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), replace: jest.fn(), canGoBack: () => true }), useLocalSearchParams: () => ({}) }));
+jest.mock('@/features/agent/SchemeCard', () => ({ SchemeCard: ({ scheme, onPress }: any) => <MockPressable accessibilityRole="button" accessibilityLabel={`scheme-${scheme.id}`} onPress={onPress}><MockText>{scheme.name}</MockText></MockPressable> }));
 jest.mock('expo-image', () => ({ Image: () => null }));
 jest.mock('expo-screen-capture', () => ({ usePreventScreenCapture: () => undefined }));
 jest.mock('@/theme', () => ({ useTheme: () => ({ colors: { primary: '#0a0', surfaceBorder: '#ccc', warning: '#fa0', white: '#fff', error: '#d00', container: '#eee', surface: '#fff' } }), radii: { chip: 8, lg: 16 } }));
@@ -24,8 +25,10 @@ jest.mock('@/components/ui', () => ({
 }));
 jest.mock('@/features/agent/CredentialsFallback', () => ({ CredentialsFallback: () => <MockText>fallback</MockText> }));
 jest.mock('@/features/common/hooks', () => ({ useCompany: () => ({ name: 'Fake Shop' }) }));
-jest.mock('@/features/smartbuy/hooks', () => ({ useOpenSchemes: () => ({ data: { items: [{ id: 'sch-1', name: 'Gold Saver', contribution_amount: 2000, frequency: 'monthly' }] }, isLoading: false, isRefetching: false, refetch: jest.fn() }) }));
-jest.mock('@/features/agent/hooks', () => ({ useAddMember: () => ({ mutateAsync: (b: unknown) => mockAdd(b), isPending: false }) }));
+jest.mock('@/features/agent/hooks', () => ({
+  useAddMember: () => ({ mutateAsync: (b: unknown) => mockAdd(b), isPending: false }),
+  useAgentSchemes: () => ({ data: { items: [{ id: 'sch-1', name: 'Gold Saver', can_add: true, slots_remaining: 5, capacity: 10 }, { id: 'sch-full', name: 'Full One', can_add: false, slots_remaining: 0, capacity: 10 }] }, isLoading: false, isRefetching: false, refetch: jest.fn() }),
+}));
 jest.mock('@/lib/pickImage', () => ({ pickImage: jest.fn(), filePart: (i: unknown) => i }));
 jest.mock('@/store/uiStore', () => ({ useUiStore: (sel: (s: any) => unknown) => sel({ showToast: mockToast }) }));
 jest.mock('@/store/outboxStore', () => ({ uuid: () => 'event-1' }));
@@ -35,27 +38,47 @@ const ok = { id: 'r1', created: true, member_id: 'm1', customer_id: 'c1', member
 beforeEach(() => { mockAdd.mockReset(); mockToast.mockReset(); mockAdd.mockResolvedValue(ok); });
 const type = async (label: string, v: string) => { await fireEvent.changeText(screen.getByLabelText(label), v); };
 
+const pickScheme = async () => { await fireEvent.press(screen.getByLabelText('scheme-sch-1')); };
+
 describe('Add member', () => {
+  it('asks for the scheme first: no form and no pre-selected scheme until one is chosen; a full scheme cannot be chosen', async () => {
+    await render(<AddMemberScreen />);
+    expect(screen.getByText('schemeCard.pickFirst')).toBeTruthy();
+    expect(screen.queryByLabelText('joinReq.name')).toBeNull();
+    expect(screen.queryByLabelText('joinReq.add')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('scheme-sch-full'));
+    expect(screen.queryByLabelText('joinReq.name')).toBeNull();
+    await pickScheme();
+    expect(screen.getByLabelText('joinReq.name')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('schemeCard.change'));
+    expect(screen.queryByLabelText('joinReq.name')).toBeNull();
+  });
   it('has a single Add member button and nothing about collecting payment', async () => {
     await render(<AddMemberScreen />);
+    await pickScheme();
     expect(screen.getByLabelText('joinReq.add')).toBeTruthy();
     expect(screen.queryByLabelText('reg.add')).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
   it('refuses to send without an address and says so; nothing is created', async () => {
     await render(<AddMemberScreen />);
+    await pickScheme();
     await type('joinReq.name', 'Fake Customer'); await type('joinReq.phone', '0771234567');
     await fireEvent.press(screen.getByLabelText('joinReq.add'));
     expect(mockAdd).not.toHaveBeenCalled();
     expect(screen.getByText('addMember.needAddress')).toBeTruthy();
   });
-  it('sends the member WITHOUT photos or NIC, then shows the done page that says no money was taken', async () => {
+  it('sends the member WITHOUT photos or NIC, with the chosen scheme, then shows the done page that says no money was taken and the commission added', async () => {
+    mockAdd.mockResolvedValue({ ...ok, commission_added: 1200 });
     await render(<AddMemberScreen />);
+    await pickScheme();
     await type('joinReq.name', 'Fake Customer'); await type('joinReq.phone', '0771234567'); await type('addMember.address *', '12 Test Road, Colombo');
     await fireEvent.press(screen.getByLabelText('joinReq.add'));
     await waitFor(() => expect(screen.getByText('addMember.doneTitle')).toBeTruthy());
     const form = mockAdd.mock.calls[0][0] as FormData;
     expect(form.get('address')).toBe('12 Test Road, Colombo');
+    expect(form.get('scheme_id')).toBe('sch-1');
+    expect(screen.getByText('schemeCard.commissionAdded')).toBeTruthy();
     expect(form.get('nic_front')).toBeNull(); expect(form.get('nic_number')).toBeNull();
     expect(form.get('payment_collected')).toBeNull();
     expect(screen.getByText('addMember.firstPaymentLater')).toBeTruthy();
@@ -64,6 +87,7 @@ describe('Add member', () => {
   it('shows the WhatsApp fallback only when the server returned credentials', async () => {
     mockAdd.mockResolvedValue({ ...ok, invite_sms: 'gateway_off', login_fallback: { user_id: 'NP-9', temp_password: 'Zq7Xp2Lm' } });
     await render(<AddMemberScreen />);
+    await pickScheme();
     await type('joinReq.name', 'Fake Customer'); await type('joinReq.phone', '0771234567'); await type('addMember.address *', '12 Test Road, Colombo');
     await fireEvent.press(screen.getByLabelText('joinReq.add'));
     await waitFor(() => expect(screen.getByText('fallback')).toBeTruthy());

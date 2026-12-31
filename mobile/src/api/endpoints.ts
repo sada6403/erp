@@ -103,6 +103,7 @@ import type {
 } from '@contracts/staff';
 import type { MyWinnersResponse } from '@contracts/winners';
 import type { ReportGroupBy, ReportPreset, StaffReportResponse } from '@contracts/staffReport';
+import type { StaffSchemesResponse } from '@contracts/staffSchemes';
 import type { AgentBillDto } from './localTypes';
 import type { ProxyOrderRequest, ProxyOrdersResponse, ProxySessionDto, ProxyVerifyRequest } from '@contracts/agent';
 import { getClient } from './instance';
@@ -238,6 +239,7 @@ export const staffApi = {
   detail: (staffId: string, period?: string) => get<StaffDetailResponse>(`/staff/${encodeURIComponent(staffId)}/detail`, { period }),
   report: (range: ReportPreset, groupBy: ReportGroupBy) => get<StaffReportResponse>('/staff/report', { range, group_by: groupBy }),
   registrations: (range: ReportPreset) => get<StaffRegistrationsResponse>('/staff/registrations', { range }),
+  schemes: () => get<StaffSchemesResponse>('/staff/schemes'),
 };
 
 /** Smart Buy cash collection. The server re-validates scope, the due and the receipt number; a replay with the same client_event_id returns the stored row. */
@@ -257,6 +259,8 @@ export const agentApi = {
   registrationReceipt: (id: string) => get<RegistrationReceipt>(`/agent/registrations/${encodeURIComponent(id)}/receipt`),
   dashboard: () => get<AgentDashboardResponse>('/agent/dashboard'),
   schemes: () => get<AgentSchemesResponse>('/agent/schemes'),
+  // v1.5: place a customer added before schemes were mandatory into a scheme (same checks and commission as a normal add)
+  assignScheme: (body: { client_event_id: string; customer_id: string; scheme_id: string }) => post<RegisterMemberResponse>('/agent/members/assign-scheme', body),
   members: (cursor?: string) => get<AgentMembersResponse>('/agent/members', { cursor }),
   member: (id: string) => get<AgentMemberDetailDto>(`/agent/members/${encodeURIComponent(id)}`),
   memberProfile: (id: string) => get<MemberProfileDto>(`/agent/members/${encodeURIComponent(id)}/profile`),

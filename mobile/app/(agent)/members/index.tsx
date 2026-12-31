@@ -13,7 +13,8 @@ import { errorMessage } from '@/lib/errors';
 import { useUiStore } from '@/store/uiStore';
 import { useOutboxStore } from '@/store/outboxStore';
 import { useCollectionStore, type LocalReceipt } from '@/store/collectionStore';
-import { useAgentMembers, useFirstPayment } from '@/features/agent/hooks';
+import { useAgentMembers, useAgentSchemes, useAssignScheme, useFirstPayment } from '@/features/agent/hooks';
+import { canPick } from '@/features/agent/schemeText';
 import { BlinkRed } from '@/components/BlinkRed';
 import { uuid } from '@/store/outboxStore';
 import type { RegistrationReceipt } from '@contracts/memberRegistration';
@@ -48,6 +49,20 @@ export default function MembersScreen() {
   const [firstAttempt, setFirstAttempt] = useState(() => uuid()); // one id per attempt: a retry never records the payment twice
   const [firstReceipt, setFirstReceipt] = useState<RegistrationReceipt | null>(null);
   const items = data?.items ?? [];
+  // v1.5: customers added before schemes were mandatory have no scheme: the agent places each one in a scheme (it also adds the scheme's commission)
+  const schemeList = useAgentSchemes();
+  const assign = useAssignScheme();
+  const [placing, setPlacing] = useState<string | null>(null);
+  const [placeAttempt, setPlaceAttempt] = useState(() => uuid());
+  const place = async (customerId: string, schemeId: string, schemeName: string) => {
+    try {
+      await assign.mutateAsync({ client_event_id: placeAttempt, customer_id: customerId, scheme_id: schemeId });
+      setPlacing(null); setPlaceAttempt(uuid());
+      showToast(t('schemeCard.placed', { name: schemeName }));
+    } catch (e) {
+      showToast(errorMessage(e, t));
+    }
+  };
 
   // Receipts taken on this phone today that the server list does not hold yet (offline) are shown too.
   const serverIds = useMemo(() => new Set((today.data?.items ?? []).map((i) => i.id)), [today.data]);
@@ -112,6 +127,7 @@ export default function MembersScreen() {
         <Text size={12} color="textMuted" style={{ marginTop: 3, marginBottom: 2 }}>{t('members.sub')}</Text>
       </View>
       {canAddMember ? <Button label={t('joinReq.add')} icon={'➕'} variant="primaryBlock" fullWidth onPress={() => router.push('/add-member')} /> : null}
+      <Button label={t('schemeCard.title')} icon={'💎'} variant="secondaryBlock" fullWidth onPress={() => router.push('/agent-schemes' as never)} />
 
       <Card radius={16} padding={14}>
         <Text size={11} weight={700} color="textMuted">{t('collect.todayTitle')}</Text>
@@ -146,6 +162,29 @@ export default function MembersScreen() {
       ) : (
         <View style={{ gap: 10 }}>
           {items.map((m) => {
+            if (m.needs_scheme) {
+              const cid = m.customer_id ?? '';
+              const open = placing === cid;
+              return (
+                <View key={`orphan-${cid}`} testID={`orphan-${cid}`} style={{ backgroundColor: theme.colors.surface, borderWidth: 2, borderColor: theme.colors.warning, borderRadius: radii.lg, padding: 14, gap: 4 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <Text size={13} weight={700} style={{ flex: 1 }}>{m.customer_name}</Text>
+                    <View style={{ backgroundColor: theme.colors.warningBg, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radii.sm }}><Text size={10} weight={800} color="warning">{t('schemeCard.pending')}</Text></View>
+                  </View>
+                  {m.phone_masked ? <Text size={11} weight={600} color="primary">{`📞 ${m.phone_masked.replace(' - ', ' • ')}`}</Text> : null}
+                  <Text size={12} color="textMuted">{t('schemeCard.pendingBody')}</Text>
+                  {!open ? <Button label={t('schemeCard.choose')} icon={'💎'} variant="primarySm" fullWidth onPress={() => setPlacing(cid)} style={{ marginTop: 6 }} /> : (
+                    <View style={{ gap: 8, marginTop: 6 }}>
+                      {(schemeList.data?.items ?? []).filter(canPick).map((s) => (
+                        <Button key={s.id} label={`${s.name} • ${t('schemeCard.seatsLeft', { left: s.slots_remaining, cap: s.capacity })}`} variant="secondaryBlock" fullWidth loading={assign.isPending} onPress={() => void place(cid, s.id, s.name)} />
+                      ))}
+                      {(schemeList.data?.items ?? []).filter(canPick).length === 0 ? <Text size={12} color="textMuted">{t('schemeCard.noneForAdd')}</Text> : null}
+                      <Button label={t('schemeCard.cancel')} variant="secondaryBlock" fullWidth disabled={assign.isPending} onPress={() => setPlacing(null)} />
+                    </View>
+                  )}
+                </View>
+              );
+            }
             const tg = tag(m);
             const c = m.collection;
             const phone = m.phone_masked?.replace(' - ', ' • ');

@@ -64,7 +64,10 @@ export function useAddMember() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (form: FormData) => agentApi.addMember(form),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: qk.agent.members }); void qc.invalidateQueries({ queryKey: qk.agent.dashboard }); },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.agent.members }); void qc.invalidateQueries({ queryKey: qk.agent.dashboard });
+      void qc.invalidateQueries({ queryKey: qk.agent.schemes }); void qc.invalidateQueries({ queryKey: ['agent', 'commission'] }); // seats and commission just changed
+    },
   });
 }
 
@@ -74,6 +77,24 @@ export function useFirstPayment() {
   return useMutation({
     mutationFn: (v: { memberId: string; body: FirstPaymentRequest }) => agentApi.firstPayment(v.memberId, v.body),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: qk.agent.members }); void qc.invalidateQueries({ queryKey: qk.agent.dashboard }); },
+  });
+}
+
+/** v1.5: the schemes THIS agent may add customers to (open to all + assigned to them) with the seats still free and their commission per customer. */
+export function useAgentSchemes() {
+  const enabled = useSessionStore(selectHasRole('agent'));
+  return useQuery({ queryKey: qk.agent.schemes, queryFn: () => agentApi.schemes(), enabled });
+}
+
+/** v1.5: place a customer added before schemes were mandatory into a scheme. The same client_event_id on a retry never adds twice. */
+export function useAssignScheme() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { client_event_id: string; customer_id: string; scheme_id: string }) => agentApi.assignScheme(v),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.agent.members }); void qc.invalidateQueries({ queryKey: qk.agent.schemes });
+      void qc.invalidateQueries({ queryKey: qk.agent.dashboard }); void qc.invalidateQueries({ queryKey: ['agent', 'commission'] });
+    },
   });
 }
 

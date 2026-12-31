@@ -108,6 +108,10 @@ export function registerV12(on: On, HttpError: Err, who: () => string | null) {
     if (!mgr) throw new HttpError(403, 'FORBIDDEN', 'Not part of the sales team');
     return { level: 'branch_manager', period: new Date().toISOString().slice(0, 7), performance: perf('mgr1', 'Dilani Wickramasinghe', 'KDY-01', 'branch_manager', 482000, 600000, 2), team_size: 2, visits_today: TEAM_VISITS.length, follow_ups_due: 1 };
   });
+  on('GET', '/staff/schemes', () => ({ items: [
+    { id: 'sch-open', scheme_number: 'SB-1', name: 'Gold Saver (open)', status: 'active', assignment_type: 'open', contribution_amount: 2000, frequency: 'monthly', cycle_count: 12, chit_value: 24000, capacity: 50, joined: 31, slots_remaining: 19, commission_pct: 5, commission_per_member: 1200, next_draw_date: null, assigned_agents: [] },
+    { id: 'sch-asg', scheme_number: 'SB-2', name: 'Silver Saver', status: 'active', assignment_type: 'assigned', contribution_amount: 1000, frequency: 'weekly', cycle_count: 24, chit_value: 12000, capacity: 20, joined: 8, slots_remaining: 12, commission_pct: 0, commission_per_member: 0, next_draw_date: null, assigned_agents: [{ id: 'a1', name: 'Nimal Perera', code: 'AG001' }] },
+  ] }));
   on('GET', '/staff/team', () => ({
     period: new Date().toISOString().slice(0, 7), me: 'mgr1',
     items: [{ ...perf('mgr1', 'Dilani Wickramasinghe', 'KDY-01', 'branch_manager', 482000, 600000, 2), reports_to: null }, { ...perf('ag1', 'Kasun Fernando', 'KDY-07', 'field_officer', 231000, 300000, 0), reports_to: 'mgr1' }, { ...perf('ag2', 'Malini Rathnayake', 'KDY-09', 'field_officer', 187000, 250000, 0), reports_to: 'mgr1' }],

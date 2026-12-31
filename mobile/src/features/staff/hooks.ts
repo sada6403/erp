@@ -71,6 +71,12 @@ export function useStaffRegistrations(range: ReportPreset) {
   });
 }
 
+/** v1.5: scheme details for managers (open schemes + the assigned schemes that have an agent inside my own scope). */
+export function useStaffSchemes() {
+  const enabled = useSessionStore(selectHasRole('agent'));
+  return useQuery({ queryKey: qk.agent.staffSchemes, queryFn: () => staffApi.schemes(), enabled, retry: (count, err) => toAppError(err).status !== 403 && count < 1, staleTime: 60_000 });
+}
+
 export function useTeam(period: string) {
   const enabled = useSessionStore(selectHasRole('agent'));
   return useQuery({ queryKey: qk.agent.team(period), queryFn: () => staffApi.team(period), enabled });
