@@ -706,6 +706,8 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
      )`,
   // v1.2: the cash a delivery agent actually took on a COD order (set when the order is completed; older orders stay NULL and are never counted)
   `ALTER TABLE customer_orders ADD COLUMN cod_cash_collected DECIMAL(12,2) NULL`,
+  `ALTER TABLE field_visits ADD COLUMN address VARCHAR(500) NULL`,
+  `ALTER TABLE field_visits ADD COLUMN accuracy_m DECIMAL(8,1) NULL`,
   // v1.2: optional NIC photos of a member added by an agent (private file refs, same store as join requests)
   `ALTER TABLE smartbuy_registrations ADD COLUMN nic_front_ref VARCHAR(80) NULL`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN nic_back_ref VARCHAR(80) NULL`,

@@ -213,6 +213,8 @@ export type VisitDto = {
   id: string; staff_id: string; customer_id: string | null; prospect_name: string | null; prospect_phone: string | null
   lat: number | null; lng: number | null; gps_missing: boolean; visited_at: string | null; outcome: string; reason: string | null
   follow_up_at: string | null; notes: string | null; client_event_id: string
+  /** v1.2: where the visit was (typed by the officer, or filled from the phone's location) */
+  address: string | null; accuracy_m: number | null
 }
 export function visitDto(r: Row): VisitDto {
   return {
@@ -221,6 +223,7 @@ export function visitDto(r: Row): VisitDto {
     lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), gps_missing: Number(r.gps_missing) === 1,
     visited_at: toIso(r.visited_at), outcome: String(r.outcome), reason: r.reason ? String(r.reason) : null,
     follow_up_at: toIso(r.follow_up_at), notes: r.notes ? String(r.notes) : null, client_event_id: String(r.client_event_id),
+    address: r.address ? String(r.address) : null, accuracy_m: r.accuracy_m == null ? null : Number(r.accuracy_m),
   }
 }
 const sqlTime = (d: Date) => fmt(d)
@@ -252,12 +255,13 @@ export async function createVisit(company: AppCompany, staffId: string, b: Recor
   if (visitedAt.getTime() > Date.now() + 5 * 60 * 1000) fail(400, 'VALIDATION', 'visited_at is in the future')
   const lat = optNum(b.lat, 'lat', -90, 90); const lng = optNum(b.lng, 'lng', -180, 180)
   const gpsMissing = lat == null || lng == null
+  const accuracy = optNum(b.accuracy_m, 'accuracy_m', 0, 100000)
   const id = randomUUID()
   await company.tp.query(
-    `INSERT INTO field_visits (id, staff_id, customer_id, prospect_name, prospect_phone, lat, lng, gps_missing, visited_at, outcome, reason, follow_up_at, notes, client_event_id)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO field_visits (id, staff_id, customer_id, prospect_name, prospect_phone, lat, lng, gps_missing, visited_at, outcome, reason, follow_up_at, notes, client_event_id, address, accuracy_m)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [id, staffId, customerId, prospect, optStr(b.prospect_phone, 'prospect_phone', 40), gpsMissing ? null : lat, gpsMissing ? null : lng, gpsMissing ? 1 : 0,
-      sqlTime(visitedAt), outcome, reason, followUp ? sqlTime(followUp) : null, optStr(b.notes, 'notes', 1000), eventId])
+      sqlTime(visitedAt), outcome, reason, followUp ? sqlTime(followUp) : null, optStr(b.notes, 'notes', 1000), eventId, optStr(b.address, 'address', 500), gpsMissing || accuracy == null ? null : accuracy])
   const row = await company.tp.query<Row>(`SELECT * FROM field_visits WHERE id = ?`, [id])
   return { visit: visitDto(row.rows[0]), created: true }
 }
@@ -379,7 +383,7 @@ export async function staffDetail(company: AppCompany, scope: StaffScope, id: st
        LEFT JOIN app_collections a ON a.contribution_id = k.id
       WHERE k.collected_by_agent_id = ? AND k.paid_at >= ? AND k.paid_at < ? ORDER BY k.paid_at DESC LIMIT 30`, [id, from, to])
   const vis = await company.tp.query<Row>(
-    `SELECT id, staff_id, customer_id, prospect_name, prospect_phone, lat, lng, gps_missing, visited_at, outcome, reason, follow_up_at, notes, client_event_id
+    `SELECT id, staff_id, customer_id, prospect_name, prospect_phone, lat, lng, gps_missing, visited_at, outcome, reason, follow_up_at, notes, client_event_id, address, accuracy_m
        FROM field_visits WHERE staff_id = ? AND visited_at >= ? AND visited_at < ? ORDER BY visited_at DESC LIMIT 30`, [id, from, to])
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
   return {
@@ -391,6 +395,7 @@ export async function staffDetail(company: AppCompany, scope: StaffScope, id: st
       prospect_phone: r.prospect_phone ? String(r.prospect_phone) : null, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng),
       gps_missing: !!r.gps_missing, visited_at: iso(r.visited_at), outcome: String(r.outcome), reason: r.reason ? String(r.reason) : null,
       follow_up_at: iso(r.follow_up_at), notes: r.notes ? String(r.notes) : null, client_event_id: String(r.client_event_id),
+      address: r.address ? String(r.address) : null, accuracy_m: r.accuracy_m == null ? null : Number(r.accuracy_m),
     })),
   }
 }

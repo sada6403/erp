@@ -58,6 +58,8 @@ export interface VisitDto {
   follow_up_at: string | null
   notes: string | null
   client_event_id: string
+  address: string | null
+  accuracy_m: number | null
 }
 
 export interface CreateVisitRequest {
@@ -72,6 +74,21 @@ export interface CreateVisitRequest {
   reason?: string
   follow_up_at?: string
   notes?: string
+  address?: string
+  accuracy_m?: number
+}
+/** v1.2: a visit in a team / admin list (who made it, where, with whom). */
+export interface TeamVisitDto extends VisitDto {
+  staff_name: string
+  staff_code: string | null
+  branch_id: string | null
+  branch_name: string | null
+  customer_name: string | null
+}
+export interface TeamVisitsResponse {
+  range: { from_day: string; to_day: string }
+  items: TeamVisitDto[]
+  total: number
 }
 export interface CreateVisitResponse {
   visit: VisitDto

@@ -77,6 +77,9 @@ try {
   // v1.2: cash handover (position, one request at a time, manager accept/reject + voucher, scope, POS admin report).
   const s13 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/handover.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (s13.status ?? 1)
+  // v1.2: field visits (address + live location saved, manager sees the whole team's visits, POS admin list filters).
+  const s14 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/field-visits.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (s14.status ?? 1)
   // v1.1 C: a new order is reported to the registering agent and the admin number.
   const s10 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/order-alerts.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (s10.status ?? 1)
