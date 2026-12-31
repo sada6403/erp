@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Linking, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import type { ReportPreset } from '@contracts/staffReport';
 import { Button } from '@/components/Button';
@@ -14,6 +15,7 @@ const RANGES: Array<[ReportPreset, string]> = [['today', 'mgr.act.today'], ['wee
 /** Field visits of everyone who reports to me (the server limits the list to my team): who, where, when, the outcome. Tap a person to see only theirs. */
 export default function ManagerVisits() {
   const { t } = useTranslation();
+  const router = useRouter();
   const [range, setRange] = useState<ReportPreset>('today');
   const [who, setWho] = useState('');
   const q = useTeamVisits(range, who);
@@ -45,7 +47,8 @@ export default function ManagerVisits() {
       ) : (
         <View style={{ gap: 10 }}>
           {items.map((v) => (
-            <Card key={v.id} radius={16} padding={14}>
+            <Pressable key={v.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/mgr-visit/[id]', params: { id: v.id } })}>
+            <Card radius={16} padding={14}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
                 <View style={{ flex: 1 }}>
                   <Text size={16} weight={800} numberOfLines={1}>{v.customer_name ?? v.prospect_name ?? '—'}</Text>
@@ -60,6 +63,7 @@ export default function ManagerVisits() {
                 <Button label={t('mgr.visits.map')} variant="link" onPress={() => void Linking.openURL(`geo:${v.lat},${v.lng}?q=${v.lat},${v.lng}`)} />
               ) : <Badge label={t('mgr.visits.noGps')} bg="warningBg" fg="warning" />}
             </Card>
+            </Pressable>
           ))}
         </View>
       )}

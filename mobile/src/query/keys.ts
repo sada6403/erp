@@ -69,6 +69,8 @@ export const qk = {
     staffDashboard: ['agent', 'staff', 'dashboard'] as const,
     team: (period: string) => ['agent', 'staff', 'team', period] as const,
     staffDetail: (id: string, period: string) => ['agent', 'staff', 'detail', id, period] as const,
+    staffCustomer: (id: string) => ['agent', 'staff', 'customer', id] as const,
+    staffVisit: (id: string) => ['agent', 'staff', 'visit', id] as const,
     staffReport: (range: string, group: string) => ['agent', 'staff', 'report', range, group] as const,
     staffRegistrations: (range: string) => ['agent', 'staff', 'registrations', range] as const,
     visitsToday: ['agent', 'visits', 'today'] as const,

@@ -124,6 +124,12 @@ export function registerV12(on: On, HttpError: Err, who: () => string | null) {
     members_added: [{ id: 'mm1', full_name: 'Kamala Perera', created_at: ago(400), payment_collected: false, fee_amount: 1500 }, { id: 'mm2', full_name: 'Ruwan Dias', created_at: ago(900), payment_collected: true, fee_amount: 1500 }],
     handovers: st.history.map((h) => ({ id: h.id, amount: h.amount, status: h.status, requested_at: h.requested_at, decided_at: h.decided_at, voucher_no: h.voucher_no, reject_reason: null })),
   }));
+  on('GET', '/staff/customers/:id', ({ params }) => ({
+    id: params.id, name: 'Kamala Perera', phone_masked: '077****102', address: '12 Lake Road, Kandy', registered_at: ago(400),
+    memberships: [{ member_id: 'mem1', scheme_id: 'sch-open', scheme_name: 'Gold Saver', scheme_number: 'SB-1', frequency: 'monthly', status: 'active', join_order: 4, joined_at: ago(400), contributions_paid: 0, contribution_amount: 2000, agent_id: 'ag1', agent_name: 'Kasun Fernando', agent_code: 'KDY-07', due_date: new Date().toISOString().slice(0, 10), balance_due: 2000, is_late: false, arrears: 0, first_payment_pending: true }],
+    payments: [], visits: [{ id: 'v1', visited_at: ago(120), outcome: 'interested', notes: 'Will pay on Friday', staff_name: 'Kasun Fernando' }],
+  }));
+  on('GET', '/staff/visits/:id', ({ params }) => TEAM_VISITS.find((v) => v.id === params.id) ?? TEAM_VISITS[0]);
   on('GET', '/staff/registrations', () => ({ items: [] }));
   // Dev mock only: the real route /staff/report exists since P7 (it is not new in vc12).
   const fig = (sales: number, coll: number, target: number) => ({ sales_amount: sales, invoices: 4, orders: 2, on_behalf_orders: 1, orders_amount: sales / 2, members: 12, new_members: 2, sb_registered: 1, sb_fees: 1500, collections: coll, collections_waiting: 0, achieved: sales + coll, target, achievement_pct: target ? Math.round(((sales + coll) / target) * 100) : null, overdue: 1 });

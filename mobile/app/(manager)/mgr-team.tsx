@@ -8,11 +8,13 @@ import { Badge, Card, EmptyState, ErrorState, SectionHeader, SkeletonList } from
 import { LEVEL_KEY, useTeam, useVisitReport } from '@/features/staff/hooks';
 import { PerformanceBar, treeOrder } from '@/features/staff/ManagerParts';
 import { thisMonth } from '@/features/agent/month';
+import { useTheme } from '@/theme';
 
 /** Everyone below me as a tree (indented by level), with this month's achievement and visit counts. Tap a person to open their sales, collections and visits. */
 export default function ManagerTeam() {
   const { t } = useTranslation();
   const router = useRouter();
+  const theme = useTheme();
   const period = thisMonth();
   const team = useTeam(period);
   const visits = useVisitReport(period);
@@ -37,8 +39,16 @@ export default function ManagerTeam() {
           {rows.map(({ item: m, depth }) => {
             const vr = visitBy.get(m.staff_id);
             return (
-              <Pressable key={m.staff_id} accessibilityRole="button" style={{ marginLeft: Math.min(depth, 4) * 14 }} onPress={() => router.push({ pathname: '/mgr-person/[id]', params: { id: m.staff_id } })}>
+              <Pressable key={m.staff_id} accessibilityRole="button" style={{ alignSelf: 'stretch' }} onPress={() => router.push({ pathname: '/mgr-person/[id]', params: { id: m.staff_id } })}>
                 <Card radius={14} padding={12}>
+                  {/* every card has the same width and edges; the level is shown by a small marker row inside it */}
+                  {depth > 0 ? (
+                    <View style={{ flexDirection: 'row', gap: 3, marginBottom: 6 }} accessibilityElementsHidden importantForAccessibility="no">
+                      {Array.from({ length: Math.min(depth, 4) }).map((_, i) => (
+                        <View key={i} style={{ width: 14, height: 3, borderRadius: 2, backgroundColor: theme.colors.surfaceBorder }} />
+                      ))}
+                    </View>
+                  ) : null}
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <View style={{ flex: 1 }}>
                       <Text size={13} weight={700}>{m.name}</Text>

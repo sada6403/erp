@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { Pressable, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Shell';
@@ -20,7 +20,9 @@ import { useTheme } from '@/theme';
 export default function ManagerPerson() {
   const { t } = useTranslation();
   const theme = useTheme();
+  const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const openCustomer = (cid?: string | null) => { if (cid) router.push({ pathname: '/mgr-customer/[id]', params: { id: cid } }); };
   const period = thisMonth();
   const showToast = useUiStore((s) => s.showToast);
   const detail = useStaffDetail(String(id ?? ''), period);
@@ -120,7 +122,8 @@ export default function ManagerPerson() {
           {detail.data!.collections.length === 0 ? <EmptyState icon={'💰'} title={t('mgr.person.noCollections')} /> : (
             <View style={{ gap: 6 }}>
               {detail.data!.collections.map((c) => (
-                <Card key={c.id} radius={12} padding={10}>
+                <Pressable key={c.id} accessibilityRole="button" disabled={!c.customer_id} onPress={() => openCustomer(c.customer_id)}>
+                <Card radius={12} padding={10}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
                     <View style={{ flex: 1 }}>
                       <Text size={12} weight={700}>{c.member_name ?? '-'}</Text>
@@ -136,6 +139,7 @@ export default function ManagerPerson() {
                     </View>
                   </View>
                 </Card>
+                </Pressable>
               ))}
             </View>
           )}
@@ -144,11 +148,13 @@ export default function ManagerPerson() {
           {detail.data!.visits.length === 0 ? <EmptyState icon={'📍'} title={t('mgr.person.noVisits')} /> : (
             <View style={{ gap: 6 }}>
               {detail.data!.visits.map((v) => (
-                <Card key={v.id} radius={12} padding={10}>
+                <Pressable key={v.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/mgr-visit/[id]', params: { id: v.id } })}>
+                <Card radius={12} padding={10}>
                   <Text size={12} weight={700}>{v.prospect_name ?? t('mgr.person.customerVisit')}</Text>
                   <Text size={11} color="textMuted">{`${t(`sf.outcome.${v.outcome}`)} • ${formatDate(v.visited_at)} ${formatTime(v.visited_at)}${v.gps_missing ? ` • ${t('sf.visits.gpsMissing')}` : ''}`}</Text>
                   {v.address ? <Text size={11} color="textMuted">{`📍 ${v.address}`}</Text> : null}
                 </Card>
+                </Pressable>
               ))}
             </View>
           )}
@@ -177,7 +183,8 @@ export default function ManagerPerson() {
           {membersAdded.length === 0 ? <EmptyState icon={'🧑‍🤝‍🧑'} title={t('mgr.person.noMembers')} /> : (
             <View style={{ gap: 6 }}>
               {membersAdded.map((m) => (
-                <Card key={m.id} radius={12} padding={10}>
+                <Pressable key={m.id} accessibilityRole="button" disabled={!m.customer_id} onPress={() => openCustomer(m.customer_id)}>
+                <Card radius={12} padding={10}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                     <View style={{ flex: 1 }}>
                       <Text size={12} weight={700}>{m.full_name}</Text>
@@ -186,6 +193,7 @@ export default function ManagerPerson() {
                     <Badge label={t(m.payment_collected ? 'mgr.person.paid' : 'mgr.person.unpaid')} bg={m.payment_collected ? 'successBg' : 'errorBg'} fg={m.payment_collected ? 'success' : 'error'} />
                   </View>
                 </Card>
+                </Pressable>
               ))}
             </View>
           )}

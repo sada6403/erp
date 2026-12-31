@@ -208,7 +208,8 @@ export function RoleTabBar({ role }: { role: NavRole }) {
             accessibilityState={{ selected: active }}
             onPress={() => router.navigate(item.href as never)}
             style={{
-              width: tabWidth,
+              flex: 1,
+              maxWidth: tabWidth,
               minHeight: 48,
               borderRadius: radii.control,
               alignItems: 'center',
@@ -217,8 +218,9 @@ export function RoleTabBar({ role }: { role: NavRole }) {
               backgroundColor: active ? theme.colors.goldBg2 : theme.colors.transparent,
             }}
           >
-            <View>
-              <Text size={22}>{item.icon}</Text>
+            {/* a fixed icon box so every emoji sits on the same centre line */}
+            <View style={{ width: 30, height: 28, alignItems: 'center', justifyContent: 'center' }}>
+              <Text size={22} style={{ textAlign: 'center' }}>{item.icon}</Text>
               {item.key === 'cart' && count > 0 ? (
                 <View style={{ position: 'absolute', top: -4, right: -8, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: theme.colors.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2 }}>
                   <Text size={9} weight={800} color="white">

@@ -195,6 +195,15 @@ Branch `feature/vc12` (on top of `launch/v1.1-ux`). Nothing here is deployed, pu
 - **Customers added before this (scheme-less):** they had no member row, so they never showed in the list. They now appear first in Members as "No scheme yet" with a "Choose scheme" action (`POST /agent/members/assign-scheme`: same checks, same commission; no new SMS because their login was already sent).
 - **Managers:** new Schemes tab (`GET /staff/schemes`): every open scheme plus assigned schemes that have an agent inside the manager's own team, with seats and commission.
 
+## 6f. vc16 (1.1.0, versionCode 16) + POS 2.15.0: manager detail views, winner video, reminders, activate-with-assignment (NOT deployed, NOT published)
+- Manager app: Team cards share one width (the level is a small marker row, no ragged indent); bottom-tab icons sit on one centre line. Tap a customer, an agent or a visit/reminder to open a full detail screen (`mgr-customer/[id]` from `GET /staff/customers/[id]`, `mgr-visit/[id]` from `GET /staff/visits/[id]`). A manager never sees the NIC.
+- Agent registrations: every field is kept (NIC number, address, notes) and shows in POS Customers -> History -> "Registered by an agent" (Super Admin only), with the NIC photos. Photos are shrunk to at most 1 MB on the phone (`expo-image-manipulator`) and again on the server.
+- Winners: the POS announce screen has an optional video link (http/https). It shows to every customer of the scheme in the app. Announcing sends an in-app notification to the scheme's customers, an SMS (event `sb_winner_announced`, off until enabled) and an in-app notice to the agents and managers above them.
+- Payment reminders: monthly and weekly due steps are now one day before and on the due day (customers: app + SMS; agents: one daily digest). Pending schemes are included, so a first payment that was never made shows at once. POS Payment Reminders / Outstanding now list every unpaid cycle, not only the current one. The POS no longer messages customers itself (the cloud engine is the single sender).
+- Schemes: the template stays in Scheme Catalog. A new scheme is created without an assignment; **Activate** under Running Schemes asks Open or Assigned (one or more agents) and goes live in one step (`chits:activate`). Open = every agent of every branch can add customers and sees it.
+- Deploy notes: additive columns only (`winner_announcements.video_url`, `customers.nic/notes`, `smartbuy_registrations.nic_number/address`). The reminder engine has no scheduler yet: call `/cron/sms-reminders` hourly (or enable the in-process runner) after Moni says go.
+- NIC is now stored as typed in the cloud customer / registration rows (Moni's explicit request); the join-request 30-day NIC wipe is unchanged.
+
 ## 7. SMS events to enable (POS -> App Control -> SMS), in this order
 
 1. `customer_invite` (login text when an agent registers a customer)

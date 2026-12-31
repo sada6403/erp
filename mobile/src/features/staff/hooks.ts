@@ -47,6 +47,26 @@ export function useStaffDetail(staffId: string, period: string) {
   });
 }
 
+/** One customer inside my scope (never the NIC); the server answers 404 for anyone outside my team. */
+export function useStaffCustomer(id: string) {
+  return useQuery({
+    queryKey: qk.agent.staffCustomer(id),
+    queryFn: () => staffApi.customer(id),
+    enabled: !!id,
+    retry: (count, err) => toAppError(err).status !== 404 && count < 1,
+  });
+}
+
+/** One field visit / follow-up reminder of my team. */
+export function useStaffVisit(id: string) {
+  return useQuery({
+    queryKey: qk.agent.staffVisit(id),
+    queryFn: () => staffApi.visit(id),
+    enabled: !!id,
+    retry: (count, err) => toAppError(err).status !== 404 && count < 1,
+  });
+}
+
 /** Staff & sales report for my scope (the server decides who is in it: office staff everyone, a manager their team). */
 export function useStaffReport(range: ReportPreset, groupBy: ReportGroupBy) {
   const enabled = useSessionStore(selectHasRole('agent'));

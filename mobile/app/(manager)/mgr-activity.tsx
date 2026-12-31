@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Button } from '@/components/Button';
 import { useTranslation } from 'react-i18next';
@@ -65,13 +65,15 @@ export default function ManagerActivity() {
           ) : (
             <View style={{ gap: 8 }}>
               {rows.map((s) => (
-                <Card key={s.staff_id} radius={14} padding={12}>
+                <Pressable key={s.staff_id} accessibilityRole="button" onPress={() => router.push({ pathname: '/mgr-person/[id]', params: { id: s.staff_id } })}>
+                <Card radius={14} padding={12}>
                   <Text size={13} weight={700}>{s.name}</Text>
                   <Text size={11} color="textMuted">{[levelOf(s.level), s.code, s.branch_name].filter(Boolean).join(' • ')}</Text>
                   <Text size={12} style={{ marginTop: 6 }}>{`${t('mgr.act.sales')} ${formatRs(s.sales_amount, { decimals: 0 })} • ${t('mgr.act.orders')} ${s.orders}${s.on_behalf_orders ? ` (${t('mgr.act.forCustomers', { n: s.on_behalf_orders })})` : ''}`}</Text>
                   <Text size={12}>{`${t('mgr.act.collected')} ${formatRs(s.collections, { decimals: 0 })}${s.collections_waiting ? ` (+${formatRs(s.collections_waiting, { decimals: 0 })} ${t('mgr.act.waiting')})` : ''} • ${t('mgr.act.members')} ${s.members}${s.sb_registered ? ` • ${t('mgr.act.sbSignups')} ${s.sb_registered} (${formatRs(s.sb_fees, { decimals: 0 })} ${t('mgr.act.sbFees')})` : ''}`}</Text>
                   <Text size={12} color={s.overdue ? 'error' : 'textMuted'}>{`${s.target > 0 ? `${t('mgr.act.target')} ${formatRs(s.target, { decimals: 0 })} • ${t('mgr.act.achieved')} ${formatRs(s.achieved, { decimals: 0 })}${s.achievement_pct != null ? ` (${s.achievement_pct}%)` : ''} • ` : ''}${t('mgr.act.overdue')} ${s.overdue}`}</Text>
                 </Card>
+                </Pressable>
               ))}
             </View>
           )}
@@ -81,11 +83,13 @@ export default function ManagerActivity() {
           ) : (
             <View style={{ gap: 8 }}>
               {regs.data?.items.map((r) => (
-                <Card key={r.id} radius={14} padding={12}>
+                <Pressable key={r.id} accessibilityRole="button" disabled={!r.customer_id} onPress={() => router.push({ pathname: '/mgr-customer/[id]', params: { id: r.customer_id as string } })}>
+                <Card radius={14} padding={12}>
                   <Text size={13} weight={700}>{r.customer_name}</Text>
                   <Text size={11} color="textMuted">{`${r.agent_name} • ${r.scheme_name} • ${formatRs(r.fee_amount, { decimals: 0 })} • ${r.receipt_number}`}</Text>
                   {r.notes ? <Text size={12} style={{ marginTop: 4 }}>{`${t('mgr.act.notes')}: ${r.notes}`}</Text> : null}
                 </Card>
+                </Pressable>
               ))}
             </View>
           )}

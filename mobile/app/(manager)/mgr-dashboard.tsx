@@ -52,8 +52,8 @@ export default function ManagerDashboard() {
 
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <View style={{ flex: 1 }}><MetricCard value={String(officers)} label={t('mgr.dash.officers')} /></View>
-        <View style={{ flex: 1 }}><MetricCard value={String(v.total)} label={t('mgr.dash.visits')} /></View>
-        <View style={{ flex: 1 }}><MetricCard value={`${v.done}/${v.due}`} label={t('mgr.dash.followUps')} /></View>
+        <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => router.push('/mgr-visits' as never)}><MetricCard value={String(v.total)} label={t('mgr.dash.visits')} /></Pressable>
+        <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => router.push('/mgr-visits' as never)}><MetricCard value={`${v.done}/${v.due}`} label={t('mgr.dash.followUps')} /></Pressable>
       </View>
 
       <SectionHeader icon={'👥'} title={t('mgr.dash.direct')} />

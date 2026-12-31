@@ -97,6 +97,7 @@ import type {
   StaffDashboardResponse,
   StaffDetailResponse,
   StaffTeamResponse,
+  TeamVisitDto,
   TeamVisitsResponse,
   VisitReportResponse,
   VisitsTodayResponse,
@@ -104,6 +105,7 @@ import type {
 import type { MyWinnersResponse } from '@contracts/winners';
 import type { ReportGroupBy, ReportPreset, StaffReportResponse } from '@contracts/staffReport';
 import type { StaffSchemesResponse } from '@contracts/staffSchemes';
+import type { StaffCustomerDto } from '@contracts/staffCustomer';
 import type { AgentBillDto } from './localTypes';
 import type { ProxyOrderRequest, ProxyOrdersResponse, ProxySessionDto, ProxyVerifyRequest } from '@contracts/agent';
 import { getClient } from './instance';
@@ -236,6 +238,8 @@ export const staffApi = {
   createVisit: (body: CreateVisitRequest) => post<CreateVisitResponse>('/visits', body, { 'Idempotency-Key': body.client_event_id }),
   teamVisits: (range: ReportPreset, staffId?: string) => get<TeamVisitsResponse>('/staff/visits', { range, ...(staffId ? { staff_id: staffId } : {}) }),
   visitReport: (period?: string) => get<VisitReportResponse>('/visits/report', { period }),
+  customer: (id: string) => get<StaffCustomerDto>(`/staff/customers/${encodeURIComponent(id)}`),
+  visit: (id: string) => get<TeamVisitDto>(`/staff/visits/${encodeURIComponent(id)}`),
   detail: (staffId: string, period?: string) => get<StaffDetailResponse>(`/staff/${encodeURIComponent(staffId)}/detail`, { period }),
   report: (range: ReportPreset, groupBy: ReportGroupBy) => get<StaffReportResponse>('/staff/report', { range, group_by: groupBy }),
   registrations: (range: ReportPreset) => get<StaffRegistrationsResponse>('/staff/registrations', { range }),

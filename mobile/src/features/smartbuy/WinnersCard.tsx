@@ -1,5 +1,5 @@
 import React from 'react';
-import { View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { WinnerAnnouncementDto } from '@contracts/winners';
 import { Text } from '@/components/Text';
@@ -13,6 +13,11 @@ const useStyles = makeStyles((t) => ({
   mine: { borderColor: t.colors.primary, backgroundColor: t.colors.successBg },
   row: { gap: 2 },
 }));
+
+/** Pure: only an http(s) link may be opened from an announcement. */
+export function safeVideoUrl(u: string | null | undefined): string | null {
+  return u && /^https?:\/\/\S+$/i.test(u) ? u : null;
+}
 
 /** Pure: what the winner's own line says about the award (credited to the wallet, or waiting for approval). */
 export function awardLineKey(w: Pick<WinnerAnnouncementDto, 'is_me' | 'award_amount' | 'credited'>): 'winners.awardCredited' | 'winners.awardPending' | null {
@@ -38,6 +43,11 @@ export function WinnersCard() {
             <Text size={fontScale.s11} color="textMuted">
               {`${t('winners.announcedFor', { scheme: w.scheme_name, cycle: w.cycle_no })}${w.announced_at ? ` · ${formatDate(w.announced_at)}` : ''}`}
             </Text>
+            {safeVideoUrl(w.video_url) ? (
+              <Pressable accessibilityRole="link" accessibilityLabel={t('winners.watchVideo')} hitSlop={8} onPress={() => void Linking.openURL(safeVideoUrl(w.video_url) as string)}>
+                <Text size={fontScale.s12} weight={700} color="primary">{`▶ ${t('winners.watchVideo')}`}</Text>
+              </Pressable>
+            ) : null}
             {line ? <Text size={fontScale.s12} weight={700} color={w.credited ? 'success' : 'textMuted'}>{t(line, { amount: formatRs(w.award_amount as number).replace(/^Rs\s?/, '') })}</Text> : null}
           </View>
         );
