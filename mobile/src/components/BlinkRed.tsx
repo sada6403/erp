@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { radii, useTheme } from '@/theme';
 
@@ -8,7 +8,7 @@ import { radii, useTheme } from '@/theme';
  */
 export function BlinkRed({ active, children, style, testID }: { active: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle>; testID?: string }) {
   const theme = useTheme();
-  const pulse = useRef(new Animated.Value(0)).current;
+  const [pulse] = useState(() => new Animated.Value(0));
   const [still, setStill] = useState(false);
   useEffect(() => {
     let live = true;
