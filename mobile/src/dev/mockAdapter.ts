@@ -10,6 +10,7 @@ import type { CreateOrderRequest, OrderDto, OrderItemDto, QuoteLineDto, QuoteReq
 import type { AgentDeliveryDto } from '@contracts/agent';
 import type { NotificationDto, NotificationSettingsDto } from '@contracts/notifications';
 import { sha256Hex } from '@/lib/sha256';
+import { registerV12 } from './mockV12';
 import { BANNERS, BRANCHES, CATEGORIES, PRODUCTS, productDetail } from './mockData';
 import {
   DEMO_ADDRESSES, DEMO_AGENT, DEMO_AGENT_MEMBERS, DEMO_AGENT_STATS, DEMO_COMMISSION, DEMO_COUPON, DEMO_DELIVERIES, DEMO_DELIVERY_FEE, DEMO_DRAWS,
@@ -23,11 +24,11 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function userFor(identifier: string): AuthUser {
   const id = identifier.trim().toUpperCase();
-  const agent = id.startsWith('NP-AG') || id.includes('AGENT');
+  const agent = id.startsWith('NP-AG') || id.includes('AGENT') || id.includes('MANAGER');
   const member = id.startsWith('NP-1') || id.includes('MEMBER');
   return {
     id: agent ? 'u-agent' : member ? 'u-member' : DEMO_USER.id,
-    name: agent ? DEMO_AGENT.name : DEMO_USER.name,
+    name: id.includes('MANAGER') ? 'Dilani Wickramasinghe (manager)' : agent ? DEMO_AGENT.name : DEMO_USER.name,
     phone: agent ? DEMO_AGENT.phone : DEMO_USER.phone,
     email: null,
     email_verified: false,
@@ -303,11 +304,13 @@ on('GET', '/agent/dashboard', () => {
   };
 });
 on('GET', '/agent/schemes', () => ({ items: [] }));
+registerV12(on, HttpError, () => db.user?.name ?? null);
 on('GET', '/agent/members', () => ({
   items: DEMO_AGENT_MEMBERS.map((m) => ({
     member_id: m.member_id, customer_name: m.customer_name, phone_masked: `${m.phone} - ${m.area}`, scheme_id: m.scheme_id, scheme_name: m.scheme_name,
     contributions_paid: m.contributions_paid, status: m.paid ? 'paid_cycle_7' : 'due_cycle_7', won_cycle_no: null, weekly_amount: m.weekly,
-  })),
+    unpaid_due: !m.paid, first_payment_pending: m.member_id === 'm3',
+  })).concat([{ member_id: 'm3', customer_name: 'Kamala Perera', phone_masked: '077 *** 4412', scheme_id: 's1', scheme_name: 'Mahogany & Teak Scheme', contributions_paid: 0, status: 'first_payment_pending', won_cycle_no: null, weekly_amount: 1500, unpaid_due: true, first_payment_pending: true } as never]),
   next_cursor: null,
 }));
 /** Mock-only: agent records a cash collection for a member (demo: Nimal Bandara Rs 1,000). */
