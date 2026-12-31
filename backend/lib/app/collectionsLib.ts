@@ -2,6 +2,7 @@
 // 'pending_verification' (method cash, collected_by_agent_id = the caller); the branch approves or rejects it in the POS with the
 // existing chits:contributions:verify path, which is the single authority for member totals, credit and late fees.
 // Due / late-fee figures here are a display port (collectionMath.ts) of the POS functions.
+import { cashPosition } from './handoverLib'
 import { randomUUID } from 'crypto'
 import type { AppCompany, AppUserCtx } from './context'
 import { colomboDayRange } from './staffLib'
@@ -243,12 +244,13 @@ export async function collectionsToday(company: AppCompany, agentId: string): Pr
        (SELECT COALESCE(SUM(amount),0) FROM agent_remittances WHERE agent_id = ?) AS remitted,
        (SELECT COALESCE(MAX(receipt_seq),0) FROM app_collections WHERE agent_id = ?) AS last_seq`, [agentId, agentId, agentId, agentId])
   const h = hold.rows[0] ?? {}
+  const pos = await cashPosition(company, agentId) // v1.2: the same cash figures as the Earnings page
   return {
     items,
     summary: {
       count: items.filter(i => i.status !== 'rejected').length, total: round2(items.filter(i => i.status !== 'rejected').reduce((a, i) => a + i.amount, 0)),
       pending_total: sum('pending_verification'), approved_total: sum('approved'), rejected_total: sum('rejected'),
-      cash_in_hand: round2(Math.max(0, Number(h.collected) - Number(h.remitted))), pending_remittance: round2(Number(h.pending) || 0),
+      cash_in_hand: pos.collected_total, pending_remittance: pos.pending_handover,
     },
     last_receipt_seq: Number(h.last_seq) || 0,
   }

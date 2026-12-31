@@ -1,6 +1,7 @@
 import type { AgentBillDto } from '@/api/localTypes';
 import type { LocalReceipt } from '@/store/collectionStore';
 import type { RegistrationReceipt } from '@contracts/memberRegistration';
+import type { HandoverVoucherDto } from '@contracts/cash';
 import { formatQty } from '@/lib/money';
 import { colomboParts } from '@/lib/format';
 
@@ -117,6 +118,28 @@ export function buildMembershipReceiptText(r: RegistrationReceipt, company?: { t
   if (r.fee_amount > 0) out.push(amountRow('First contribution', rs(r.fee_amount)), amountRow('Paid in cash', rs(r.fee_amount)), EQ, center('PAID - CASH RECEIVED'));
   else out.push(amountRow('First contribution', rs(0)), EQ, center('NO FIRST PAYMENT DUE'));
   out.push(...wrapName(`Thank you for choosing ${r.company_name || 'us'}!`, RECEIPT_WIDTH).map((l) => center(l)), EQ);
+  return out.join('\n');
+}
+
+/** Thermal voucher for an accepted cash handover: who handed over how much to whom, and who it was collected from. Printed text is English. */
+export function buildHandoverVoucherText(v: HandoverVoucherDto, company?: { tin?: string | null; phone?: string | null } | null): string {
+  const out: string[] = [EQ, center((v.company_name || 'VOUCHER').toUpperCase())];
+  const branch = [v.branch_name, company?.phone ? `Tel: ${company.phone}` : null].filter(Boolean).join(' • ');
+  if (branch) out.push(center(branch));
+  out.push(EQ, center('CASH HANDOVER VOUCHER'), DASH);
+  out.push(`Voucher No: ${v.voucher_no}`);
+  if (v.accepted_at) out.push(`Accepted  : ${stamp(v.accepted_at)}`);
+  out.push(`From      : ${v.agent_name}${v.agent_code ? ` (${v.agent_code})` : ''}`);
+  if (v.manager_name) out.push(`Received  : ${v.manager_name}`);
+  out.push(DASH, 'Collected from:');
+  for (const i of v.items) {
+    out.push(...wrapName(i.customer_name, 19).map((l, k) => (k === 0 ? `${l}`.padEnd(20) : l)).map((l, k) => (k === 0 ? `${l}${rs(i.amount)}` : `  ${l}`)));
+    out.push(`  ${i.source === 'cod' ? 'COD' : 'Smart Buy'}${i.reference ? ` ${i.reference}` : ''}${i.collected_at ? ` • ${stamp(i.collected_at)}` : ''}`);
+  }
+  out.push(DASH);
+  if (v.sb_amount > 0) out.push(totalRow('Smart Buy cash', rs(v.sb_amount)));
+  if (v.cod_amount > 0) out.push(totalRow('COD cash', rs(v.cod_amount)));
+  out.push(EQ, totalRow('TOTAL HANDED OVER', rs(v.amount)), EQ, center('RECEIVED - THANK YOU'), EQ);
   return out.join('\n');
 }
 

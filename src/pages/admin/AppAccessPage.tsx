@@ -206,7 +206,7 @@ export default function AppAccessPage() {
     </>}
 
     {tab === 'features' && scope.global && <FeatureGridPanel />}
-    {tab === 'import' && scope.global && <StaffImportPanel onChanged={load} />}
+    {tab === 'import' && scope.global && <StaffImportPanel onChanged={load} branches={branches} />}
     {loginCounts && <LoginResultDialog counts={loginCounts} onClose={() => setLoginCounts(null)} />}
 
     {featureFor && featureFor.app && <PersonFeatures userId={featureFor.app.user_id} name={featureFor.name} onClose={() => setFeatureFor(null)} />}

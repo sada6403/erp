@@ -13,9 +13,12 @@ import { errorMessage } from '@/lib/errors';
 import { useUiStore } from '@/store/uiStore';
 import { useOutboxStore } from '@/store/outboxStore';
 import { useCollectionStore, type LocalReceipt } from '@/store/collectionStore';
-import { useAgentMembers } from '@/features/agent/hooks';
+import { useAgentMembers, useFirstPayment } from '@/features/agent/hooks';
+import { BlinkRed } from '@/components/BlinkRed';
+import { uuid } from '@/store/outboxStore';
+import type { RegistrationReceipt } from '@contracts/memberRegistration';
 import { ReceiptModal } from '@/features/agent/components';
-import { buildCollectionText } from '@/features/agent/receipt';
+import { buildCollectionText, buildMembershipReceiptText } from '@/features/agent/receipt';
 import { useCollectionsToday, useLogCollection } from '@/features/collections/hooks';
 import { useCompany, useFeature } from '@/features/common/hooks';
 import type { MemberView } from '@/features/agent/types';
@@ -40,6 +43,10 @@ export default function MembersScreen() {
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState<LocalReceipt | null>(null);
+  const firstPay = useFirstPayment();
+  const [firstOpen, setFirstOpen] = useState<string | null>(null); // member whose first-payment confirmation is open
+  const [firstAttempt, setFirstAttempt] = useState(() => uuid()); // one id per attempt: a retry never records the payment twice
+  const [firstReceipt, setFirstReceipt] = useState<RegistrationReceipt | null>(null);
   const items = data?.items ?? [];
 
   // Receipts taken on this phone today that the server list does not hold yet (offline) are shown too.
@@ -80,6 +87,17 @@ export default function MembersScreen() {
     }
   };
 
+  const createFirstPayment = async (m: MemberView) => {
+    const amount = m.collection?.installment_amount ?? 0;
+    try {
+      const res = await firstPay.mutateAsync({ memberId: m.member_id, body: { client_event_id: firstAttempt, fee_amount: amount } });
+      setFirstOpen(null); setFirstAttempt(uuid()); setFirstReceipt(res.receipt);
+      showToast(t('firstPay.done'));
+    } catch (e) {
+      showToast(errorMessage(e, t));
+    }
+  };
+
   const row = (label: string, value: string, warn = false) => (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }}>
       <Text size={11} color="textMuted">{label}</Text>
@@ -93,8 +111,7 @@ export default function MembersScreen() {
         <Text size={18} weight={800}>{t('members.title')}</Text>
         <Text size={12} color="textMuted" style={{ marginTop: 3, marginBottom: 2 }}>{t('members.sub')}</Text>
       </View>
-      {canAddMember ? <Button label={t('reg.add')} icon={'🧾'} variant="primaryBlock" fullWidth onPress={() => router.push('/register-customer')} /> : null}
-      {canAddMember ? <Button label={t('joinReq.add')} icon={'➕'} variant="secondaryBlock" fullWidth onPress={() => router.push('/add-member')} /> : null}
+      {canAddMember ? <Button label={t('joinReq.add')} icon={'➕'} variant="primaryBlock" fullWidth onPress={() => router.push('/add-member')} /> : null}
 
       <Card radius={16} padding={14}>
         <Text size={11} weight={700} color="textMuted">{t('collect.todayTitle')}</Text>
@@ -133,11 +150,11 @@ export default function MembersScreen() {
             const c = m.collection;
             const phone = m.phone_masked?.replace(' - ', ' • ');
             return (
-              <View key={m.member_id} style={{ backgroundColor: theme.colors.surface, borderRadius: radii.lg, borderWidth: 1, borderColor: theme.colors.surfaceBorder, padding: 14 }}>
+              <BlinkRed key={m.member_id} active={!!m.unpaid_due} testID={m.unpaid_due ? `unpaid-${m.member_id}` : undefined} style={{ backgroundColor: theme.colors.surface, borderWidth: m.unpaid_due ? 2 : 1, borderColor: m.unpaid_due ? theme.colors.error : theme.colors.surfaceBorder, padding: 14 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <Text size={13} weight={700} style={{ flex: 1 }}>{m.customer_name}</Text>
-                  <View style={{ backgroundColor: tg.ok ? theme.colors.successBg : theme.colors.warningBg, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radii.sm }}>
-                    <Text size={10} weight={800} color={tg.ok ? 'success' : 'warning'}>{tg.label}</Text>
+                  <View style={{ backgroundColor: m.unpaid_due ? theme.colors.errorBg : tg.ok ? theme.colors.successBg : theme.colors.warningBg, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radii.sm }}>
+                    <Text size={10} weight={800} color={m.unpaid_due ? 'error' : tg.ok ? 'success' : 'warning'}>{m.unpaid_due ? t('firstPay.unpaid') : tg.label}</Text>
                   </View>
                 </View>
                 <Text size={11} color="textMuted" style={{ marginVertical: 2 }}>{`${m.scheme_name} • ${t('schemes.paid')} ${formatRs(m.contributions_paid)}`}</Text>
@@ -154,7 +171,18 @@ export default function MembersScreen() {
                     {row(t('collect.lastPayment'), c.last_payment_at ? `${formatRs(c.last_payment_amount ?? 0, { decimals: 2 })} • ${formatDate(c.last_payment_at)}` : t('collect.none'))}
                   </View>
                 ) : null}
-                {c && c.collectable > 0 && open !== m.member_id ? (
+                {m.first_payment_pending && c && firstOpen !== m.member_id ? (
+                  <Button label={t('firstPay.button')} icon={'🧾'} variant="primarySm" fullWidth onPress={() => setFirstOpen(m.member_id)} style={{ marginTop: 8 }} />
+                ) : null}
+                {m.first_payment_pending && c && firstOpen === m.member_id ? (
+                  <View style={{ marginTop: 10, gap: 8 }}>
+                    <Text size={13} weight={800}>{t('firstPay.title')}</Text>
+                    <Text size={12} color="textMuted">{t('firstPay.note', { amount: formatRs(c.installment_amount, { decimals: 0 }) })}</Text>
+                    <Button label={t('firstPay.confirm', { amount: formatRs(c.installment_amount, { decimals: 0 }) })} variant="primaryBlock" fullWidth loading={firstPay.isPending} onPress={() => void createFirstPayment(m)} />
+                    <Button label={t('common.cancel')} variant="secondaryBlock" fullWidth disabled={firstPay.isPending} onPress={() => setFirstOpen(null)} />
+                  </View>
+                ) : null}
+                {c && c.collectable > 0 && open !== m.member_id && !m.first_payment_pending ? (
                   <Button label={t('collect.collect')} icon={'💵'} variant="primarySm" fullWidth onPress={() => start(m)} style={{ marginTop: 8 }} />
                 ) : null}
                 {c && open === m.member_id ? (
@@ -166,11 +194,12 @@ export default function MembersScreen() {
                     </View>
                   </View>
                 ) : null}
-              </View>
+              </BlinkRed>
             );
           })}
         </View>
       )}
+      <ReceiptModal visible={!!firstReceipt} text={firstReceipt ? buildMembershipReceiptText(firstReceipt, company) : ''} onClose={() => setFirstReceipt(null)} />
       <ReceiptModal visible={!!shown} text={shown ? buildCollectionText(shown, company) : ''} onClose={() => setShown(null)} />
     </Screen>
   );

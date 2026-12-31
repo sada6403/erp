@@ -11,13 +11,11 @@ import { PerformanceBar } from '@/features/staff/ManagerParts';
 import { formatRs } from '@/lib/money';
 import { useSessionStore } from '@/store/sessionStore';
 
-/** Me: my own figures, what my scope covers, and the switch to the field-officer tabs for someone who is both. */
+/** Me: my own figures and what my scope covers. (v1.2: no switch to the field-officer tabs: a manager works in the management layout.) */
 export default function ManagerMe() {
   const { t } = useTranslation();
   const router = useRouter();
   const user = useSessionStore((s) => s.user);
-  const setFieldView = useSessionStore((s) => s.setFieldView);
-  const setActiveRole = useSessionStore((s) => s.setActiveRole);
   const dash = useStaffDashboard();
 
   return (
@@ -38,16 +36,6 @@ export default function ManagerMe() {
         <Text size={12} color="textMuted" lineHeightRatio={1.4} style={{ marginTop: 4 }}>{t('mgr.me.scopeBody')}</Text>
       </Card>
       <View style={{ gap: 8 }}>
-        <Button
-          label={t('mgr.me.fieldView')}
-          variant="secondaryBlock"
-          fullWidth
-          onPress={() => {
-            setFieldView(true);
-            setActiveRole('agent');
-            router.replace('/deliveries');
-          }}
-        />
         <Button label={t('mgr.me.settings')} variant="primaryBlock" fullWidth onPress={() => router.push('/settings')} />
       </View>
     </Screen>

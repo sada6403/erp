@@ -49,6 +49,7 @@ describe('M2: forgot password', () => {
   it('a branch-notified answer (no verified email) shows a lasting confirmation, an emailed code opens the code step', () => {
     expect(forgotOutcome({ method: 'pos_request', message: 'x' }).kind).toBe('branch');
     expect(forgotOutcome({ method: 'email_code', message: 'x' }).kind).toBe('email_code');
+    expect(forgotOutcome({ method: 'sms_code', message: 'x' }).kind).toBe('sms_code');
   });
   it('a blank identifier is an inline error, never a silent no-op', () => {
     expect(forgotIdentifierError('   ')).toBe('validation.identifierRequired');
@@ -109,7 +110,7 @@ describe('M5: checkout says exactly what is missing', () => {
   });
 });
 
-describe('A1: the register-customer form is a saved draft', () => {
+describe('A1: the (retired) register-customer draft store still works and is wiped on logout', () => {
   beforeEach(() => useRegistrationDraft.getState().clear());
   it('typing is kept (the screen can unmount and remount) and clear() starts a fresh attempt id', () => {
     const first = useRegistrationDraft.getState().eventId;
@@ -135,10 +136,5 @@ describe('A1: the register-customer form is a saved draft', () => {
     expect(draftExpired(now - DRAFT_TTL_MS - 1000, now)).toBe(true);
     expect(draftExpired(now - 1000, now)).toBe(false);
     expect(read('src/features/auth/session.ts')).toContain('useRegistrationDraft.getState().clear()');
-  });
-  it('the screen reads its fields from the draft, not from component state', () => {
-    const src = read('app/(agent)/register-customer.tsx');
-    expect(src).toContain('useRegistrationDraft()');
-    expect(src).not.toMatch(/useState\(''\)/);
   });
 });

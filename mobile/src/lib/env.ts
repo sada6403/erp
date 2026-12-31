@@ -7,6 +7,7 @@ interface Extra {
   apiBaseUrlDevice?: string;
   appKey?: string;
   useMocks?: boolean;
+  inviteOnly?: boolean;
   androidPackage?: string;
 }
 
@@ -26,6 +27,8 @@ export const ENV = {
   appEnv: extra.appEnv ?? 'development',
   apiBaseUrl: baseUrl.replace(/\/+$/, ''),
   appKey: extra.appKey ?? '',
+  /** Build default for invite-only launch; /status.invite_only overrides it (see useInviteOnly). */
+  inviteOnly: extra.inviteOnly ?? true,
   androidPackage: extra.androidPackage ?? 'com.naturalplantation.app.dev',
   /** Mocks are only ever honoured in __DEV__ builds. */
   useMocks: __DEV__ && extra.useMocks === true,

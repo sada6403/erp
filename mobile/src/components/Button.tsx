@@ -28,7 +28,7 @@ interface Spec {
   weight: FontWeight;
   padH: number;
   padV: number;
-  bg: 'primary' | 'container' | 'accent' | 'surfaceSubtle' | 'errorBg' | 'goldDark' | 'whatsapp' | 'transparent';
+  bg: 'primary' | 'container' | 'accent' | 'surface' | 'surfaceSubtle' | 'errorBg' | 'goldDark' | 'whatsapp' | 'transparent';
   fg: 'white' | 'primary' | 'accentText' | 'textMain' | 'error' | 'textMuted';
   border?: 'primary' | 'surfaceBorder' | 'errorBorder' | 'errorBorderSoft';
   gap?: number;
@@ -36,13 +36,14 @@ interface Spec {
 }
 
 const SPECS: Record<ButtonVariant, Spec> = {
-  primaryBlock: { minHeight: 48, radius: radii.input, size: 13, weight: 800, padH: 12, padV: 12, bg: 'primary', fg: 'white' },
-  loginBlock: { minHeight: 48, radius: radii.input, size: 14, weight: 800, padH: 12, padV: 12, bg: 'primary', fg: 'white' },
-  secondaryBlock: { minHeight: 44, radius: radii.input, size: 12, weight: 800, padH: 10, padV: 10, bg: 'container', fg: 'primary', border: 'primary' },
+  // launch design: the main call to action is a full-width bold amber button; secondary actions are white outlined cards
+  primaryBlock: { minHeight: 54, radius: radii.control, size: 16, weight: 800, padH: 16, padV: 14, bg: 'accent', fg: 'accentText', gap: 8, shadow: true },
+  loginBlock: { minHeight: 54, radius: radii.control, size: 16, weight: 800, padH: 16, padV: 14, bg: 'accent', fg: 'accentText', gap: 8, shadow: true },
+  secondaryBlock: { minHeight: 50, radius: radii.control, size: 15, weight: 800, padH: 14, padV: 12, bg: 'surface', fg: 'textMain', border: 'surfaceBorder', gap: 8 },
   primarySm: { minHeight: 38, radius: radii.chip, size: 12, weight: 800, padH: 16, padV: 8, bg: 'accent', fg: 'accentText' },
   secondarySm: { minHeight: 38, radius: radii.chip, size: 12, weight: 700, padH: 14, padV: 8, bg: 'surfaceSubtle', fg: 'textMain', border: 'surfaceBorder' },
   accentSm: { minHeight: 40, radius: radii.chip, size: 12, weight: 800, padH: 16, padV: 10, bg: 'accent', fg: 'accentText' },
-  checkout: { minHeight: 48, radius: radii.control, size: 14, weight: 800, padH: 18, padV: 12, bg: 'primary', fg: 'white', shadow: true, gap: 8 },
+  checkout: { minHeight: 54, radius: radii.control, size: 16, weight: 800, padH: 18, padV: 14, bg: 'accent', fg: 'accentText', shadow: true, gap: 8 },
   link: { minHeight: 0, radius: 0, size: 12, weight: 600, padH: 0, padV: 0, bg: 'transparent', fg: 'textMuted' },
   addCart: { minHeight: 38, radius: radii.chip, size: 12, weight: 700, padH: 8, padV: 8, bg: 'container', fg: 'primary', border: 'primary', gap: 4 },
   logout: { minHeight: 44, radius: radii.input, size: 13, weight: 700, padH: 12, padV: 0, bg: 'errorBg', fg: 'error', border: 'errorBorderSoft' },

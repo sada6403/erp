@@ -58,6 +58,8 @@ export interface VisitDto {
   follow_up_at: string | null
   notes: string | null
   client_event_id: string
+  address: string | null
+  accuracy_m: number | null
 }
 
 export interface CreateVisitRequest {
@@ -72,6 +74,21 @@ export interface CreateVisitRequest {
   reason?: string
   follow_up_at?: string
   notes?: string
+  address?: string
+  accuracy_m?: number
+}
+/** v1.2: a visit in a team / admin list (who made it, where, with whom). */
+export interface TeamVisitDto extends VisitDto {
+  staff_name: string
+  staff_code: string | null
+  branch_id: string | null
+  branch_name: string | null
+  customer_name: string | null
+}
+export interface TeamVisitsResponse {
+  range: { from_day: string; to_day: string }
+  items: TeamVisitDto[]
+  total: number
 }
 export interface CreateVisitResponse {
   visit: VisitDto
@@ -117,4 +134,11 @@ export interface StaffDetailResponse {
   sales: StaffDetailSaleDto[]
   collections: StaffDetailCollectionDto[]
   visits: VisitDto[]
+  /** v1.2: the rest of their month */
+  deliveries: StaffDetailDeliveryDto[]
+  members_added: StaffDetailMemberDto[]
+  handovers: StaffDetailHandoverDto[]
 }
+export interface StaffDetailDeliveryDto { id: string; order_number: string; customer_name: string | null; status: string; delivered_at: string | null; total: number; cod_cash: number }
+export interface StaffDetailMemberDto { id: string; full_name: string; created_at: string | null; payment_collected: boolean; fee_amount: number }
+export interface StaffDetailHandoverDto { id: string; amount: number; status: 'pending' | 'accepted' | 'rejected'; requested_at: string | null; decided_at: string | null; voucher_no: string | null; reject_reason: string | null }

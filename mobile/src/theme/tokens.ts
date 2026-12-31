@@ -14,7 +14,7 @@ export const baseColors = {
   divider: '#F1F5F9',
   textMain: '#0F172A',
   textMuted: '#64748B',
-  textSubtle: '#94A3B8',
+  textSubtle: '#6B7A90',
   slate300: '#CBD5E1',
   slate200: '#E2E8F0',
 
@@ -71,7 +71,7 @@ export const baseColors = {
   /** --bg-page: page backdrop behind the phone frame in the demo */
   bgPage: '#0B1120',
   /** body background in the demo (also --surface-subtle family) */
-  pageFill: '#F1F5F9',
+  pageFill: '#F3F5F9',
   /** online/offline status dots */
   online: '#10B981',
   offline: '#EF4444',
@@ -234,6 +234,8 @@ function sh(x: number, y: number, blur: number, opacity: number, elevation: numb
 
 /** Every distinct box-shadow in styles.css (spread rings are in `rings`). Names describe the demo component. */
 export const shadows = {
+  /** launch design: soft card shadow (white cards on the light page) */
+  soft: sh(0, 4, 16, 0.07, 2),
   /** 0 2px 8px rgba(0,0,0,0.3): active top role pill */
   rolePill: sh(0, 2, 8, 0.3, 3),
   /** 0 2px 6px rgba(0,0,0,0.3): brand logo image */

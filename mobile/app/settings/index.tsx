@@ -3,10 +3,11 @@ import { AppState, Linking, Pressable, View } from 'react-native';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { useTheme, radii, themes, type ThemeKey } from '@/theme';
+import { useTheme, radii } from '@/theme';
 import { Text } from '@/components/Text';
 import { Button } from '@/components/Button';
-import { Card, ScreenHeading } from '@/components/ui';
+import { Card } from '@/components/ui';
+import { Heading, SectionLabel } from '@/components/launch';
 import { Frame, Screen } from '@/components/Shell';
 import { LANGS } from '@/i18n';
 import { ENV } from '@/lib/env';
@@ -22,10 +23,10 @@ import { selectIsOffline, useUiStore } from '@/store/uiStore';
 import { useCheckForUpdates } from '@/features/updates/updateCheck';
 
 /** Card title row (.settings-card-title): emoji + title, 14/800, 4 dp below. */
-function CardTitle({ icon, title }: { icon: string; title: string }) {
+function CardTitle({ title }: { icon?: string; title: string }) {
   return (
-    <Text size={14} weight={800} style={{ marginBottom: 4 }}>
-      {icon} {title}
+    <Text size={17} weight={800} style={{ marginBottom: 6 }}>
+      {title}
     </Text>
   );
 }
@@ -44,7 +45,7 @@ export default function SettingsScreen() {
   const setFieldView = useSessionStore((s) => s.setFieldView);
   const isManager = useIsManager();
   const patchUser = useSessionStore((s) => s.patchUser);
-  const { theme: themeKey, language, setTheme, setLanguage } = useThemeStore();
+  const { language, setLanguage } = useThemeStore();
   const offline = useUiStore(selectIsOffline);
   const [perm, setPerm] = useState<string>('undetermined');
 
@@ -60,14 +61,16 @@ export default function SettingsScreen() {
     if (user && !offline) authApi.updateMe({ language: code }).then(() => patchUser({ language: code })).catch(() => undefined);
   };
   const roles = user?.roles ?? [];
+  // A manager works in the management layout only (v1.2: no switch to the field-officer tabs); everyone else keeps the role switch they have.
+  const switchRoles: NavRole[] = isManager ? roles.flatMap((r) => (r === 'agent' ? (['manager'] as NavRole[]) : [r])) : roles;
 
   const row = (label: string, onPress: () => void, tone: 'textMain' | 'error' = 'textMain') => (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Text size={13} weight={600} color={tone}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderTopWidth: 1, borderTopColor: theme.colors.surfaceBorder }}>
+      <Text size={15} weight={600} color={tone} style={{ flex: 1 }}>
         {label}
       </Text>
-      <Text size={14} color="textMuted">
-        ➔
+      <Text size={20} color="textMuted">
+        ›
       </Text>
     </Pressable>
   );
@@ -77,7 +80,8 @@ export default function SettingsScreen() {
   return (
     <Frame>
       <Screen>
-        <ScreenHeading title={t('settings.title')} />
+        <Heading title={t('settings.title')} />
+        <SectionLabel>{t('settings.secAccount')}</SectionLabel>
 
         {/* .user-profile-header */}
         {user ? (
@@ -87,7 +91,7 @@ export default function SettingsScreen() {
                 <Text size={26}>👤</Text>
               </View>
               <View style={{ flex: 1 }}>
-                <Text size={16} weight={800}>
+                <Text size={20} weight={800}>
                   {user.name}
                 </Text>
                 <Text size={12} color="textMuted" style={{ marginTop: 2 }}>
@@ -102,9 +106,9 @@ export default function SettingsScreen() {
                 ) : null}
               </View>
             </View>
-            {roles.length > 1 || isManager ? (
+            {switchRoles.length > 1 ? (
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                {(isManager ? roles.flatMap((r) => (r === 'agent' ? (['manager', 'agent'] as NavRole[]) : [r])) : roles).map((r) => (
+                {switchRoles.map((r) => (
                   <Button
                     key={r}
                     label={t(`role.${r}`)}
@@ -128,56 +132,7 @@ export default function SettingsScreen() {
           </Card>
         )}
 
-        {/* Color theme picker */}
-        <Card radius={radii.card} padding={16}>
-          <CardTitle icon="🎨" title={t('settings.themeTitle')} />
-          <Text size={11} color="textMuted" lineHeightRatio={1.4} style={{ marginBottom: 12 }}>
-            {t('settings.themeDesc')}
-          </Text>
-          <View style={{ gap: 10 }}>
-            {(Object.keys(themes) as ThemeKey[]).map((k) => {
-              const th = themes[k];
-              const active = k === themeKey;
-              return (
-                <Pressable
-                  key={k}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: active }}
-                  accessibilityLabel={t(th.nameKey)}
-                  onPress={() => setTheme(k)}
-                  style={{
-                    minHeight: 52,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 12,
-                    padding: 12,
-                    borderRadius: radii.control,
-                    borderWidth: 2,
-                    borderColor: active ? theme.colors.primary : theme.colors.surfaceBorder,
-                    backgroundColor: active ? theme.colors.container : theme.colors.transparent,
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', width: 44, height: 24, borderRadius: radii.sm, overflow: 'hidden' }}>
-                    <View style={{ flex: 1, backgroundColor: th.colors.primary }} />
-                    <View style={{ flex: 1, backgroundColor: th.colors.container }} />
-                    <View style={{ flex: 1, backgroundColor: th.colors.accent }} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text size={13} weight={700}>
-                      {t(th.nameKey)}
-                    </Text>
-                  </View>
-                  {active ? (
-                    <Text size={16} weight={800} color="primary">
-                      ✓
-                    </Text>
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        </Card>
-
+        <SectionLabel>{t('settings.secPreferences')}</SectionLabel>
         {/* Language */}
         <Card radius={radii.card} padding={16}>
           <CardTitle icon="🌐" title={t('settings.langTitle')} />
@@ -193,16 +148,16 @@ export default function SettingsScreen() {
                   onPress={() => pickLang(l.code)}
                   style={{
                     flex: 1,
-                    minHeight: 48,
+                    minHeight: 52,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    borderRadius: radii.input,
+                    borderRadius: radii.control,
                     borderWidth: 1,
                     borderColor: active ? theme.colors.primary : theme.colors.surfaceBorder,
                     backgroundColor: active ? theme.colors.primary : theme.colors.surfaceSubtle,
                   }}
                 >
-                  <Text size={13} weight={700} color={active ? 'white' : 'textMain'}>
+                  <Text size={15} weight={800} color={active ? 'white' : 'textMain'}>
                     {l.label}
                   </Text>
                 </Pressable>
@@ -211,6 +166,7 @@ export default function SettingsScreen() {
           </View>
         </Card>
 
+        {user ? <SectionLabel>{t('settings.secNotifications')}</SectionLabel> : null}
         {user ? (
           <Card radius={radii.card} padding={16}>
             <CardTitle icon="🔔" title={t('settings.notifications')} />
@@ -224,6 +180,7 @@ export default function SettingsScreen() {
           </Card>
         ) : null}
 
+        {user ? <SectionLabel>{t('settings.secSecurity')}</SectionLabel> : null}
         {user ? (
           <Card radius={radii.card} padding={16}>
             <CardTitle icon="🔒" title={t('settings.security')} />
@@ -232,6 +189,7 @@ export default function SettingsScreen() {
           </Card>
         ) : null}
 
+        {company && (company.support_phone || company.support_email || company.website || company.address) ? <SectionLabel>{t('settings.secHelp')}</SectionLabel> : null}
         {/* Help & contact: everything comes from POS company settings, nothing is hard-coded in the app */}
         {company && (company.support_phone || company.support_email || company.website || company.address) ? (
           <Card radius={radii.card} padding={16}>
@@ -252,6 +210,7 @@ export default function SettingsScreen() {
           </Card>
         ) : null}
 
+        <SectionLabel>{t('settings.secAbout')}</SectionLabel>
         {/* App info + sign out */}
         <Card radius={radii.card} padding={16}>
           <CardTitle icon="ℹ️" title={t('settings.aboutTitle', { app: company?.name || t('app.name'), version: Constants.expoConfig?.version ?? '1.0.0' })} />

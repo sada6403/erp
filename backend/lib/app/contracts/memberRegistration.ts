@@ -54,14 +54,27 @@ export interface RegistrationReceipt {
 export interface RegisterMemberResponse {
   id: string
   created: boolean
+  /** '' when the customer was added without a Smart Buy scheme */
   member_id: string
+  customer_name?: string
   customer_id: string
   member_no: string | null
   login_created: boolean
   invite_sms: string
   receipt_sms: string
-  receipt: RegistrationReceipt
+  /**
+   * Only when a new login was created but its SMS was NOT queued (gateway/event off, bad number, error): the one-time credentials so the agent can hand them
+   * over (WhatsApp fallback). Never present when the SMS was queued, never on a replay, never stored or logged.
+   */
+  login_fallback?: { user_id: string; temp_password: string } | null
+  /** v1.2 "Add member": false (no money is taken when a member is added; the first payment is a separate action) */
+  payment_collected?: boolean
+  /** null when the customer was added without a Smart Buy scheme (nothing was collected, no receipt) */
+  receipt: RegistrationReceipt | null
 }
+/** POST /agent/members/:id/first-payment (the first payment of a member added without paying; idempotent) */
+export interface FirstPaymentRequest { client_event_id: string; fee_amount: number }
+export interface FirstPaymentResponse { id: string; created: boolean; member_id: string; payment_collected: true; receipt_sms: string; receipt: RegistrationReceipt }
 export interface RegistrationListItem {
   id: string; created_at: string | null; agent_id: string; agent_name: string; agent_code: string | null; branch_id: string | null; branch_name: string | null
   customer_name: string; phone_masked: string | null; scheme_name: string; fee_amount: number; receipt_number: string; notes: string | null

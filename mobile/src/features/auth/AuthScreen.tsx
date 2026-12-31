@@ -9,7 +9,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { makeStyles, radii, shadows, useTheme } from '@/theme';
 import { Text } from '@/components/Text';
 import { Button } from '@/components/Button';
-import { Gradient } from '@/components/Gradient';
 import { FormField } from '@/components/FormField';
 import { zodResolver } from '@/lib/zodResolver';
 import { errorMessage } from '@/lib/errors';
@@ -22,7 +21,8 @@ import { homeRouteFor, login, register, viaPushExplainer } from './session';
 import { forgotIdentifierError, forgotOutcome } from './forgotFlow';
 import { KeyboardAvoid } from '@/components/KeyboardAvoid';
 import { perf, perfNow } from '@/lib/perf';
-import { useCompany } from '@/features/common/hooks';
+import { useCompany, useInviteOnly } from '@/features/common/hooks';
+import { HeroCard, LangToggle } from '@/components/launch';
 import { loginSchema, registerSchema, resetSchema, type LoginForm, type RegisterForm } from './schemas';
 import { Field } from '@/components/ui';
 
@@ -34,6 +34,7 @@ const DEV_LOGIN = __DEV__ && ENV.useMocks ? { identifier: '0771234567', password
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset';
 type ForgotState = { identifier: string; error?: string; sent: 'none' | 'branch' };
+type ResetVia = 'email' | 'sms';
 
 const useStyles = makeStyles((t) => ({
   nav: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: t.colors.surfaceBorder },
@@ -49,7 +50,7 @@ const useStyles = makeStyles((t) => ({
     borderColor: t.colors.surfaceBorder,
   },
   tabs: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: t.colors.surfaceBorder, marginBottom: 14 },
-  tab: { flex: 1, minHeight: 44, padding: 10, alignItems: 'center', justifyContent: 'center' },
+  tab: { flex: 1, minHeight: 48, padding: 10, alignItems: 'center', justifyContent: 'center' },
   tabLine: { position: 'absolute', bottom: -1, left: '10%', right: '10%', height: 2, backgroundColor: t.colors.primary },
   demo: { marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: t.colors.surfaceBorder, borderStyle: 'dashed' },
   check: { width: 16, height: 16, borderRadius: radii.xs - 1, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
@@ -77,12 +78,16 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const showToast = useUiStore((x) => x.showToast);
-  const [mode, setModeState] = useState<Mode>(initialMode);
+  const inviteOnly = useInviteOnly();
+  // Invite-only: there is no public sign-up, so a /register link just shows sign-in.
+  const [chosenMode, setModeState] = useState<Mode>(initialMode);
+  const mode: Mode = inviteOnly && chosenMode === 'register' ? 'login' : chosenMode;
   const [show, setShow] = useState(false);
-  const setMode=(value:Mode)=>{setShow(false);setModeState(value)};
+  const setMode=(value:Mode)=>{setShow(false);setModeState(value === 'register' && inviteOnly ? 'login' : value)};
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [forgotId, setForgotId] = useState('');
+  const [resetVia, setResetVia] = useState<ResetVia>('email');
   const [forgot, setForgot] = useState<ForgotState>({ identifier: '', sent: 'none' });
 
   const loginForm = useForm<LoginForm>({ resolver: zodResolver(loginSchema), defaultValues: DEV_LOGIN, mode: 'onTouched' });
@@ -151,7 +156,9 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
     try {
       const res = await authApi.forgot({ identifier: id });
       setForgotId(id);
-      if (forgotOutcome(res).kind === 'email_code') {
+      const kind = forgotOutcome(res).kind;
+      if (kind === 'email_code' || kind === 'sms_code') {
+        setResetVia(kind === 'sms_code' ? 'sms' : 'email');
         resetForm.reset({ code: '', password: '' });
         setMode('reset');
       } else {
@@ -193,29 +200,32 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
     </Pressable>
   );
 
+  const showBack = !inviteOnly && router.canGoBack();
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.surface, paddingTop: insets.top }}>
-      <View style={s.nav}>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('auth.back')} hitSlop={{ top: 6, bottom: 6 }} style={s.back} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
-          <Text size={15} weight={800}>←</Text>
-          <Text size={12} weight={700}>{t('auth.back')}</Text>
-        </Pressable>
+    <View style={{ flex: 1, backgroundColor: theme.colors.pageFill }}>
+      {/* solid brand bar: logo left, EN / தமிழ் right */}
+      <View style={{ backgroundColor: theme.colors.primary, paddingTop: Math.max(10, insets.top + 6), paddingBottom: 12, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        {showBack ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={t('auth.back')} hitSlop={8} onPress={() => router.back()} style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: theme.colors.glass25, alignItems: 'center', justifyContent: 'center' }}>
+            <Text size={18} weight={800} color="white">←</Text>
+          </Pressable>
+        ) : null}
+        <View style={{ width: 46, height: 46, borderRadius: 23, overflow: 'hidden', backgroundColor: theme.colors.surface, borderWidth: 2, borderColor: theme.colors.glass30 }}>
+          <Image source={logo} style={{ width: '100%', height: '100%' }} contentFit="cover" accessibilityLabel={t('app.name')} />
+        </View>
+        <View style={{ flex: 1 }} />
+        <LangToggle />
       </View>
       <KeyboardAvoid>
-      <ScrollView contentContainerStyle={{ paddingTop: 18, paddingHorizontal: 16, paddingBottom: 36 + insets.bottom }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        <View style={{ alignItems: 'center', marginBottom: 18 }}>
-          <View style={[{ width: 82, height: 82, borderRadius: radii.circle, marginBottom: 10, backgroundColor: theme.colors.primary }, shadows.card]}>
-            <Gradient from={theme.colors.primary} to={theme.colors.accent} style={{ width: 82, height: 82, borderRadius: radii.circle, padding: 3 }}>
-              <Image source={logo} style={{ width: '100%', height: '100%', borderRadius: radii.circle, backgroundColor: theme.colors.surface }} contentFit="cover" accessibilityLabel={t('app.name')} />
-            </Gradient>
-          </View>
-          <Text size={21} weight={800} color="primary" letterSpacing={-0.3} style={{ marginBottom: 3 }}>{company?.name || t('app.name')}</Text>
-          <Text size={12} weight={500} color="textMuted" style={{ marginBottom: 8 }} align="center">
-            {mode === 'register' ? t('auth.subtitleRegister') : mode === 'reset' ? t('auth.subtitleReset') : t('auth.subtitle')}
-          </Text>
-        </View>
+      <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 36 + insets.bottom }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+        <HeroCard
+          label={mode === 'register' ? t('auth.signUp') : t('auth.signIn')}
+          title={company?.name || t('app.name')}
+          sub={mode === 'register' ? t('auth.subtitleRegister') : mode === 'reset' ? t(resetVia === 'sms' ? 'auth.subtitleResetSms' : 'auth.subtitleReset') : t('auth.subtitle')}
+        />
 
-        {mode === 'login' || mode === 'register' ? (
+        <View style={{ backgroundColor: theme.colors.surface, borderRadius: radii.lg, padding: 20, borderWidth: 1, borderColor: theme.colors.divider, ...shadows.soft }}>
+        {!inviteOnly && (mode === 'login' || mode === 'register') ? (
           <View style={s.tabs}>
             {tab('login', t('auth.signIn'))}
             {tab('register', t('auth.signUp'))}
@@ -300,12 +310,19 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
         {mode === 'reset' ? (
           <View>
             <Text size={15} weight={800} style={{ marginBottom: 12 }}>{t('auth.resetTitle')}</Text>
-            <Text size={12} color="textMuted" style={{ marginBottom: 12 }}>{t('auth.forgotSentEmail')}</Text>
+            <Text size={12} color="textMuted" style={{ marginBottom: 12 }}>{t(resetVia === 'sms' ? 'auth.forgotSentSms' : 'auth.forgotSentEmail')}</Text>
             <FormField control={resetForm.control} name="code" label={t('auth.code')} keyboardType="number-pad" maxLength={6} />
             <FormField control={resetForm.control} name="password" label={t('auth.newPassword')} secureTextEntry={!show} right={eye} autoCapitalize="none" />
             <Button label={t('auth.resetPassword')} loading={busy} onPress={onReset} />
             <Button label={t('auth.resendCode')} variant="link" loading={busy} onPress={onForgot} />
             <Button label={t('common.cancel')} variant="link" onPress={() => setMode('login')} />
+          </View>
+        ) : null}
+        </View>
+        {inviteOnly && (mode === 'login' || mode === 'forgot') ? (
+          <View style={{ backgroundColor: theme.colors.container, borderRadius: radii.lg, padding: 16, gap: 4 }}>
+            <Text size={15} weight={800}>{t('auth.inviteTitle')}</Text>
+            <Text size={14} color="textMuted" lineHeightRatio={1.4}>{t('auth.inviteBody')}</Text>
           </View>
         ) : null}
       </ScrollView>

@@ -71,16 +71,16 @@
     "agentField": "Field agent",
     "manager": "Management"
   },
-  "nav": {
+  "nav": {"home":"Home","order":"Order","track":"Track","account":"Account",
     "groceries": "Groceries",
     "categories": "Categories",
     "cart": "Cart",
     "orders": "My Orders",
     "settings": "Settings",
-    "mySchemes": "My Schemes",
-    "drawVideos": "Draw Videos",
+    "mySchemes": "Schemes",
+    "drawVideos": "Draws",
     "passbook": "Passbook",
-    "spendShop": "Spend Shop",
+    "spendShop": "Shop",
     "deliveries": "Deliveries",
     "members": "Members",
     "earnings": "Earnings",
@@ -127,7 +127,7 @@
     },
     "visits": {
       "title": "Field visits",
-      "gpsNote": "Your location is saved with each visit.",
+      "gpsNote": "Your location is saved with each visit.", "address": "Address / place", "addressHint": "Street and town of the visit", "locUse": "Use my current location", "locAgain": "Update location", "locLocating": "Finding your location… this can take up to 20 seconds outdoors.", "locReady": "Location saved (about {{m}} m)", "locReadyOld": "Recent location saved (about {{m}} m). Move outside and tap Update for a fresh one.", "locDenied": "Location permission was not given. Tap again and choose Allow.", "locBlocked": "Location is blocked for this app. Open settings and allow Location.", "locOff": "Your phone's location is switched off. Turn it on, then tap again.", "locTimeout": "Could not get a location. Move to an open area and try again.", "locError": "Could not read the location. Try again.", "openSettings": "Open settings", "locNone": "No location yet. The visit will be saved without one.",
       "log": "Log a visit",
       "who": "Customer or shop name",
       "phone": "Phone (optional)",
@@ -188,13 +188,15 @@
     }
   },
   "mgr": {
+    "visits": {"title": "Field visits", "sub": "Visits made by the people who report to you, with the place and when.", "empty": "No visits in this period", "all": "Everyone", "where": "Place", "noAddress": "No address", "noGps": "No location", "map": "Open on map", "count": "{{n}} visits", "by": "By"},
+    "handovers": {"title": "Cash handovers", "sub": "Cash your agents hand over to you. Check who it was collected from, then accept to issue the voucher.", "waiting": "Waiting for you", "empty": "No handover requests yet", "all": "All", "pending": "Pending", "accepted": "Accepted", "rejected": "Rejected", "from": "Collected from", "by": "Handed over by", "accept": "Accept & issue voucher", "reject": "Reject", "reasonLabel": "Reason for rejecting", "rejectConfirm": "Reject this handover", "acceptAsk": "Accept {{amount}} from {{name}}? A voucher is issued and the agent's cash goes back to zero.", "acceptedToast": "Accepted. Voucher {{no}}", "rejectedToast": "Handover rejected", "needReason": "Enter a reason", "total": "Total cash"},
     "nav": {
-      "dashboard": "Dashboard",
+      "handovers": "Cash", "dashboard": "Dashboard",
       "team": "Team",
       "activity": "Activity",
       "me": "Me"
     },
-    "act": {
+    "act": {"visitsLink": "Field visits of my team", 
       "title": "Staff activity",
       "today": "Today",
       "week": "This week",
@@ -233,6 +235,15 @@
       "title": "Team"
     },
     "person": {
+      "deliveriesTitle": "Deliveries",
+      "noDeliveries": "No deliveries this month",
+      "codCash": "Cash {{amount}}",
+      "membersTitle": "Members added",
+      "noMembers": "No members added this month",
+      "unpaid": "First payment not made",
+      "paid": "Paid",
+      "handoversTitle": "Cash handovers",
+      "noHandovers": "No handovers this month",
       "notFound": "This person is not in your team",
       "thisMonth": "This month",
       "sales": "Sales",
@@ -251,7 +262,6 @@
       "title": "Me",
       "scopeTitle": "What you can see",
       "scopeBody": "You see the people who report to you, directly or through others, and nobody else. Targets can be set only for people below you.",
-      "fieldView": "Switch to field officer view",
       "settings": "Settings and sign out"
     }
   },
@@ -263,7 +273,7 @@
     "weekly": "Weekly",
     "monthly": "Monthly"
   },
-  "home": {
+  "home": {"welcomeBack":"Welcome back","hi":"Hi, {{name}}","hello":"Hello",
     "allItems": "All Items",
     "endsIn": "Ends in",
     "exploreDeals": "Explore Flash Deals",
@@ -458,7 +468,7 @@
       "cancelled": "Cancelled"
     }
   },
-  "auth": {"forgotTitle":"Forgot your password?","forgotSub":"Enter your mobile number, member number or agent code and we will help you get back in.","sendResetRequest":"Send reset request","forgotSentTitle":"Request sent","forgotSentBranch":"Your branch has been told. They will send you a new temporary password on WhatsApp. Sign in with it, then choose your own password.","forgotSentEmail":"We sent a 6-digit code to your verified email. Enter it below with your new password.","backToSignIn":"Back to sign in","resendCode":"Send a new code",
+  "auth": {"inviteTitle":"Invitation only","inviteBody":"Your agent or the shop registers you. Your User ID and a temporary password arrive by SMS. Need help? Ask your agent.","forgotTitle":"Forgot your password?","forgotSub":"Enter your mobile number, member number or agent code and we will help you get back in.","sendResetRequest":"Send reset request","forgotSentTitle":"Request sent","forgotSentBranch":"Your branch has been told. They will send you a new temporary password on WhatsApp. Sign in with it, then choose your own password.","forgotSentEmail":"We sent a 6-digit code to your verified email. Enter it below with your new password.","forgotSentSms":"We texted a 6-digit code to your mobile number. Enter it below with your new password. The code works for 10 minutes.","backToSignIn":"Back to sign in","resendCode":"Send a new code",
     "back": "Back to Store",
     "changePassword": "Change password",
     "changePasswordSub": "Choose a new password for your account",
@@ -496,7 +506,7 @@
     "skipForNow": "Skip for now",
     "subtitle": "Welcome back! Please sign in to continue",
     "subtitleRegister": "Create your account to start shopping",
-    "subtitleReset": "Enter the code we emailed you and choose a new password",
+    "subtitleReset": "Enter the code we emailed you and choose a new password", "subtitleResetSms": "Enter the code we texted to your mobile number and choose a new password",
     "phoneTaken": "This mobile number is already registered. Please sign in.",
     "tempPassword": "Temporary password",
     "togglePassword": "Show or hide password",
@@ -546,7 +556,7 @@
     "offers": "Offers",
     "offersSub": "Deals and promotions"
   },
-  "settings": {
+  "settings": {"secAccount":"Account","secPreferences":"Preferences","secNotifications":"Notifications","secSecurity":"Security","secHelp":"Help & contact","secAbout":"About",
     "title": "Account & Preferences",
     "sub": "Account and preferences",
     "guest": "Sign in to see your account",
@@ -868,6 +878,11 @@
     "ALREADY_MEMBER": "This person is already a member of this scheme.",
     "SCHEME_FULL": "This scheme is full.",
     "PAYMENT_NOT_COLLECTED": "Tick \"payment collected\" after you receive the first payment.",
+    "INVITE_ONLY": "Sign-up is by invitation only. Ask your agent or the shop to register you.",
+    "NO_MANAGER": "Your branch manager is not set up yet. Ask the office.",
+    "HANDOVER_PENDING": "A handover is already waiting for your manager.",
+    "NOTHING_TO_HAND_OVER": "There is no cash to hand over.",
+    "ALREADY_DECIDED": "This handover was already decided.",
     "ACCOUNT_EXISTS": "This number already has an account. Confirm to add Smart Buy to it.",
     "FEE_CHANGED": "The scheme amount changed. Check the first payment and try again.",
     "WALLET_OTP_REQUIRED": "Enter the 6-digit code sent by SMS.",
@@ -880,7 +895,8 @@
     "SMS_BLOCKED": "Text messages to this number are blocked. Ask the shop for help.",
     "SMS_UNAVAILABLE": "The code could not be sent right now, so the wallet cannot be used. Pay on delivery instead, or try again later."
   },
-  "track": {
+  "stepper": {"placed":"Placed","assigned":"Assigned","on_the_way":"On the way","delivered":"Delivered","tap":"Tap to see live status ›"},
+  "track": {"label":"Track","title":"Where is my order?","sub":"Enter the order number from your confirmation, or pick an order below.","orderNumber":"Order number","orderNumberPh":"Order number","trackOrder":"Track order","notFound":"No order with that number on your account.","active":"Your active orders","noneActive":"No orders on their way right now.","history":"Order history","yourDriver":"Your driver","callDriver":"Call driver","orderDetails":"Order details","ordered":"Ordered","payment":"Payment","deliverTo":"Deliver to","pay":{"cod":"Cash on delivery","bank_transfer":"Bank transfer"},
     "orderN": "Order #{{n}}",
     "eta": "Estimated Delivery:",
     "otpLabel": "YOUR SECURE DELIVERY OTP",
@@ -905,7 +921,7 @@
     "permission": "Allow photo access to upload your slip.",
     "failed": "Could not upload the slip. Try again."
   },
-  "reg": {"draftSaved":"Draft saved on this phone. You can leave and come back.","clearDraft":"Clear draft",
+  "reg": {"credentialsTitle":"Give the customer their login","credentialsHint":"The SMS could not be sent, so send the login on WhatsApp now. The temporary password is shown only here and only once.","sendWhatsApp":"Send login on WhatsApp","showPassword":"Show password","hidePassword":"Hide password","waMessage":"Welcome to {{app}}! Your app login. User ID: {{id}} Temporary password: {{password}} You must change it when you first sign in.","passwordLabel":"Temporary password","draftSaved":"Draft saved on this phone. You can leave and come back.","clearDraft":"Clear draft",
     "title": "Add Smart Buy customer",
     "sub": "Enter the customer's details and your meeting notes, then tap Confirm. A First payment bill opens: the registration is created only when you complete that bill.",
     "add": "Register & collect first payment",
@@ -925,7 +941,7 @@
     "doneTitle": "Registration complete",
     "userId": "User ID",
     "smsSent": "The login and the payment receipt were sent to the customer by SMS.",
-    "smsNotSent": "The registration is done, but the login SMS could not be sent. Ask the office to send the login from App Users.",
+    "smsNotSent": "The login SMS was not sent. Use the WhatsApp button below to give the customer their login.",
     "hadAccount": "This number already has an app account. Its password was not changed.",
     "receipt": "Receipt",
     "another": "Register another customer",
@@ -940,6 +956,10 @@
     "billComplete": "Payment received - complete bill ({{amount}})",
     "billBack": "Back to details"
   },
+  "addMember": {
+      "loadingSchemes": "Still loading the schemes. Try again in a moment.", "address": "Address","title": "Add member", "sub": "Add a customer to a Smart Buy scheme. No approval is needed. Their login is texted to the mobile number you enter.", "needName": "Enter the customer's full name", "needAddress": "Address is required", "fixFields": "Please fix the highlighted fields", "photosOptional": "NIC photos (optional)", "doneTitle": "Member added", "doneSub": "The customer is a member now and can sign in.", "firstPaymentLater": "No money was taken. Collect the first payment from the member's card in the list: it creates the bill, texts the receipt and lets you print it.", "another": "Add another member", "toMembers": "Go to members"},
+  "firstPay": {"button": "First payment bill", "title": "First payment", "confirm": "Create bill and collect {{amount}}", "note": "Create this bill only after you have received {{amount}} in cash. The customer is sent the receipt by SMS and you can print the bill.", "done": "First payment recorded", "unpaid": "Unpaid"},
+  "cash": {"commissionTitle": "Commission this period", "collectedTitle": "Cash collected", "collected": "Total cash collected", "collectedHint": "Smart Buy contributions plus order (COD) cash you have not handed over yet.", "sb": "Smart Buy contributions", "cod": "Order / COD cash", "toHandOver": "To hand over to the office", "awaiting": "Waiting for {{name}} to accept", "awaitingNoName": "Waiting for your manager to accept", "handover": "Handover", "handoverBusy": "Sending…", "handoverAsk": "Hand over {{amount}} to {{name}}? Your manager is told now and sees who the cash came from.", "handoverAskNoName": "Hand over {{amount}} to your branch manager? Your manager is told now and sees who the cash came from.", "nothing": "No cash to hand over", "requested": "Handover request sent to your manager", "noManager": "Your branch manager is not set up yet. Ask the office.", "collectedFrom": "Collected from", "showAll": "Show all {{n}}", "showLess": "Show less", "history": "Handover history", "noHistory": "No handovers yet", "accepted": "Accepted {{when}}", "pending": "Waiting for manager", "rejected": "Rejected: {{reason}}", "voucher": "Voucher {{no}}", "viewVoucher": "View voucher", "successTitle": "Handover successful", "successBody": "{{amount}} was accepted by {{name}}. Voucher {{no}}.", "ok": "OK", "sourceSb": "Smart Buy", "sourceCod": "COD", "count": "{{n}} collections", "requestedAt": "Requested {{when}}", "detailTitle": "Handover", "total": "Total"},
   "joinReq": {
     "title": "Add Smart Buy member",
     "sub": "Register a customer for a scheme. The branch approves it after checking the NIC photos.",

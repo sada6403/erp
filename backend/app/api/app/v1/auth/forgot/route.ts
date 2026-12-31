@@ -3,6 +3,7 @@ import { appRoute } from '@/lib/app/context'
 import { only, reqStr } from '@/lib/app/http'
 import { findUserByIdentifier } from '@/lib/app/security'
 import { issueEmailCode } from '@/lib/app/emailCodes'
+import { resetSmsReady, sendResetOtp } from '@/lib/app/resetOtpLib'
 import type { ForgotResponse } from '@/lib/app/contracts/auth'
 
 export const runtime = 'nodejs'
@@ -14,6 +15,14 @@ export const POST = appRoute({ auth: 'none', limiter: 'auth' }, async ({ company
   only(b, ['identifier'])
   const identifier = reqStr(b.identifier, 'identifier', 1, 64)
   const row = await findUserByIdentifier(company, identifier)
+  // SMS first: the code goes to the mobile on the account. Unknown ids get the same answer when SMS is on (no account enumeration).
+  const smsOn = await resetSmsReady(company)
+  const smsReply: ForgotResponse = { method: 'sms_code', message: 'If this account exists, we sent a 6-digit code by SMS to its mobile number.' }
+  if (smsOn && (!row || row.status === 'disabled')) return smsReply
+  if (smsOn && row && row.phone) {
+    const r = await sendResetOtp(company, row)
+    if (r === 'sent' || r === 'throttled') return smsReply
+  }
   const generic: ForgotResponse = { method: 'pos_request', message: 'If this account exists, your branch has been notified and will send you a new temporary password on WhatsApp.' }
   if (!row || row.status === 'disabled') return generic
   if (row.email && row.email_verified_at) {

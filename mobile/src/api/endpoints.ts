@@ -3,7 +3,8 @@ import type { AxiosInstance } from 'axios';
 import type { OkResponse } from '@contracts/common';
 import type { CollectionsTodayResponse, CreateCollectionRequest, CreateCollectionResponse, ReceiptDto } from '@contracts/collections';
 import type { StatusResponse, WatermarkResponse } from '@contracts/status';
-import type { RegisterMemberRequest, RegisterMemberResponse, RegistrationBillPreview, RegistrationReceipt, StaffRegistrationsResponse } from '@contracts/memberRegistration';
+import type { AgentCashResponse, HandoverDecisionRequest, HandoverDetailDto, HandoverListResponse, HandoverRequest } from '@contracts/cash';
+import type { FirstPaymentRequest, FirstPaymentResponse, RegisterMemberRequest, RegisterMemberResponse, RegistrationBillPreview, RegistrationReceipt, StaffRegistrationsResponse } from '@contracts/memberRegistration';
 import type { CompanyProfileResponse } from '@contracts/company';
 import type {
   ChangePasswordRequest,
@@ -96,6 +97,7 @@ import type {
   StaffDashboardResponse,
   StaffDetailResponse,
   StaffTeamResponse,
+  TeamVisitsResponse,
   VisitReportResponse,
   VisitsTodayResponse,
 } from '@contracts/staff';
@@ -212,12 +214,24 @@ export const smartbuyApi = {
 };
 
 /** Sales force v1.0. The server resolves the caller's scope; ids outside it answer 404. */
+export const cashApi = {
+  // v1.2 cash handover: the agent's position + history, the "Handover" request, one handover with its voucher
+  get: () => get<AgentCashResponse>('/agent/cash'),
+  request: (body: HandoverRequest) => post<HandoverDetailDto>('/agent/cash/handovers', body),
+  detail: (id: string) => get<HandoverDetailDto>(`/agent/cash/handovers/${encodeURIComponent(id)}`),
+  // the manager's side
+  list: (status?: string) => get<HandoverListResponse>('/staff/handovers', { status }),
+  managerDetail: (id: string) => get<HandoverDetailDto>(`/staff/handovers/${encodeURIComponent(id)}`),
+  decide: (id: string, body: HandoverDecisionRequest) => post<HandoverDetailDto>(`/staff/handovers/${encodeURIComponent(id)}/decision`, body),
+};
+
 export const staffApi = {
   dashboard: (period?: string) => get<StaffDashboardResponse>('/staff/me/dashboard', { period }),
   team: (period?: string) => get<StaffTeamResponse>('/staff/team', { period }),
   setTarget: (staffId: string, body: SetTargetRequest) => post<{ ok: true; id: string }>(`/staff/${encodeURIComponent(staffId)}/targets`, body),
   visitsToday: () => get<VisitsTodayResponse>('/visits/today'),
   createVisit: (body: CreateVisitRequest) => post<CreateVisitResponse>('/visits', body, { 'Idempotency-Key': body.client_event_id }),
+  teamVisits: (range: ReportPreset, staffId?: string) => get<TeamVisitsResponse>('/staff/visits', { range, ...(staffId ? { staff_id: staffId } : {}) }),
   visitReport: (period?: string) => get<VisitReportResponse>('/visits/report', { period }),
   detail: (staffId: string, period?: string) => get<StaffDetailResponse>(`/staff/${encodeURIComponent(staffId)}/detail`, { period }),
   report: (range: ReportPreset, groupBy: ReportGroupBy) => get<StaffReportResponse>('/staff/report', { range, group_by: groupBy }),
@@ -235,6 +249,9 @@ export const agentApi = {
   // M7: register a Smart Buy customer in the field and take the membership fee (one call; idempotent on client_event_id)
   registerCheck: (body: Omit<RegisterMemberRequest, 'payment_collected'>) => post<RegistrationBillPreview>('/agent/registrations/check', body),
   registerMember: (body: RegisterMemberRequest) => post<RegisterMemberResponse>('/agent/registrations', body),
+  // v1.2: "Add member" (multipart: details + optional NIC photos; no money) and the separate first-payment bill
+  addMember: (form: FormData) => postForm<RegisterMemberResponse>('/agent/registrations/add', form),
+  firstPayment: (memberId: string, body: FirstPaymentRequest) => post<FirstPaymentResponse>(`/agent/members/${encodeURIComponent(memberId)}/first-payment`, body),
   registrationReceipt: (id: string) => get<RegistrationReceipt>(`/agent/registrations/${encodeURIComponent(id)}/receipt`),
   dashboard: () => get<AgentDashboardResponse>('/agent/dashboard'),
   schemes: () => get<AgentSchemesResponse>('/agent/schemes'),

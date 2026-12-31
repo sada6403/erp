@@ -8,13 +8,14 @@ import { isManagerLevel, useStaffDashboard } from '@/features/staff/hooks';
 import { AppHeader, RoleTabBar } from './Shell';
 import { OfflineBanner } from './Overlays';
 import { OnBehalfBanner } from './OnBehalfBanner';
+import { HandoverWatcher } from '@/features/agent/HandoverWatcher';
 
 /** Expo Router only renders routes declared in the navigator, so each role lists its screens. */
 const SCREENS: Record<NavRole, string[]> = {
   customer: ['index', 'cart', 'catalog', 'checkout', 'categories', 'flash-deals', 'orders/index', 'smartbuy-promo', 'order-confirmed', 'orders/[id]', 'product/[id]', 'buy-checkout'],
   smartbuy: ['schemes', 'draws', 'draw-video/[id]', 'wallet', 'spend', 'statement'],
-  manager: ['mgr-dashboard', 'mgr-team', 'mgr-activity', 'mgr-person/[id]', 'mgr-me'],
-  agent: ['deliveries/index', 'deliveries/[id]', 'members/index', 'members/[id]', 'add-member', 'register-customer', 'commission', 'bill/index', 'bill/[id]', 'visits', 'team', 'buy-for'],
+  manager: ['mgr-dashboard', 'mgr-team', 'mgr-activity', 'mgr-visits', 'mgr-person/[id]', 'mgr-handovers/index', 'mgr-handovers/[id]', 'mgr-me'],
+  agent: ['deliveries/index', 'deliveries/[id]', 'members/index', 'members/[id]', 'add-member', 'commission', 'bill/index', 'bill/[id]', 'visits', 'team', 'buy-for'],
 };
 
 /**
@@ -37,8 +38,9 @@ export function RoleLayout({ role }: { role: NavRole }) {
     }, [role, setActiveRole]),
   );
 
+  // Login-first: a signed-out phone only ever sees the sign-in screen (no guest browsing).
+  if (!user) return <Redirect href="/login" />;
   if (role !== 'customer') {
-    if (!user) return <Redirect href="/login" />;
     if (!user.roles.includes(role === 'manager' ? 'agent' : role)) return <Redirect href="/" />;
     // The management layout is for management levels only (the server decides the level); a manager who chose the field tabs stays in them.
     if (role === 'manager') {
@@ -54,10 +56,11 @@ export function RoleLayout({ role }: { role: NavRole }) {
       <AppHeader />
       <OnBehalfBanner />
       <OfflineBanner />
+      {role === 'agent' ? <HandoverWatcher /> : null}
       <Tabs
         backBehavior="history"
         tabBar={() => <RoleTabBar role={role} />}
-        screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: theme.colors.surfaceSubtle } }}
+        screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: theme.colors.pageFill } }}
       >
         {SCREENS[role].map((name) => (
           <Tabs.Screen key={name} name={name} />

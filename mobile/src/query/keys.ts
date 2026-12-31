@@ -70,6 +70,12 @@ export const qk = {
     visitsToday: ['agent', 'visits', 'today'] as const,
     visitReport: (period: string) => ['agent', 'visits', 'report', period] as const,
     collectionsToday: ['agent', 'collections', 'today'] as const,
+    // v1.2 cash handover (the agent's position/history, and the manager's list)
+    cash: ['agent', 'cash'] as const,
+    handover: (id: string) => ['agent', 'cash', 'handover', id] as const,
+    teamVisits: (range: string, staffId: string) => ['agent', 'staff', 'visits', range, staffId] as const,
+    handovers: (status: string) => ['agent', 'staff', 'handovers', status] as const,
+    managerHandover: (id: string) => ['agent', 'staff', 'handover', id] as const,
   },
 };
 

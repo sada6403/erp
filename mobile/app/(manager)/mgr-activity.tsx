@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Button } from '@/components/Button';
 import { useTranslation } from 'react-i18next';
 import type { ReportGroupBy, ReportPreset } from '@contracts/staffReport';
 import { Screen } from '@/components/Shell';
@@ -14,6 +16,7 @@ const GROUPS: Array<[ReportGroupBy, string]> = [['staff', 'mgr.act.groupStaff'],
 /** Staff activity for my scope: sales, orders (incl. for customers), collections, target vs achieved and overdue members, for today / this week / this month. The server sends only the people I may see. */
 export default function ManagerActivity() {
   const { t } = useTranslation();
+  const router = useRouter();
   const [range, setRange] = useState<ReportPreset>('today');
   const [group, setGroup] = useState<ReportGroupBy>('staff');
   const report = useStaffReport(range, group);
@@ -25,6 +28,7 @@ export default function ManagerActivity() {
   return (
     <Screen onRefresh={() => { void report.refetch(); void regs.refetch(); }} refreshing={report.isRefetching}>
       <Text size={18} weight={800}>{t('mgr.act.title')}</Text>
+      <Button label={`📍 ${t('mgr.act.visitsLink')}`} variant="secondaryBlock" fullWidth onPress={() => router.push('/mgr-visits' as never)} />
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         {RANGES.map(([k, key]) => <Pill key={k} label={t(key)} active={range === k} onPress={() => setRange(k)} />)}
       </View>

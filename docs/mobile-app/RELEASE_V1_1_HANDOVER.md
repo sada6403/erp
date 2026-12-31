@@ -9,7 +9,7 @@ action and needs Moni's go in chat first.** No secret values appear in this file
 |---|---|---|
 | Desktop POS | 2.12.0 (`package.json`) | `npm run build:win` -> `release/Enterprise POS ERP Setup 2.12.0.exe` (+ `.blockmap`, `latest.yml`) |
 | Backend (Next.js + MySQL) | tip of `release/v1.1` | `docker compose up -d --build` from `backend/` (or the pm2 `pos-backend` flow in PRODUCTION_RUNBOOK section 3) |
-| Mobile app | 1.1.0, versionCode 10 (`mobile/app.config.ts`, production only) | signed AAB from EAS (section 6) |
+| Mobile app | 1.1.0, versionCode 11 (`mobile/app.config.ts`, production only) | signed AAB from EAS (section 6) |
 
 New cloud tables/columns are additive and are created on the first API hit per company by
 `ensureTenantCompatibility` (`backend/lib/appSchema.ts`). Nothing to run by hand:
@@ -88,7 +88,7 @@ docker compose up -d --build     # or the pm2 reload of pos-backend as in PRODUC
 curl -s https://posadmin.nfplantation.com/api/health -H "x-api-key: <sync key>"   # key from the secret store, never pasted into logs
 ```
 
-## 6. Signed production mobile build (vc10 / 1.1.0; vc9 was built but never uploaded). Needs Moni's keystore and passwords
+## 6. Signed production mobile build (vc11 / 1.1.0; vc9 and vc10 were built but never uploaded to production). Needs Moni's keystore and passwords
 
 `mobile/eas.json` profile `production`: `app-bundle`, `ANDROID_PACKAGE=nfgroups.naturefarming.app`,
 `credentialsSource: remote` (the Play upload key lives in EAS credentials; the local copy is
@@ -102,7 +102,7 @@ cd mobile
 ```
 
 Equivalent manual command: `npx eas-cli@latest build --platform android --profile production`.
-`versionCode` is 10 in `app.config.ts`; it must be bumped by hand for every further Play upload.
+`versionCode` is 11 in `app.config.ts`; it must be bumped by hand for every further Play upload.
 After the build: check the AAB size, install with `bundletool`, log in with a reviewer account, place a TEST order.
 
 **Play Console declarations for this release:** Bluetooth printing is new. The manifest declares
@@ -119,11 +119,66 @@ git checkout release/v1.1 && git pull          # or the merged main commit
 npx eas-cli@latest login                        # once
 npx eas-cli@latest env:list production          # API_BASE_URL, APP_KEY, GOOGLE_SERVICES_FILE must exist
 .\scripts\compare-upload-key.ps1                # fingerprint of C:\secure\nf-keys\nf-upload-NEW.jks (alias nf-upload) must match Play's upload key
-.\scripts\build-production.ps1                  # tsc + jest + eas build --platform android --profile production (versionCode 10, 1.1.0)
+.\scripts\build-production.ps1                  # tsc + jest + eas build --platform android --profile production (versionCode 11, 1.1.0)
 npm run check:play-manifest                      # after a local prebuild, if you build locally instead of on EAS
 ```
 
 The Bluetooth printer module (`mobile/modules/bt-printer/android`) is now tracked in git (it was ignored before, so a clean EAS build had no printer support). A fresh checkout builds it without extra steps.
+
+## 6a. Launch changes in vc11 (login-first, invite-only, credentials fallback, new design)
+
+Built from commit `4e6d4c6` (branch `launch/v1.1-ux`, same tip as `release/v1.1`). Nothing here is deployed.
+
+**Login-first and invite-only (`INVITE_ONLY` flag).**
+- The app opens on the login screen; there is no guest browsing. Signed-in features are unchanged.
+- `mobile/app.config.ts`: `INVITE_ONLY = process.env.INVITE_ONLY !== '0'` (exposed as `extra.inviteOnly`). Default is ON: the Sign-up entry is hidden and the login screen shows an "Invitation only" note.
+  To reopen public sign-up without code changes, build with `INVITE_ONLY=0`.
+- Server switch (needs the backend deploy below): `app_settings.invite_only` (key `invite_only`, default empty = off). `/api/app/v1/status` returns `invite_only: true|false|null`; when it is `1`, `POST /auth/register` answers `403 INVITE_ONLY`.
+  The app uses the server value when present (`resolveInviteOnly(server, buildDefault)`), else the build default. Setting it to `0` reopens sign-up without a new build.
+- Until the backend is deployed and `invite_only=1` is set (a production data edit, needs Moni's go), invite-only is enforced only inside the app; a client calling the API directly could still register.
+
+**Credentials after agent registration.**
+- Server side already queued the `customer_invite` SMS (section 7) when an agent registers a customer; respects the gateway on/off switch and the customer's language.
+- New: `registerMember` may return a one-time `login_fallback { user_id, temp_password }`, only when a login was created, the member number is new, and the invite SMS was NOT queued (gateway/event off, or sending skipped). It is never logged, stored or returned on a replay.
+- The agent app shows it in a masked box (Show/Hide) with a "Send on WhatsApp" button. While the SMS gateway is OFF in production, agents will always get this fallback; once Text.lk and `customer_invite` are enabled, SMS is the default and the box does not appear.
+- Tests: `backend/tests/member-reg-m7.test.ts` (MR-12) and `backend/tests/invite-only.test.mjs` (IO-1..4), both wired in `backend/scripts/test-run.cjs`.
+
+**Design system.**
+- Tokens/components: `mobile/src/theme/tokens.ts`, `mobile/src/components/launch.tsx` (SectionLabel, Heading, HeroCard, StatusPill, DetailRow/Card, OrderStepper, LangToggle, ActiveOrderCard), plus restyled Card/Button/Text/Field.
+- Light page, white 16px cards, solid brand header (logo left, EN/தமிழ் toggle and bell right), amber full-width primary buttons, labeled stepper Placed -> Assigned -> On the way -> Delivered.
+- Customer tabs are now Home / Order / Track / Account (Categories is reachable from the Home category pills and `/categories`; the colour-theme picker was removed). Track has an order-number lookup. Settings is grouped into cards. Agent screens and Smart Buy use the same system; English Smart Buy tab labels were shortened (Schemes, Draws, Shop).
+- Before/after screenshots: `Claude outputs/v1.1-fixes-2026-12-29/launch-screenshots/`. Wallet/passbook screens are black in screenshots by design (screen capture is blocked).
+
+**Backend deploy for these changes (hold until Moni says go).** Only `backend/` changes are involved (no schema change; `invite_only` is a settings row). Order: merge to main -> Deploy VPS action -> then, with Moni's go, set `app_settings.invite_only=1` for the production company.
+
+## 6b. vc12 (1.1.0, versionCode 12): agent and manager features + POS admin pages
+
+Branch `feature/vc12` (on top of `launch/v1.1-ux`). Nothing here is deployed, pushed or uploaded. The new server routes do not exist in production until the backend is deployed, so a vc12 app talking to the current server shows the old behaviour or an error on those screens.
+
+| Area | What changed | Needs the SMS gateway? |
+|---|---|---|
+| Forgot password | Mobile number -> OTP by SMS (event `password_reset_otp`) -> new password. 10 min expiry, 5 tries, 45 s resend, 5 per hour per user; OTP and password are never logged. With the gateway or event OFF it falls back to the email code / branch request exactly as before. | Yes for the SMS code; works without (fallback) |
+| Add member | One "Add member" button, address required, NIC photos optional, no approval. Login sent by SMS (`customer_invite`); with SMS OFF the agent gets the one-time credentials box + WhatsApp. | Optional (WhatsApp fallback) |
+| First payment bill | Separate later action per member; creates the receipt, SMS `membership_receipt` to the customer, agent can print. Members with an unpaid first payment or overdue period blink red. | Receipt SMS only; the bill itself works without |
+| Cash and handover | Earnings page shows commission, total cash collected (Smart Buy + COD), to hand over. Handover notifies the branch manager (in-app push, not SMS), manager accepts -> voucher `HV-YYYYMM-NNNN`, agent sees "Handover successful", totals reset. History on both sides. | No |
+| Field visits | Address field, reliable live location (permission/denied/off/timeout messages, recent-fix fallback, accuracy), manager list of team visits. | No |
+| Manager access | POS -> App Access -> Import tab: add a Branch Manager (with branch) next to Director/AGM; manager screens show deliveries, members added, handovers and visits of everyone below them; the "Switch to field officer view" button (Me screen and the Settings role switch) is removed. | No |
+| POS admin | New pages: Staff & Sales -> Agent Cash & Handovers, Staff & Sales -> Field Visits (date / branch / agent filters, Excel and PDF export). Same permission as the staff dashboard (`staff_reports`); a branch role sees its branch only. | No |
+
+**Schema (additive only, created automatically by `ensureTenantCompatibility`):** tables `password_reset_otps`, `cash_handovers`, `cash_handover_items`; columns `smartbuy_registrations.nic_front_ref/nic_back_ref`, `customer_orders.cod_cash_collected`, `field_visits.address/accuracy_m`. New setting `app_settings.handover_start` (YYYY-MM-DD, default empty): when set, cash collected before that day is not counted. New SMS event `password_reset_otp` (enable in section 7 together with the others).
+
+**Caveats.**
+- COD cash is counted only for orders completed after the backend deploy (the amount is stored at delivery completion; older orders are never counted, no backfill).
+- Smart Buy cash already collected before the deploy counts as "to hand over" unless `handover_start` is set to the deploy day (a production data edit, needs Moni's go).
+- On acceptance only the Smart Buy part is mirrored into `agent_remittances`; COD cash is tracked by the handover itself.
+- Tests: backend `password-reset-sms`, `add-member`, `handover`, `field-visits` (all wired in `scripts/test-run.cjs`); mobile jest (all suites); POS vitest `cashHandoverExport`, `fieldVisitExport`.
+
+## 6c. vc13 (1.1.0, versionCode 13): small fixes on top of vc12
+
+- Forgot-password reset-code header now follows the channel: "texted to your mobile number" for the SMS code, "emailed" only for the email fallback.
+- Visit "Use my current location" re-verified on the dev client against a local backend: latitude/longitude, accuracy and the place name are saved (`gps_missing = 0`).
+- Manager "Staff activity" uses `GET /staff/report` (in production since P7, not new). The "Something went wrong" seen in the vc12 screenshots was the dev mock missing that route, not the server. "Field visits of my team" uses the new `GET /staff/visits`, which needs the backend deploy.
+- vc13 replaces vc12; upload only one of them.
 
 ## 7. SMS events to enable (POS -> App Control -> SMS), in this order
 

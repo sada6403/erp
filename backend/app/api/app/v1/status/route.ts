@@ -39,6 +39,7 @@ export const GET = appRoute({ auth: 'none' }, async ({ company, req }): Promise<
     company: { name: company.name, currency: 'LKR' },
     modules,
     delivery: { flat_fee: Number(s.delivery_flat_fee) || 0, free_over: Number.isFinite(freeOver) && freeOver > 0 ? freeOver : null },
+    invite_only: s.invite_only === '' ? null : flag(s.invite_only),
     bank_transfer: { enabled: flag(s.bank_transfer_enabled), instructions: s.bank_transfer_instructions || null },
     platform,
     channel,

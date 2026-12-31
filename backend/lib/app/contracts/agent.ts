@@ -51,6 +51,10 @@ export interface AgentMemberDto {
   contributions_paid: number
   status: string
   won_cycle_no: number | null
+  /** v1.2: this member owes something unpaid (first payment not made, a previous period unpaid, or this period overdue): the app shows the card blinking red */
+  unpaid_due?: boolean
+  /** v1.2: added with "Add member" and the first payment bill has not been created yet */
+  first_payment_pending?: boolean
   /** This cycle's due and arrears; absent for members who owe nothing (redeemed, withdrawn, cancelled scheme) */
   collection?: MemberDueDto
 }

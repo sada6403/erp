@@ -51,6 +51,9 @@ try {
   code = code || (ft.status ?? 1)
   const fa = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/features-api.test.mjs'])
   code = code || (fa.status ?? 1)
+  // Invite-only launch switch (app_settings.invite_only): register refusal, /status, sign-in unaffected; restores the setting afterwards.
+  const io = run(['--env-file=.env', '--test', 'tests/invite-only.test.mjs'])
+  code = code || (io.status ?? 1)
   // P6c: staff-sheet rules (pure), then the import / office-staff / bulk-login / branch-scope tests (fake people, removed afterwards).
   const sp = run(['--env-file=.env', '--experimental-strip-types', '--no-warnings', '--test', 'tests/staff-import-map.test.mjs'])
   code = code || (sp.status ?? 1)
@@ -65,6 +68,18 @@ try {
   // v1.1 B: wallet spend needs a texted 6-digit code (expiry, tries, one spend per code, SMS off = no code).
   const s9 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/wallet-otp.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (s9.status ?? 1)
+  // v1.2: forgot password by SMS code (expiry, tries, one use, rate limit, gateway off = old path).
+  const s11 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/password-reset-sms.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (s11.status ?? 1)
+  // v1.2: "Add member" (direct, no payment, address mandatory, optional NIC photos), the separate first-payment bill, and the unpaid flags.
+  const s12 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/add-member.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (s12.status ?? 1)
+  // v1.2: cash handover (position, one request at a time, manager accept/reject + voucher, scope, POS admin report).
+  const s13 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/handover.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (s13.status ?? 1)
+  // v1.2: field visits (address + live location saved, manager sees the whole team's visits, POS admin list filters).
+  const s14 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/field-visits.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (s14.status ?? 1)
   // v1.1 C: a new order is reported to the registering agent and the admin number.
   const s10 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/order-alerts.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (s10.status ?? 1)

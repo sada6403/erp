@@ -319,10 +319,10 @@ export function registerAppAccessHandlers(ipcMain: IpcMain) {
 
   safeHandle(ipcMain, 'staffImport:discard', () => { callerScope('global'); pendingImport = null; return { success: true } })
 
-  // One office-staff record (Director / AGM): an agent with no commission, so that person can sign in to the app with the manager layout.
+  // One office-staff or branch-manager record (Director / AGM / Branch Manager): an agent with no commission, so that person can sign in to the app with the manager layout.
   safeHandle(ipcMain, 'staffImport:addOffice', async (_e, input: Json) => {
     const { caller } = callerScope('global')
-    const data = await getCloud().staffImport<Record<string, unknown>>('office', { name: String(input?.name || ''), mobile: String(input?.mobile || ''), nic: String(input?.nic || ''), position: String(input?.position || ''), join_date: input?.join_date ? String(input.join_date) : null, created_by: by(caller) })
+    const data = await getCloud().staffImport<Record<string, unknown>>('office', { name: String(input?.name || ''), mobile: String(input?.mobile || ''), nic: String(input?.nic || ''), position: String(input?.position || ''), branch: String(input?.branch || ''), join_date: input?.join_date ? String(input.join_date) : null, created_by: by(caller) })
     logAudit(getDb(), { userId: (caller.id as string) || null, branchId: (caller.branch_id as string) || null, action: 'OFFICE_STAFF_CREATED', tableName: 'agents', recordId: String(data.agent_id || ''), newValues: { position: String(input?.position || '') } })
     return { success: true, data }
   })

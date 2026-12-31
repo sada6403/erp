@@ -191,7 +191,11 @@ const NAV_GROUPS: NavGroup[] = [
   {
     // P7: staff activity, sales and collections by person / branch / region, with Excel and PDF export. A branch role sees its own branch only.
     label: 'Staff & Sales', icon: Users, perm: 'staff_reports',
-    items: [{ to: '/admin/staff-dashboard', label: 'Staff Dashboard & Reports', perm: 'staff_reports' }]
+    items: [
+      { to: '/admin/staff-dashboard', label: 'Staff Dashboard & Reports', perm: 'staff_reports' },
+      { to: '/admin/agent-cash-handovers', label: 'Agent Cash & Handovers', perm: 'staff_reports' },
+      { to: '/admin/field-visits', label: 'Field Visits', perm: 'staff_reports' },
+    ]
   },
   {
     label: 'Branches', icon: GitBranch, perm: 'branches',

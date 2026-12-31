@@ -19,6 +19,10 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   estimated_delivery_days: '2',
   // v1.1 C: mobile number(s), comma separated, that get a text when a customer places an order
   order_alert_phones: '',
+  // Public sign-up switch. '' = not set (the app build default applies: invite-only at launch); '1' = invite-only, '0' = public sign-up open. Flip it here, no app rebuild.
+  invite_only: '',
+  // v1.2 cash handover: collections made before this date (YYYY-MM-DD, Colombo) are not counted as cash the agent still holds. '' = count everything the app recorded.
+  handover_start: '',
   // M7: the membership fee an agent collects when registering a Smart Buy customer in the field (Rs; edited in the POS Online Store settings)
 }
 
