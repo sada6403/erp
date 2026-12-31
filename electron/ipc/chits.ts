@@ -1136,10 +1136,13 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     const draws = db.prepare(`SELECT COUNT(*) as c FROM chit_draws WHERE scheme_id=?`).get(id) as { c: number }
 
     if (enrolled.c === 0 && Number(collected.total) === 0 && draws.c === 0) {
+      const assignmentIds = (db.prepare('SELECT id FROM scheme_agent_assignments WHERE scheme_id=?').all(id) as { id: string }[]).map(r => r.id)
       db.transaction(() => {
+        db.prepare('DELETE FROM scheme_agent_assignments WHERE scheme_id=?').run(id)
         db.prepare('DELETE FROM chit_scheme_branches WHERE scheme_id=?').run(id)
         db.prepare('DELETE FROM chit_schemes WHERE id=?').run(id)
       })()
+      for (const aid of assignmentIds) await enqueuSync('scheme_agent_assignments', aid, 'DELETE', { id: aid })
       await enqueuSync('chit_schemes', id, 'DELETE', { id })
       logAudit(db, {
         userId: (caller.id as string) || null, branchId: (scheme.branch_id as string) || null,
@@ -1211,6 +1214,7 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     const contributionIds = (db.prepare(`SELECT id FROM chit_contributions WHERE scheme_id=?`).all(id) as { id: string }[]).map(r => r.id)
     const drawIds = (db.prepare(`SELECT id FROM chit_draws WHERE scheme_id=?`).all(id) as { id: string }[]).map(r => r.id)
     const collabIds = (db.prepare(`SELECT id FROM chit_scheme_branches WHERE scheme_id=?`).all(id) as { id: string }[]).map(r => r.id)
+    const assignmentIds = (db.prepare(`SELECT id FROM scheme_agent_assignments WHERE scheme_id=?`).all(id) as { id: string }[]).map(r => r.id)
     const withdrawalIds = (db.prepare(`SELECT id FROM withdrawal_requests WHERE scheme_id=?`).all(id) as { id: string }[]).map(r => r.id)
     const transferIds = memberIds.length
       ? (db.prepare(`SELECT id FROM smartbuy_transfer_history WHERE member_id IN (${memberIds.map(() => '?').join(',')})`).all(...memberIds) as { id: string }[]).map(r => r.id)
@@ -1225,6 +1229,7 @@ export function registerChitHandlers(ipcMain: IpcMain) {
       db.prepare(`DELETE FROM chit_draws WHERE scheme_id=?`).run(id)
       db.prepare(`DELETE FROM chit_contributions WHERE scheme_id=?`).run(id)
       db.prepare(`DELETE FROM chit_scheme_branches WHERE scheme_id=?`).run(id)
+      db.prepare(`DELETE FROM scheme_agent_assignments WHERE scheme_id=?`).run(id)
       // withdrawal_requests / smartbuy_transfer_history reference
       // chit_members without ON DELETE CASCADE — deleted here explicitly
       // (already confirmed above to carry no un-purgeable real money) so
@@ -1247,6 +1252,7 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     for (const did of drawIds) await enqueuSync('chit_draws', did, 'DELETE', { id: did })
     for (const coid of commissionIds) await enqueuSync('commission_ledger', coid, 'DELETE', { id: coid })
     for (const clid of collabIds) await enqueuSync('chit_scheme_branches', clid, 'DELETE', { id: clid })
+    for (const aid of assignmentIds) await enqueuSync('scheme_agent_assignments', aid, 'DELETE', { id: aid })
     for (const wid of withdrawalIds) await enqueuSync('withdrawal_requests', wid, 'DELETE', { id: wid })
     for (const tid of transferIds) await enqueuSync('smartbuy_transfer_history', tid, 'DELETE', { id: tid })
     for (const iid of installmentIdList) await enqueuSync('installments', iid, 'DELETE', { id: iid })

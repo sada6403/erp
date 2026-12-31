@@ -496,6 +496,10 @@ export function registerAgentHandlers(ipcMain: IpcMain) {
       return { success: false, error: `Cannot delete — referenced by ${blocking.cnt} ${blocking.label}. Mark the agent Inactive instead.` }
     }
 
+    // an agent can sit in a scheme's assignment list: drop those links first (a link has no value without the agent)
+    const assignmentIds = (db.prepare('SELECT id FROM scheme_agent_assignments WHERE agent_id=?').all(id) as { id: string }[]).map(r => r.id)
+    db.prepare('DELETE FROM scheme_agent_assignments WHERE agent_id=?').run(id)
+    for (const aid of assignmentIds) await enqueuSync('scheme_agent_assignments', aid, 'DELETE', { id: aid })
     db.prepare('DELETE FROM agents WHERE id=?').run(id)
     await enqueuSync('agents', id, 'DELETE', { id })
     logAudit(db, {
