@@ -71,6 +71,9 @@ try {
   // v1.2: forgot password by SMS code (expiry, tries, one use, rate limit, gateway off = old path).
   const s11 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/password-reset-sms.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (s11.status ?? 1)
+  // v1.2: "Add member" (direct, no payment, address mandatory, optional NIC photos), the separate first-payment bill, and the unpaid flags.
+  const s12 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/add-member.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (s12.status ?? 1)
   // v1.1 C: a new order is reported to the registering agent and the admin number.
   const s10 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/order-alerts.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (s10.status ?? 1)

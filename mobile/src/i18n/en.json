@@ -942,6 +942,8 @@
     "billComplete": "Payment received - complete bill ({{amount}})",
     "billBack": "Back to details"
   },
+  "addMember": {"title": "Add member", "sub": "Add a customer to a Smart Buy scheme. No approval is needed. Their login is texted to the mobile number you enter.", "needName": "Enter the customer's full name", "needAddress": "Address is required", "fixFields": "Please fix the highlighted fields", "photosOptional": "NIC photos (optional)", "doneTitle": "Member added", "doneSub": "The customer is a member now and can sign in.", "firstPaymentLater": "No money was taken. Collect the first payment from the member's card in the list: it creates the bill, texts the receipt and lets you print it.", "another": "Add another member", "toMembers": "Go to members"},
+  "firstPay": {"button": "First payment bill", "title": "First payment", "confirm": "Create bill and collect {{amount}}", "note": "Create this bill only after you have received {{amount}} in cash. The customer is sent the receipt by SMS and you can print the bill.", "done": "First payment recorded", "unpaid": "Unpaid"},
   "joinReq": {
     "title": "Add Smart Buy member",
     "sub": "Register a customer for a scheme. The branch approves it after checking the NIC photos.",

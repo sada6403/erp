@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AgentDeliveriesResponse, AgentDeliveryDto, ProxyOrderRequest, ProxyVerifyRequest } from '@contracts/agent';
 import type { QuoteRequest } from '@contracts/orders';
-import type { RegisterMemberRequest } from '@contracts/memberRegistration';
+import type { FirstPaymentRequest } from '@contracts/memberRegistration';
 import { agentApi } from '@/api/endpoints';
 import type { DeliveryOfflineOtp } from '@/api/localTypes';
 import type { AgentExtras, CommissionView, MemberView } from './types';
@@ -59,16 +59,20 @@ export function useMemberDraws(id: string | undefined) {
   return useQuery({ queryKey: qk.agent.memberDraws(id ?? ''), queryFn: () => agentApi.memberDraws(id as string), enabled });
 }
 
-/** M7 step 1: check the form and get the First payment bill. Creates nothing on the server. */
-export function useRegisterCheck() {
-  return useMutation({ mutationFn: (body: Omit<RegisterMemberRequest, 'payment_collected'>) => agentApi.registerCheck(body) });
-}
-
-/** M7 step 2: complete the bill = the registration.  The caller passes the same client_event_id on a retry, so a dropped connection never registers twice. */
-export function useRegisterMember() {
+/** v1.2 "Add member": creates the customer, member and login at once (no payment, no approval). The same client_event_id on a retry never adds twice. */
+export function useAddMember() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: RegisterMemberRequest) => agentApi.registerMember(body),
+    mutationFn: (form: FormData) => agentApi.addMember(form),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: qk.agent.members }); void qc.invalidateQueries({ queryKey: qk.agent.dashboard }); },
+  });
+}
+
+/** v1.2: the first payment bill of a member added without paying (separate, later action; texts the customer the receipt). */
+export function useFirstPayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { memberId: string; body: FirstPaymentRequest }) => agentApi.firstPayment(v.memberId, v.body),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: qk.agent.members }); void qc.invalidateQueries({ queryKey: qk.agent.dashboard }); },
   });
 }

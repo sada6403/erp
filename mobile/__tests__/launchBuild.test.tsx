@@ -82,7 +82,7 @@ describe('SMS-first login hand-over with a WhatsApp fallback', () => {
     open.mockRestore();
   });
   it('the registration screen only renders the fallback when the server sent credentials, never stores them', () => {
-    const src = read('app/(agent)/register-customer.tsx');
+    const src = read('app/(agent)/add-member.tsx');
     expect(src).toContain('done.login_fallback ?');
     const comp = read('src/features/agent/CredentialsFallback.tsx') + read('src/features/agent/credentials.ts');
     expect(comp).not.toMatch(/console\.|storage|setItem|writeJson/);

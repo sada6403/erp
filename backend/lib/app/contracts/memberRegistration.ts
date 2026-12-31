@@ -65,8 +65,13 @@ export interface RegisterMemberResponse {
    * over (WhatsApp fallback). Never present when the SMS was queued, never on a replay, never stored or logged.
    */
   login_fallback?: { user_id: string; temp_password: string } | null
+  /** v1.2 "Add member": false (no money is taken when a member is added; the first payment is a separate action) */
+  payment_collected?: boolean
   receipt: RegistrationReceipt
 }
+/** POST /agent/members/:id/first-payment (the first payment of a member added without paying; idempotent) */
+export interface FirstPaymentRequest { client_event_id: string; fee_amount: number }
+export interface FirstPaymentResponse { id: string; created: boolean; member_id: string; payment_collected: true; receipt_sms: string; receipt: RegistrationReceipt }
 export interface RegistrationListItem {
   id: string; created_at: string | null; agent_id: string; agent_name: string; agent_code: string | null; branch_id: string | null; branch_name: string | null
   customer_name: string; phone_masked: string | null; scheme_name: string; fee_amount: number; receipt_number: string; notes: string | null

@@ -666,4 +666,7 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
   `ALTER TABLE sms_settings ADD COLUMN languages VARCHAR(20) NOT NULL DEFAULT 'en,ta'`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN cycle_no INT NULL`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN contribution_id VARCHAR(191) NULL`,
+  // v1.2: optional NIC photos of a member added by an agent (private file refs, same store as join requests)
+  `ALTER TABLE smartbuy_registrations ADD COLUMN nic_front_ref VARCHAR(80) NULL`,
+  `ALTER TABLE smartbuy_registrations ADD COLUMN nic_back_ref VARCHAR(80) NULL`,
 ]
