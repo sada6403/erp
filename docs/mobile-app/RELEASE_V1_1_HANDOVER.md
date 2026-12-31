@@ -151,6 +151,28 @@ Built from commit `4e6d4c6` (branch `launch/v1.1-ux`, same tip as `release/v1.1`
 
 **Backend deploy for these changes (hold until Moni says go).** Only `backend/` changes are involved (no schema change; `invite_only` is a settings row). Order: merge to main -> Deploy VPS action -> then, with Moni's go, set `app_settings.invite_only=1` for the production company.
 
+## 6b. vc12 (1.1.0, versionCode 12): agent and manager features + POS admin pages
+
+Branch `feature/vc12` (on top of `launch/v1.1-ux`). Nothing here is deployed, pushed or uploaded. The new server routes do not exist in production until the backend is deployed, so a vc12 app talking to the current server shows the old behaviour or an error on those screens.
+
+| Area | What changed | Needs the SMS gateway? |
+|---|---|---|
+| Forgot password | Mobile number -> OTP by SMS (event `password_reset_otp`) -> new password. 10 min expiry, 5 tries, 45 s resend, 5 per hour per user; OTP and password are never logged. With the gateway or event OFF it falls back to the email code / branch request exactly as before. | Yes for the SMS code; works without (fallback) |
+| Add member | One "Add member" button, address required, NIC photos optional, no approval. Login sent by SMS (`customer_invite`); with SMS OFF the agent gets the one-time credentials box + WhatsApp. | Optional (WhatsApp fallback) |
+| First payment bill | Separate later action per member; creates the receipt, SMS `membership_receipt` to the customer, agent can print. Members with an unpaid first payment or overdue period blink red. | Receipt SMS only; the bill itself works without |
+| Cash and handover | Earnings page shows commission, total cash collected (Smart Buy + COD), to hand over. Handover notifies the branch manager (in-app push, not SMS), manager accepts -> voucher `HV-YYYYMM-NNNN`, agent sees "Handover successful", totals reset. History on both sides. | No |
+| Field visits | Address field, reliable live location (permission/denied/off/timeout messages, recent-fix fallback, accuracy), manager list of team visits. | No |
+| Manager access | POS -> App Access -> Import tab: add a Branch Manager (with branch) next to Director/AGM; manager screens show deliveries, members added, handovers and visits of everyone below them; the "Switch to field officer view" button (Me screen and the Settings role switch) is removed. | No |
+| POS admin | New pages: Staff & Sales -> Agent Cash & Handovers, Staff & Sales -> Field Visits (date / branch / agent filters, Excel and PDF export). Same permission as the staff dashboard (`staff_reports`); a branch role sees its branch only. | No |
+
+**Schema (additive only, created automatically by `ensureTenantCompatibility`):** tables `password_reset_otps`, `cash_handovers`, `cash_handover_items`; columns `smartbuy_registrations.nic_front_ref/nic_back_ref`, `customer_orders.cod_cash_collected`, `field_visits.address/accuracy_m`. New setting `app_settings.handover_start` (YYYY-MM-DD, default empty): when set, cash collected before that day is not counted. New SMS event `password_reset_otp` (enable in section 7 together with the others).
+
+**Caveats.**
+- COD cash is counted only for orders completed after the backend deploy (the amount is stored at delivery completion; older orders are never counted, no backfill).
+- Smart Buy cash already collected before the deploy counts as "to hand over" unless `handover_start` is set to the deploy day (a production data edit, needs Moni's go).
+- On acceptance only the Smart Buy part is mirrored into `agent_remittances`; COD cash is tracked by the handover itself.
+- Tests: backend `password-reset-sms`, `add-member`, `handover`, `field-visits` (all wired in `scripts/test-run.cjs`); mobile jest (all suites); POS vitest `cashHandoverExport`, `fieldVisitExport`.
+
 ## 7. SMS events to enable (POS -> App Control -> SMS), in this order
 
 1. `customer_invite` (login text when an agent registers a customer)
