@@ -155,7 +155,7 @@ export default function AddMemberScreen() {
         )}
         <Field label={t('joinReq.name')} value={name} onChangeText={setName} maxLength={255} error={errors.name} />
         <Field label={t('joinReq.phone')} value={phone} onChangeText={(v) => { setPhone(v); setConfirmExisting(null); }} keyboardType="phone-pad" maxLength={16} error={errors.phone} />
-        <Field label={`${t('joinReq.address')} *`} value={address} onChangeText={setAddress} maxLength={512} multiline numberOfLines={3} error={errors.address} />
+        <Field label={`${t('addMember.address')} *`} value={address} onChangeText={setAddress} maxLength={512} multiline numberOfLines={3} error={errors.address} />
         <Field label={t('reg.nicOptional')} value={nic} onChangeText={setNic} autoCapitalize="characters" autoCorrect={false} maxLength={12} error={errors.nic} />
         <Text size={12} weight={700} color="textMuted" style={{ marginBottom: 6 }}>{t('addMember.photosOptional')}</Text>
         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>{photo('front', front)}{photo('back', back)}</View>
