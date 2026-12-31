@@ -73,6 +73,7 @@ export const qk = {
     // v1.2 cash handover (the agent's position/history, and the manager's list)
     cash: ['agent', 'cash'] as const,
     handover: (id: string) => ['agent', 'cash', 'handover', id] as const,
+    teamVisits: (range: string, staffId: string) => ['agent', 'staff', 'visits', range, staffId] as const,
     handovers: (status: string) => ['agent', 'staff', 'handovers', status] as const,
     managerHandover: (id: string) => ['agent', 'staff', 'handover', id] as const,
   },

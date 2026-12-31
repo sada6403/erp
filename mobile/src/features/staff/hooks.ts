@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import * as Location from 'expo-location';
+import { locate, type Fix } from './location';
 import type { CreateVisitRequest, SetTargetRequest, StaffLevel } from '@contracts/staff';
 import type { ReportGroupBy, ReportPreset } from '@contracts/staffReport';
 import { staffApi } from '@/api/endpoints';
@@ -93,22 +93,13 @@ export function useVisitsToday() {
   return useQuery({ queryKey: qk.agent.visitsToday, queryFn: staffApi.visitsToday, enabled });
 }
 
-/** Position for a visit: null when permission is denied, location is off, or no fix within the time limit (the visit is then flagged). */
-export async function currentPosition(timeoutMs = 8000): Promise<{ lat: number; lng: number } | null> {
-  try {
-    const perm = await Location.requestForegroundPermissionsAsync();
-    if (perm.status !== 'granted') return null;
-    const fix = await Promise.race([
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
-    ]);
-    return fix ? { lat: fix.coords.latitude, lng: fix.coords.longitude } : null;
-  } catch {
-    return null;
-  }
+/** Position for a visit when none was captured on the form: a quick attempt (recent fix, else a short wait). null flags the visit as having no GPS. */
+export async function currentPosition(timeoutMs = 8000): Promise<Fix | null> {
+  const r = await locate(timeoutMs);
+  return r.ok ? r.fix : null;
 }
 
-export type VisitDraft = Omit<CreateVisitRequest, 'client_event_id' | 'visited_at' | 'lat' | 'lng'>;
+export type VisitDraft = Omit<CreateVisitRequest, 'client_event_id' | 'visited_at' | 'lat' | 'lng' | 'accuracy_m'>;
 
 /**
  * Save a visit. Works offline: the visit is queued with its own event id (same rule as deliveries) and the server answers a
@@ -116,9 +107,9 @@ export type VisitDraft = Omit<CreateVisitRequest, 'client_event_id' | 'visited_a
  */
 export function useLogVisit() {
   const qc = useQueryClient();
-  return async (draft: VisitDraft): Promise<{ result: 'sent' | 'queued'; gps: boolean }> => {
-    const pos = await currentPosition();
-    const body: Omit<CreateVisitRequest, 'client_event_id'> = { ...draft, visited_at: new Date().toISOString(), ...(pos ? { lat: pos.lat, lng: pos.lng } : {}) };
+  return async (draft: VisitDraft, captured?: Fix | null): Promise<{ result: 'sent' | 'queued'; gps: boolean }> => {
+    const pos = captured ?? (await currentPosition());
+    const body: Omit<CreateVisitRequest, 'client_event_id'> = { ...draft, visited_at: new Date().toISOString(), ...(pos ? { lat: pos.lat, lng: pos.lng, ...(pos.accuracy != null ? { accuracy_m: pos.accuracy } : {}) } : {}) };
     const eventId = uuid();
     const queue = () => { useOutboxStore.getState().enqueue({ type: 'visit', payload: body }, eventId); return { result: 'queued' as const, gps: !!pos }; };
     if (selectIsOffline(useUiStore.getState())) return queue();
@@ -131,6 +122,12 @@ export function useLogVisit() {
       throw e;
     }
   };
+}
+
+/** Visits of everyone below me (manager app). `staffId` narrows to one person; the server returns nothing for someone outside my team. */
+export function useTeamVisits(range: ReportPreset, staffId = '') {
+  const enabled = useSessionStore(selectHasRole('agent'));
+  return useQuery({ queryKey: qk.agent.teamVisits(range, staffId), queryFn: () => staffApi.teamVisits(range, staffId || undefined), enabled, refetchInterval: 60_000 });
 }
 
 export const LEVEL_KEY: Record<StaffLevel, string> = {

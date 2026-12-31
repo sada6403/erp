@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { VisitDto, VisitOutcome } from '@contracts/staff';
 import { Button } from '@/components/Button';
@@ -7,6 +7,7 @@ import { Screen } from '@/components/Shell';
 import { Text } from '@/components/Text';
 import { Badge, Card, EmptyState, ErrorState, Field, Pill, SectionHeader, SkeletonList } from '@/components/ui';
 import { useIsStaff, useLogVisit, useVisitReport, useVisitsToday } from '@/features/staff/hooks';
+import { useLiveLocation } from '@/features/staff/location';
 import { thisMonth } from '@/features/agent/month';
 import { errorMessage } from '@/lib/errors';
 import { formatDate, formatTime } from '@/lib/format';
@@ -31,6 +32,8 @@ export default function VisitsScreen() {
   const [reason, setReason] = useState('');
   const [days, setDays] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
+  const [address, setAddress] = useState('');
+  const loc = useLiveLocation();
   const [busy, setBusy] = useState(false);
   /** Visits saved offline that the server list does not show yet (cleared once the same name appears in today's list). */
   const [queued, setQueued] = useState<{ name: string; outcome: VisitOutcome; at: string }[]>([]);
@@ -39,7 +42,12 @@ export default function VisitsScreen() {
     return queued.filter((q) => !seen.has(q.name.trim().toLowerCase()));
   }, [queued, today.data]);
 
-  const reset = () => { setWho(''); setPhone(''); setOutcome('purchased'); setReason(''); setDays(null); setNotes(''); };
+  const reset = () => { setWho(''); setPhone(''); setOutcome('purchased'); setReason(''); setDays(null); setNotes(''); setAddress(''); loc.clear(); };
+
+  const locate = async () => {
+    const r = await loc.capture();
+    if (r?.address && address.trim().length === 0) setAddress(r.address); // only fills an empty box: never overwrites what the officer typed
+  };
 
   const save = async () => {
     if (who.trim().length < 2) return showToast(t('sf.visits.needWho'));
@@ -52,7 +60,8 @@ export default function VisitsScreen() {
         ...(outcome === 'not_interested' ? { reason: reason.trim() } : {}),
         ...(outcome === 'come_back' && days != null ? { follow_up_at: new Date(Date.now() + days * DAY).toISOString() } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
-      });
+        ...(address.trim() ? { address: address.trim() } : {}),
+      }, loc.fix);
       if (out.result === 'queued') setQueued((q) => [...q, { name: who.trim(), outcome, at: new Date().toISOString() }]);
       showToast(out.result === 'queued' ? t('sf.visits.queued') : out.gps ? t('sf.visits.saved') : t('sf.visits.savedNoGps'));
       reset();
@@ -73,6 +82,7 @@ export default function VisitsScreen() {
       <Text size={11} color="textMuted">
         {`${t(`sf.outcome.${v.outcome}`)} • ${showFollow && v.follow_up_at ? `${t('sf.visits.followOn')} ${formatDate(v.follow_up_at)}` : formatTime(v.visited_at)}`}
       </Text>
+      {v.address ? <Text size={11} color="textMuted" style={{ marginTop: 2 }}>{`📍 ${v.address}`}</Text> : null}
       {v.notes ? <Text size={11} color="textMuted" style={{ marginTop: 2 }}>{v.notes}</Text> : null}
     </Card>
   );
@@ -103,6 +113,18 @@ export default function VisitsScreen() {
               </View>
             </View>
           ) : null}
+          <Field label={t('sf.visits.address')} hint={t('sf.visits.addressHint')} value={address} onChangeText={setAddress} maxLength={500} multiline />
+          <View style={{ marginBottom: 12, gap: 8 }}>
+            <Button label={loc.state === 'locating' ? t('sf.visits.locLocating') : `📍 ${t(loc.state === 'ready' ? 'sf.visits.locAgain' : 'sf.visits.locUse')}`} variant="secondaryBlock" fullWidth loading={loc.state === 'locating'} onPress={() => void locate()} />
+            <Text size={12} color={loc.state === 'ready' ? (loc.fresh ? 'primary' : 'warning') : loc.state === 'idle' || loc.state === 'locating' ? 'textMuted' : 'error'} lineHeightRatio={1.4} accessibilityLiveRegion="polite">
+              {loc.state === 'ready' && loc.fix
+                ? t(loc.fresh ? 'sf.visits.locReady' : 'sf.visits.locReadyOld', { m: Math.round(loc.fix.accuracy ?? 0) })
+                : loc.state === 'idle' ? t('sf.visits.locNone')
+                : loc.state === 'locating' ? t('sf.visits.locLocating')
+                : t(`sf.visits.${({ denied: 'locDenied', blocked: 'locBlocked', off: 'locOff', timeout: 'locTimeout', error: 'locError', ready: 'locReady' } as const)[loc.state]}`)}
+            </Text>
+            {loc.state === 'blocked' || loc.state === 'off' ? <Button label={t('sf.visits.openSettings')} variant="link" onPress={() => void Linking.openSettings()} /> : null}
+          </View>
           <Field label={t('sf.visits.notes')} value={notes} onChangeText={setNotes} maxLength={1000} />
           <View style={{ gap: 8 }}>
             <Button label={t('sf.visits.save')} variant="primaryBlock" fullWidth loading={busy} onPress={save} />

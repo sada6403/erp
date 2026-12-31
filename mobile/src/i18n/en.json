@@ -127,7 +127,7 @@
     },
     "visits": {
       "title": "Field visits",
-      "gpsNote": "Your location is saved with each visit.",
+      "gpsNote": "Your location is saved with each visit.", "address": "Address / place", "addressHint": "Street and town of the visit", "locUse": "Use my current location", "locAgain": "Update location", "locLocating": "Finding your location… this can take up to 20 seconds outdoors.", "locReady": "Location saved (about {{m}} m)", "locReadyOld": "Recent location saved (about {{m}} m). Move outside and tap Update for a fresh one.", "locDenied": "Location permission was not given. Tap again and choose Allow.", "locBlocked": "Location is blocked for this app. Open settings and allow Location.", "locOff": "Your phone's location is switched off. Turn it on, then tap again.", "locTimeout": "Could not get a location. Move to an open area and try again.", "locError": "Could not read the location. Try again.", "openSettings": "Open settings", "locNone": "No location yet. The visit will be saved without one.",
       "log": "Log a visit",
       "who": "Customer or shop name",
       "phone": "Phone (optional)",
@@ -188,6 +188,7 @@
     }
   },
   "mgr": {
+    "visits": {"title": "Field visits", "sub": "Visits made by the people who report to you, with the place and when.", "empty": "No visits in this period", "all": "Everyone", "where": "Place", "noAddress": "No address", "noGps": "No location", "map": "Open on map", "count": "{{n}} visits", "by": "By"},
     "handovers": {"title": "Cash handovers", "sub": "Cash your agents hand over to you. Check who it was collected from, then accept to issue the voucher.", "waiting": "Waiting for you", "empty": "No handover requests yet", "all": "All", "pending": "Pending", "accepted": "Accepted", "rejected": "Rejected", "from": "Collected from", "by": "Handed over by", "accept": "Accept & issue voucher", "reject": "Reject", "reasonLabel": "Reason for rejecting", "rejectConfirm": "Reject this handover", "acceptAsk": "Accept {{amount}} from {{name}}? A voucher is issued and the agent's cash goes back to zero.", "acceptedToast": "Accepted. Voucher {{no}}", "rejectedToast": "Handover rejected", "needReason": "Enter a reason", "total": "Total cash"},
     "nav": {
       "handovers": "Cash", "dashboard": "Dashboard",
@@ -195,7 +196,7 @@
       "activity": "Activity",
       "me": "Me"
     },
-    "act": {
+    "act": {"visitsLink": "Field visits of my team", 
       "title": "Staff activity",
       "today": "Today",
       "week": "This week",

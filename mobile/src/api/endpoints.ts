@@ -97,6 +97,7 @@ import type {
   StaffDashboardResponse,
   StaffDetailResponse,
   StaffTeamResponse,
+  TeamVisitsResponse,
   VisitReportResponse,
   VisitsTodayResponse,
 } from '@contracts/staff';
@@ -230,6 +231,7 @@ export const staffApi = {
   setTarget: (staffId: string, body: SetTargetRequest) => post<{ ok: true; id: string }>(`/staff/${encodeURIComponent(staffId)}/targets`, body),
   visitsToday: () => get<VisitsTodayResponse>('/visits/today'),
   createVisit: (body: CreateVisitRequest) => post<CreateVisitResponse>('/visits', body, { 'Idempotency-Key': body.client_event_id }),
+  teamVisits: (range: ReportPreset, staffId?: string) => get<TeamVisitsResponse>('/staff/visits', { range, ...(staffId ? { staff_id: staffId } : {}) }),
   visitReport: (period?: string) => get<VisitReportResponse>('/visits/report', { period }),
   detail: (staffId: string, period?: string) => get<StaffDetailResponse>(`/staff/${encodeURIComponent(staffId)}/detail`, { period }),
   report: (range: ReportPreset, groupBy: ReportGroupBy) => get<StaffReportResponse>('/staff/report', { range, group_by: groupBy }),
