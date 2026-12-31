@@ -51,7 +51,7 @@ describe('Add member', () => {
   });
   it('sends the member WITHOUT photos or NIC, then shows the done page that says no money was taken', async () => {
     await render(<AddMemberScreen />);
-    await type('joinReq.name', 'Fake Customer'); await type('joinReq.phone', '0771234567'); await type('joinReq.address *', '12 Test Road, Colombo');
+    await type('joinReq.name', 'Fake Customer'); await type('joinReq.phone', '0771234567'); await type('addMember.address *', '12 Test Road, Colombo');
     await fireEvent.press(screen.getByLabelText('joinReq.add'));
     await waitFor(() => expect(screen.getByText('addMember.doneTitle')).toBeTruthy());
     const form = mockAdd.mock.calls[0][0] as FormData;
@@ -64,7 +64,7 @@ describe('Add member', () => {
   it('shows the WhatsApp fallback only when the server returned credentials', async () => {
     mockAdd.mockResolvedValue({ ...ok, invite_sms: 'gateway_off', login_fallback: { user_id: 'NP-9', temp_password: 'Zq7Xp2Lm' } });
     await render(<AddMemberScreen />);
-    await type('joinReq.name', 'Fake Customer'); await type('joinReq.phone', '0771234567'); await type('joinReq.address *', '12 Test Road, Colombo');
+    await type('joinReq.name', 'Fake Customer'); await type('joinReq.phone', '0771234567'); await type('addMember.address *', '12 Test Road, Colombo');
     await fireEvent.press(screen.getByLabelText('joinReq.add'));
     await waitFor(() => expect(screen.getByText('fallback')).toBeTruthy());
   });
