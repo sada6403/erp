@@ -71,6 +71,8 @@ export const POST = appRoute({ auth: 'user', roles: ['agent'], feature: 'deliver
           `INSERT INTO payments (id, invoice_id, method, amount, reference, received_by, paid_at, updated_at) VALUES (?, ?, 'cash', ?, ?, NULL, ?, ?)`,
           [randomUUID(), row.id, due, `COD ${String(o.order_number || params.id)}`, deliveredAt, deliveredAt])
         await conn.query(`UPDATE invoices SET paid_amount = total_amount, due_amount = 0, status = 'paid', updated_at = ? WHERE id = ?`, [deliveredAt, row.id])
+        // v1.2 cash handover: remember the cash this agent actually took on this order (what was still due), so it can be handed over to the manager
+        await conn.query(`UPDATE customer_orders SET cod_cash_collected = ? WHERE id = ? AND cod_cash_collected IS NULL`, [due, params.id])
         if (row.customer_id) await conn.query(`UPDATE customers SET outstanding = GREATEST(outstanding - ?, 0), updated_at = ? WHERE id = ?`, [due, deliveredAt, row.customer_id])
       }
     }

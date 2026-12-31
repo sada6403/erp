@@ -666,6 +666,46 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
   `ALTER TABLE sms_settings ADD COLUMN languages VARCHAR(20) NOT NULL DEFAULT 'en,ta'`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN cycle_no INT NULL`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN contribution_id VARCHAR(191) NULL`,
+  // v1.2: cash handover. An agent hands the cash they collected (Smart Buy contributions + COD) to their branch manager; the manager accepts and a voucher is issued.
+  // Cloud-only. The items snapshot what was collected from whom and when; a source (sb contribution / cod order) can be in at most ONE handover.
+  `CREATE TABLE IF NOT EXISTS cash_handovers (
+       id CHAR(36) NOT NULL PRIMARY KEY,
+       agent_id VARCHAR(191) NOT NULL,
+       branch_id VARCHAR(191) NULL,
+       client_event_id VARCHAR(64) NOT NULL,
+       amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+       sb_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+       cod_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+       items_count INT NOT NULL DEFAULT 0,
+       status VARCHAR(16) NOT NULL DEFAULT 'pending',
+       voucher_no VARCHAR(40) NULL,
+       requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       decided_at DATETIME NULL,
+       decided_by_staff_id VARCHAR(191) NULL,
+       decided_by_name VARCHAR(255) NULL,
+       reject_reason VARCHAR(300) NULL,
+       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+       UNIQUE KEY uq_cash_ho_event (agent_id, client_event_id),
+       UNIQUE KEY uq_cash_ho_voucher (voucher_no),
+       INDEX idx_cash_ho_agent (agent_id, requested_at),
+       INDEX idx_cash_ho_branch (branch_id, requested_at),
+       INDEX idx_cash_ho_status (status, requested_at)
+     )`,
+  `CREATE TABLE IF NOT EXISTS cash_handover_items (
+       id CHAR(36) NOT NULL PRIMARY KEY,
+       handover_id CHAR(36) NOT NULL,
+       source VARCHAR(8) NOT NULL,
+       source_id VARCHAR(191) NOT NULL,
+       customer_name VARCHAR(255) NULL,
+       reference VARCHAR(80) NULL,
+       amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+       collected_at DATETIME NULL,
+       UNIQUE KEY uq_cash_hi_source (source, source_id),
+       INDEX idx_cash_hi_handover (handover_id)
+     )`,
+  // v1.2: the cash a delivery agent actually took on a COD order (set when the order is completed; older orders stay NULL and are never counted)
+  `ALTER TABLE customer_orders ADD COLUMN cod_cash_collected DECIMAL(12,2) NULL`,
   // v1.2: optional NIC photos of a member added by an agent (private file refs, same store as join requests)
   `ALTER TABLE smartbuy_registrations ADD COLUMN nic_front_ref VARCHAR(80) NULL`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN nic_back_ref VARCHAR(80) NULL`,
