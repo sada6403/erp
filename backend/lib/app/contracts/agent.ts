@@ -29,13 +29,31 @@ export interface AgentDashboardResponse {
   commission_paid_total: number
 }
 
+export type SchemeAssignmentType = 'open' | 'assigned'
+/** A scheme this agent may add customers to (open to all agents, or assigned to them). */
 export interface AgentSchemeDto {
   id: string
   scheme_number: string | null
   name: string
+  /** how many of THIS agent's customers are in the scheme */
   member_count: number
   status: string
   next_draw_date: string | null
+  assignment_type: SchemeAssignmentType
+  contribution_amount: number
+  frequency: 'weekly' | 'monthly'
+  cycle_count: number
+  chit_value: number
+  /** seats in the scheme, how many are taken (all agents) and how many are still free */
+  capacity: number
+  joined: number
+  slots_remaining: number
+  commission_pct: number
+  /** Rs this agent earns for each customer added to the scheme */
+  commission_per_member: number
+  /** false when the registration window is closed or the scheme is full (closed_reason says which) */
+  can_add: boolean
+  closed_reason: string | null
 }
 export interface AgentSchemesResponse {
   items: AgentSchemeDto[]
@@ -55,6 +73,9 @@ export interface AgentMemberDto {
   unpaid_due?: boolean
   /** v1.2: added with "Add member" and the first payment bill has not been created yet */
   first_payment_pending?: boolean
+  /** v1.5: a customer added before schemes were mandatory who is not in any scheme yet (member_id is ''): the agent places them with assign-scheme */
+  needs_scheme?: boolean
+  customer_id?: string
   /** This cycle's due and arrears; absent for members who owe nothing (redeemed, withdrawn, cancelled scheme) */
   collection?: MemberDueDto
 }

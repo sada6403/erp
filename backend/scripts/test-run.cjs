@@ -74,6 +74,9 @@ try {
   // v1.2: "Add member" (direct, no payment, address mandatory, optional NIC photos), the separate first-payment bill, and the unpaid flags.
   const s12 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/add-member.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (s12.status ?? 1)
+  // v1.5: scheme assignment, seats, join commission, scheme-less customers.
+  const sa5 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/scheme-assign.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (sa5.status ?? 1)
   // v1.4: winners announcement + award approval (wallet credit exactly once).
   const wn = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/winners.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (wn.status ?? 1)

@@ -8,6 +8,7 @@ import { storeNicVerifier } from './nicVerify'
 import { enqueueNotification } from './notify'
 import { queueEmail } from './emailService'
 import { deletePrivateImage } from './privateFiles'
+import { agentMayUseScheme } from './schemeAccessLib'
 import type { AgentLookupResponse, JoinRequestDto } from './contracts/smartbuy'
 import type { AdminJoinRequestDto, AdminJoinDecisionResponse } from './contracts/admin'
 import type { AppRole } from './contracts/common'
@@ -114,9 +115,11 @@ export async function submitJoinRequest(
   } else if (!user.agentId) fail(400, 'VALIDATION', 'Choose your nearest branch')
   else branchId = agentBranch
 
-  const sch = await company.tp.query<Record<string, unknown>>(`SELECT id, status, member_count, max_customers, registration_start_date, registration_end_date FROM chit_schemes WHERE id = ? LIMIT 1`, [schemeId])
+  const sch = await company.tp.query<Record<string, unknown>>(`SELECT id, status, member_count, max_customers, registration_start_date, registration_end_date, assignment_type FROM chit_schemes WHERE id = ? LIMIT 1`, [schemeId])
   const scheme = sch.rows[0]
   if (!scheme || String(scheme.status) !== 'active') fail(404, 'NOT_FOUND', 'This scheme is not open for joining.')
+  // v1.5: an assigned scheme takes customers only through the agents it is assigned to
+  if (!(await agentMayUseScheme(company.tp, scheme, agentId as string))) fail(403, 'SCHEME_NOT_ASSIGNED', 'This scheme is not available through this agent.')
 
   const closed = registrationError(scheme)
   if (closed) fail(409, 'CONFLICT', closed)

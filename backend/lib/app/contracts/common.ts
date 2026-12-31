@@ -56,6 +56,7 @@ export type AppErrorCode =
   | 'NOT_IMPLEMENTED'
   | 'ALREADY_MEMBER'
   | 'SCHEME_FULL'
+  | 'SCHEME_NOT_ASSIGNED'
   | 'INTERNAL'
 
 /** Every non-2xx response has exactly this body. */

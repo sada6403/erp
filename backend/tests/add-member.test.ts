@@ -142,21 +142,10 @@ test('AM-06 first payment: wrong amount refused; right amount posts cycle 1, tex
   assert.equal(other.status, 404)
 })
 
-test('AM-07 no open Smart Buy scheme: the customer and login are still created (address required, photos optional), a retry is a replay', async () => {
+test('AM-07 v1.5: a scheme is mandatory - an add without one is refused and creates nothing', async () => {
   const f = { client_event_id: randomUUID(), full_name: 'Test No Scheme', phone: `0773000${String(100 + mob++)}`, address: '7 Hill Street, Kandy' }
-  const noAddr = await add({ ...f, address: '' })
-  assert.equal(noAddr.status, 400)
   const r = await add(f, true)
-  assert.equal(r.status, 201, JSON.stringify(r.json))
-  assert.equal(r.json.member_id, ''); assert.equal(r.json.receipt, null); assert.equal(r.json.payment_collected, false)
-  assert.equal(r.json.login_created, true); assert.equal(r.json.invite_sms, 'queued'); assert.equal(r.json.customer_name, 'Test No Scheme')
-  const cu = (await rows(`SELECT name, address FROM customers WHERE id = ?`, [r.json.customer_id]))[0]
-  assert.deepEqual([cu.name, cu.address], ['Test No Scheme', '7 Hill Street, Kandy'])
-  const rec = (await rows(`SELECT nic_front_ref, nic_back_ref, app_user_id FROM agent_added_customers WHERE id = ?`, [r.json.id]))[0]
-  assert.ok(rec.nic_front_ref && rec.nic_back_ref && rec.app_user_id, 'photos kept')
-  const again = await add(f)
-  assert.equal(again.status, 200); assert.equal(again.json.created, false); assert.equal(again.json.id, r.json.id)
-  const dup = await add({ ...f, client_event_id: randomUUID() })
-  assert.equal(dup.status, 409); assert.equal(dup.json.error.code, 'ACCOUNT_EXISTS')
-  made.push(r.json.id)
+  assert.equal(r.status, 400, JSON.stringify(r.json)); assert.equal(r.json.error.code, 'VALIDATION')
+  assert.equal((await rows(`SELECT 1 FROM customers WHERE phone = ?`, [f.phone])).length, 0, 'a refused add creates no customer')
+  assert.equal((await rows(`SELECT 1 FROM agent_added_customers WHERE client_event_id = ?`, [f.client_event_id])).length, 0)
 })

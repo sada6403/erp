@@ -42,6 +42,7 @@ export const CLEARABLE_TENANT_TABLES = [
   'withdrawal_requests',
   'chit_contributions',
   'chit_draws',
+  'scheme_agent_assignments',
   'chit_scheme_branches',
   'chit_members',
   'agent_remittances',

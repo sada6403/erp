@@ -971,6 +971,8 @@ async function runTenantCompatibility(dbSchema: string) {
     `ALTER TABLE chit_schemes ADD COLUMN registration_end_date DATETIME NULL`,
     `ALTER TABLE chit_schemes ADD COLUMN late_payment_days INT NOT NULL DEFAULT 0`,
     `ALTER TABLE chit_schemes ADD COLUMN late_fee_amount DECIMAL(14,2) NOT NULL DEFAULT 0`,
+    // v1.5: who may add customers to the scheme. 'open' (the default, every agent) or 'assigned' (only the agents in scheme_agent_assignments).
+    `ALTER TABLE chit_schemes ADD COLUMN assignment_type VARCHAR(10) NOT NULL DEFAULT 'open'`,
     `CREATE TABLE IF NOT EXISTS chit_members (
        id                    CHAR(36)      NOT NULL PRIMARY KEY,
        scheme_id             CHAR(36)      NOT NULL,
@@ -1250,6 +1252,18 @@ async function runTenantCompatibility(dbSchema: string) {
        UNIQUE KEY uq_chit_scheme_branches (scheme_id, branch_id),
        INDEX idx_chit_scheme_branches_branch (branch_id),
        INDEX idx_chit_scheme_branches_status (status)
+     )`,
+    // v1.5: the agents an 'assigned' scheme belongs to (POS writes it, the app reads it). Synced like chit_scheme_branches.
+    `CREATE TABLE IF NOT EXISTS scheme_agent_assignments (
+       id           CHAR(36)     NOT NULL PRIMARY KEY,
+       scheme_id    CHAR(36)     NOT NULL,
+       agent_id     CHAR(36)     NOT NULL,
+       created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+       synced_at    DATETIME     NULL,
+       UNIQUE KEY uq_scheme_agent_assignments (scheme_id, agent_id),
+       INDEX idx_scheme_agent_assignments_agent (agent_id),
+       INDEX idx_scheme_agent_assignments_updated (updated_at)
      )`,
     // The frozen tenant bootstrap predates the product-to-supplier link used
     // by desktop product create/update payloads. Without this compatibility

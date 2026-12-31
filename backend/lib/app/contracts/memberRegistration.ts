@@ -71,6 +71,8 @@ export interface RegisterMemberResponse {
   payment_collected?: boolean
   /** null when the customer was added without a Smart Buy scheme (nothing was collected, no receipt) */
   receipt: RegistrationReceipt | null
+  /** v1.5: Rs commission added to the agent's commission for this customer (the scheme's commission), 0 when the scheme pays none */
+  commission_added?: number
 }
 /** POST /agent/members/:id/first-payment (the first payment of a member added without paying; idempotent) */
 export interface FirstPaymentRequest { client_event_id: string; fee_amount: number }

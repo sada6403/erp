@@ -50,6 +50,8 @@ export const ALLOWED_TABLES = new Set([
   'agent_remittances',
   // Smart Buy Branch Collaboration.
   'chit_scheme_branches',
+  // Which agents an assigned (not open) scheme belongs to.
+  'scheme_agent_assignments',
   // Smart Buy Enterprise Commission Engine.
   'commission_rules', 'commission_ledger', 'commission_payouts',
   // Multi-level commission approval workflow — audit trail, statement
@@ -92,6 +94,7 @@ const RELATED_KEYS: Record<string, Set<string>> = {
   chit_draws:             new Set(['scheme_id']),
   chit_contributions:     new Set(['scheme_id']),
   chit_scheme_branches:   new Set(['scheme_id']),
+  scheme_agent_assignments: new Set(['scheme_id']),
   withdrawal_requests:    new Set(['scheme_id']),
   // Variant sync fix (mobile app): variants hang off products, values off attributes.
   product_variants:       new Set(['product_id']),
@@ -124,6 +127,10 @@ const REQUIRED_SYNC_PARENTS: Record<string, ReadonlyArray<readonly [field: strin
   ],
   chit_scheme_templates: [
     ['created_by', 'users'],
+  ],
+  scheme_agent_assignments: [
+    ['scheme_id', 'chit_schemes'],
+    ['agent_id', 'agents'],
   ],
   chit_schemes: [
     ['template_id', 'chit_scheme_templates'],

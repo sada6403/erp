@@ -13,6 +13,7 @@ import { getModules } from './settings'
 import { generateTempPassword, hashPassword, maskPhone, normalizePhone } from './security'
 import { canonicalNic, nicHmac } from './nicVerify'
 import { capacityOf, registrationError } from './joinLib'
+import { agentMayUseScheme, recordJoinCommission } from './schemeAccessLib'
 import { writeAudit } from './staffLib'
 import { sendSms } from '../sms/smsService'
 import type { ReportRange, ReportScope } from './staffReportLib'
@@ -61,8 +62,10 @@ export interface RegistrationResultDto {
   login_fallback?: { user_id: string; temp_password: string } | null
   /** false for "Add member" (the first payment is taken later with collectFirstPayment) */
   payment_collected?: boolean
-  /** null when the customer was added without a Smart Buy scheme */
+  /** null when the customer was added without a Smart Buy scheme (only customers added before schemes were mandatory) */
   receipt: RegistrationReceiptDto | null
+  /** v1.5: Rs commission added to the agent for this customer (the scheme's commission); 0 when the scheme pays none */
+  commission_added?: number
 }
 
 const dupe = (e: unknown) => /ER_DUP_ENTRY|Duplicate entry/i.test(String((e as Error)?.message ?? e))
@@ -108,8 +111,8 @@ export async function ownRegistrations(company: AppCompany, user: AppUserCtx, li
 function parseRegistration(f: Record<string, unknown>, addOnly = false) {
   only(f, addOnly ? ADD_MEMBER_FIELDS : REGISTRATION_FIELDS)
   const eventId = reqStr(f.client_event_id, 'client_event_id', 8, 64)
-  // "Add member" works without a scheme (a company with no open Smart Buy scheme still adds customers); the older flow always needs one
-  const schemeId = addOnly && (f.scheme_id == null || f.scheme_id === '') ? '' : reqStr(f.scheme_id, 'scheme_id', 1, 191)
+  // v1.5: every added customer belongs to a scheme the agent selected first: no more scheme-less add
+  const schemeId = reqStr(f.scheme_id, 'scheme_id', 1, 191)
   const fullName = reqStr(f.full_name, 'full_name', 2, 255)
   const phone = normalizePhone(reqStr(f.phone, 'phone', 7, 20))
   if (!phone) fail(400, 'VALIDATION', 'Enter a valid mobile number (07XXXXXXXX)')
@@ -137,8 +140,6 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
   const agentId = user.agentId
   const { eventId, schemeId, fullName, phone, nicCanon, address, notes, confirmExisting } = parseRegistration(f, addOnly)
 
-  if (addOnly && !schemeId) return addCustomerOnly(company, user, { eventId, fullName, phone, nicCanon, address: address as string, confirmExisting })
-
   // a retry of the same registration returns the same result and sends nothing again
   const prior = (await company.tp.query<Row>(`SELECT id FROM smartbuy_registrations WHERE agent_id = ? AND client_event_id = ? LIMIT 1`, [agentId, eventId])).rows[0]
   if (prior) return replay(company, String(prior.id))
@@ -163,13 +164,14 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
   const temp = generateTempPassword()
   const hash = await hashPassword(temp)
   const conn = await company.tp.connect()
-  let regId = '', memberId = '', customerId = '', userId: string | null = null, memberNo: string | null = null, loginCreated = false, schemeName = ''
+  let regId = '', memberId = '', customerId = '', userId: string | null = null, memberNo: string | null = null, loginCreated = false, schemeName = '', commissionAdded = 0
   try {
     await conn.query('START TRANSACTION')
     const sch = (await conn.query<Row>(`SELECT * FROM chit_schemes WHERE id = ? FOR UPDATE`, [schemeId])).rows[0]
     if (!sch || !['active', 'pending'].includes(String(sch.status))) { await conn.query('ROLLBACK'); fail(404, 'NOT_FOUND', 'This scheme is not open for joining.') }
     schemeName = String(sch.name ?? '')
     if (!addOnly && round2(Number(sch.contribution_amount) || 0) !== fee) { await conn.query('ROLLBACK'); fail(409, 'FEE_CHANGED', 'The scheme amount just changed. Check the amount and try again.') }
+    if (!(await agentMayUseScheme(conn, sch, agentId))) { await conn.query('ROLLBACK'); fail(403, 'SCHEME_NOT_ASSIGNED', 'This scheme is not assigned to you.') }
     const closed = registrationError(sch)
     if (closed) { await conn.query('ROLLBACK'); fail(409, 'CONFLICT', closed) }
     const cnt = (await conn.query<Row>(`SELECT COUNT(*) n, COALESCE(MAX(join_order),0) m FROM chit_members WHERE scheme_id = ? AND status <> 'withdrawn'`, [schemeId])).rows[0]
@@ -188,6 +190,8 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
       `INSERT INTO chit_members (id, scheme_id, customer_id, agent_id, join_order, is_early_redemption, contributions_paid, status, enrolled_branch_id) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?)`,
       [memberId, schemeId, customerId, agentId, order, order <= Number(sch.early_redemption_count ?? 0) ? 1 : 0, branchId])
     if (String(sch.status) === 'pending' && Number(cnt.n) + 1 >= Number(sch.min_members ?? 1)) await conn.query(`UPDATE chit_schemes SET status = 'active' WHERE id = ?`, [schemeId])
+    // the scheme's commission goes to this agent in the same transaction as the member (one row per member, so it can never be added twice)
+    commissionAdded = await recordJoinCommission(conn, sch, memberId, agentId, branchId)
 
     // the app login. A mobile that already has an app account keeps its password: it only gains the Smart Buy role.
     const own = (await conn.query<Row>(`SELECT id, roles, member_no, customer_id FROM app_users WHERE phone = ? AND deleted_at IS NULL LIMIT 1`, [phone])).rows[0]
@@ -258,59 +262,22 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
   const r = (await receiptOf(company, regId))!
   // The SMS is the default way the customer gets their login. Only when it was not queued does the agent get the one-time credentials for the WhatsApp fallback.
   const loginFallback = loginCreated && memberNo && invite !== 'queued' && invite !== 'duplicate' ? { user_id: memberNo, temp_password: temp } : null
-  return { id: regId, created: true, member_id: memberId, customer_id: customerId, member_no: memberNo, login_created: loginCreated, invite_sms: String(invite), receipt_sms: String(receiptSms), login_fallback: loginFallback, payment_collected: !addOnly && fee > 0, receipt: r.dto }
+  return { id: regId, created: true, member_id: memberId, customer_id: customerId, member_no: memberNo, login_created: loginCreated, invite_sms: String(invite), receipt_sms: String(receiptSms), login_fallback: loginFallback, payment_collected: !addOnly && fee > 0, receipt: r.dto, commission_added: commissionAdded }
 }
 
 /**
- * "Add member" with no Smart Buy scheme: the customer and the app login are created (no approval, no money); no member / registration row exists.
- * The same attempt id returns the stored customer on a retry and sends nothing again. NIC photo refs live in `agent_added_customers`.
+ * v1.5: a customer this agent added BEFORE schemes were mandatory ("Add member" without a scheme) has no member row and so never showed in the members list.
+ * The agent places them into a scheme they may use. It is the normal add (same checks, same commission): the customer and login already exist, so nothing new
+ * is texted. Only a customer this agent added themself can be placed.
  */
-async function addCustomerOnly(company: AppCompany, user: AppUserCtx, p: { eventId: string; fullName: string; phone: string; nicCanon: string | null; address: string; confirmExisting: boolean }): Promise<RegistrationResultDto> {
-  const agentId = user.agentId as string
-  const stored = async (id: string, created: boolean): Promise<RegistrationResultDto> => {
-    const r = (await company.tp.query<Row>(`SELECT a.*, c.name AS customer_name, u.member_no FROM agent_added_customers a LEFT JOIN customers c ON c.id = a.customer_id LEFT JOIN app_users u ON u.id = a.app_user_id WHERE a.id = ?`, [id])).rows[0]
-    return { id, created, member_id: '', customer_id: String(r.customer_id), customer_name: String(r.customer_name ?? p.fullName), member_no: r.member_no ? String(r.member_no) : null, login_created: Number(r.login_created) === 1, invite_sms: 'replay', receipt_sms: 'not_collected', payment_collected: false, receipt: null }
-  }
-  const prior = (await company.tp.query<Row>(`SELECT id FROM agent_added_customers WHERE agent_id = ? AND client_event_id = ? LIMIT 1`, [agentId, p.eventId])).rows[0]
-  if (prior) return stored(String(prior.id), false)
-  const agent = (await company.tp.query<Row>(`SELECT id, branch_id FROM agents WHERE id = ? AND COALESCE(status,'active') = 'active' LIMIT 1`, [agentId])).rows[0]
-  if (!agent) fail(403, 'FORBIDDEN', 'Not allowed for this account')
-  const branchId = agent.branch_id ? String(agent.branch_id) : null
-  const temp = generateTempPassword(); const hash = await hashPassword(temp)
-  const id = randomUUID(); let customerId = '', userId = '', memberNo: string | null = null, loginCreated = false
-  const conn = await company.tp.connect()
-  try {
-    await conn.query('START TRANSACTION')
-    const ex = (await conn.query<Row>(`SELECT id FROM customers WHERE phone = ? ORDER BY created_at LIMIT 1`, [p.phone])).rows[0]
-    customerId = ex ? String(ex.id) : randomUUID()
-    if (!ex) await conn.query(`INSERT INTO customers (id, name, phone, address) VALUES (?, ?, ?, ?)`, [customerId, p.fullName, p.phone, p.address])
-    const own = (await conn.query<Row>(`SELECT id, roles, member_no FROM app_users WHERE phone = ? AND deleted_at IS NULL LIMIT 1`, [p.phone])).rows[0]
-    if (own) {
-      if (!p.confirmExisting) { await conn.query('ROLLBACK'); fail(409, 'ACCOUNT_EXISTS', 'This number already has an account. Confirm to link it to this customer.') }
-      userId = String(own.id); memberNo = own.member_no ? String(own.member_no) : null
-      let roles: string[] = []
-      try { roles = JSON.parse(String(own.roles || '[]')) } catch { roles = [] }
-      await conn.query(`UPDATE app_users SET roles = ?, customer_id = COALESCE(customer_id, ?) WHERE id = ?`, [JSON.stringify(Array.from(new Set([...roles, 'customer']))), customerId, userId])
-    } else {
-      userId = randomUUID(); loginCreated = true
-      let seq = Number((await conn.query<Row>(`SELECT COUNT(*) n FROM app_users WHERE member_no LIKE 'NP-%'`)).rows[0]?.n || 0) + 1
-      for (;;) { const cand = `NP-${seq}`; if (!(await conn.query(`SELECT 1 FROM app_users WHERE member_no = ? LIMIT 1`, [cand])).rows[0]) { memberNo = cand; break } seq++ }
-      await conn.query(
-        `INSERT INTO app_users (id, phone, member_no, name, password_hash, must_change_password, temp_password_expires_at, customer_id, roles, status, created_by_source)
-         VALUES (?, ?, ?, ?, ?, 1, DATE_ADD(NOW(), INTERVAL ${TEMP_DAYS} DAY), ?, ?, 'active', 'agent_registration')`,
-        [userId, p.phone, memberNo, p.fullName, hash, customerId, JSON.stringify(['customer'])])
-    }
-    await conn.query(`INSERT INTO agent_added_customers (id, client_event_id, agent_id, branch_id, customer_id, app_user_id, login_created) VALUES (?,?,?,?,?,?,?)`, [id, p.eventId, agentId, branchId, customerId, userId, loginCreated ? 1 : 0])
-    await conn.query('COMMIT')
-  } catch (e) {
-    try { await conn.query('ROLLBACK') } catch { /* already rolled back */ }
-    if (dupe(e)) { const again = (await company.tp.query<Row>(`SELECT id FROM agent_added_customers WHERE agent_id = ? AND client_event_id = ? LIMIT 1`, [agentId, p.eventId])).rows[0]; if (again) return stored(String(again.id), false) }
-    throw e
-  } finally { conn.release() }
-  await writeAudit(company, user.userId, 'customer_added_by_agent', 'agent_added_customers', id, null, { agent_id: agentId, login_created: loginCreated }).catch(() => undefined)
-  const invite = loginCreated && memberNo ? await sendSms(company.tp, { event: 'customer_invite', phone: p.phone, vars: { id: memberNo, password: temp }, key: `add:${id}`, userId }).catch(() => 'error' as const) : 'login_exists'
-  const loginFallback = loginCreated && memberNo && invite !== 'queued' && invite !== 'duplicate' ? { user_id: memberNo, temp_password: temp } : null
-  return { id, created: true, member_id: '', customer_id: customerId, customer_name: p.fullName, member_no: memberNo, login_created: loginCreated, invite_sms: String(invite), receipt_sms: 'not_collected', login_fallback: loginFallback, payment_collected: false, receipt: null }
+export async function assignSchemeToCustomer(company: AppCompany, user: AppUserCtx, p: { eventId: string; customerId: string; schemeId: string }): Promise<RegistrationResultDto> {
+  if (!user.agentId) fail(403, 'FORBIDDEN', 'Not allowed for this account')
+  const own = (await company.tp.query<Row>(`SELECT 1 FROM agent_added_customers WHERE agent_id = ? AND customer_id = ? LIMIT 1`, [user.agentId, p.customerId])).rows[0]
+  if (!own) fail(404, 'NOT_FOUND', 'Customer not found')
+  const c = (await company.tp.query<Row>(`SELECT name, phone, address FROM customers WHERE id = ? LIMIT 1`, [p.customerId])).rows[0]
+  if (!c || !c.phone) fail(404, 'NOT_FOUND', 'Customer not found')
+  const address = String(c.address ?? '').trim().length >= 5 ? String(c.address).trim() : 'Address not recorded'
+  return registerMember(company, user, { client_event_id: p.eventId, scheme_id: p.schemeId, full_name: String(c.name ?? 'Customer'), phone: String(c.phone), address, confirm_existing_account: true }, true)
 }
 
 export interface FirstPaymentResultDto {
@@ -415,6 +382,7 @@ export async function previewRegistration(company: AppCompany, user: AppUserCtx,
     agent_name: String(agent.name ?? ''), agent_code: String(agent.code ?? ''), already_completed: already })
   if ((await company.tp.query<Row>(`SELECT id FROM smartbuy_registrations WHERE agent_id = ? AND client_event_id = ? LIMIT 1`, [agentId, eventId])).rows[0]) return dto(true)
   if (!sch || !['active', 'pending'].includes(String(sch.status))) fail(404, 'NOT_FOUND', 'This scheme is not open for joining.')
+  if (!(await agentMayUseScheme(company.tp, sch, agentId))) fail(403, 'SCHEME_NOT_ASSIGNED', 'This scheme is not assigned to you.')
   const fee = round2(Number(sch.contribution_amount) || 0)
   if (fee > 0 && round2(Number(f.fee_amount)) !== fee) fail(409, 'FEE_CHANGED', `The first contribution of this scheme is Rs ${money(fee)}. Check the amount and try again.`)
   const closed = registrationError(sch)

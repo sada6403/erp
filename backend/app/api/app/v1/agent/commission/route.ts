@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic'
 // The ledger stores the source table name; the app shows a readable label instead.
 const SOURCE_LABELS: Record<string, string> = {
   chit_contributions: 'Smart Buy contribution',
+  chit_members: 'Scheme join commission',
   invoices: 'Sale commission',
   customer_orders: 'Delivery commission',
 }
