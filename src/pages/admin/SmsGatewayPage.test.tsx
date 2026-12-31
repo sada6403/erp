@@ -47,6 +47,23 @@ describe('SmsGatewayPage', () => {
     expect(document.body.textContent).not.toContain('tk_new_token_9999')
   })
 
+  it('first-time setup: a token typed with no stored token IS sent on Save, and the saved-credentials badge appears', async () => {
+    let stored = false
+    sms.getSettings = vi.fn(async () => ({ success: true, data: settings({ token_set: stored, token_masked: stored ? '\u2022\u2022\u2022\u20229999' : '', sender_id: stored ? 'TextLKDemo' : '' }) }))
+    sms.saveSettings = vi.fn(async () => { stored = true; return { success: true, data: settings({ token_set: true, token_masked: '\u2022\u2022\u2022\u20229999', sender_id: 'TextLKDemo' }) } })
+    ;(window as unknown as { api: unknown }).api = { smsGateway: sms }
+    render(<SmsGatewayPage />)
+    expect((await screen.findByTestId('cred-status')).textContent).toMatch(/not saved yet/)
+    fireEvent.change(screen.getByPlaceholderText('Paste the Text.lk API token'), { target: { value: 'tk_first_token_9999' } })
+    fireEvent.change(screen.getByLabelText(/Sender ID/), { target: { value: 'TextLKDemo' } })
+    fireEvent.click(screen.getByText('Save'))
+    await waitFor(() => expect(sms.saveSettings).toHaveBeenCalled())
+    expect(sms.saveSettings.mock.calls[0][0].token).toBe('tk_first_token_9999')
+    expect(sms.saveSettings.mock.calls[0][0].sender_id).toBe('TextLKDemo')
+    await waitFor(() => expect(screen.getByTestId('cred-status').textContent).toMatch(/Credentials saved.*TextLKDemo/))
+    expect(document.body.textContent).not.toContain('tk_first_token_9999')
+  })
+
   it('SMS languages default to English + Tamil, Sinhala can be ticked back on, and at least one must stay chosen', async () => {
     render(<SmsGatewayPage />)
     await screen.findByTestId('token-mask')

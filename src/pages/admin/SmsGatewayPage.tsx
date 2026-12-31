@@ -70,10 +70,11 @@ function SettingsPanel() {
   const save = async () => {
     if (form.languages.length === 0) { toast.error('Choose at least one SMS language'); return }
     setBusy(true)
-    const d = await call<Settings>(api().saveSettings({ ...form, unit_cost: Number(form.unit_cost), low_balance_units: Number(form.low_balance_units), token: replacing ? token : undefined }) as Promise<Res<Settings>>, 'Could not save')
+    const d = await call<Settings>(api().saveSettings({ ...form, unit_cost: Number(form.unit_cost), low_balance_units: Number(form.low_balance_units), token: token.trim() ? token.trim() : undefined }) as Promise<Res<Settings>>, 'Could not save')
     setBusy(false)
-    if (d) { toast.success('SMS settings saved'); setToken(''); await load() }
+    if (d) { toast.success(d.token_set ? 'SMS settings saved. The API token is stored.' : 'SMS settings saved (no API token yet)'); setToken(''); await load() }
   }
+  const unsaved = Boolean(token.trim()) || form.sender_id.trim() !== (s?.sender_id || '')
   const test = async () => {
     setBusy(true); setNote('')
     const d = await call<{ result: string; units: number; cost: number | null; error: string | null; message?: string }>(api().test(phone) as never, 'Test failed')
@@ -90,6 +91,11 @@ function SettingsPanel() {
   if (!s) return <p className="text-sm text-slate-500">Loading…</p>
   return <div className="space-y-4">
     {s.low_balance && <div role="alert" className="flex items-center gap-2 rounded-lg border border-amber-600/50 bg-amber-900/20 p-3 text-sm text-amber-200"><AlertTriangle size={16} /> SMS balance is low ({s.balance} units left). Top up your Text.lk account so customers keep getting delivery codes and bills.</div>}
+    <div role="note" data-testid="cred-status" className={`rounded-lg border p-3 text-sm ${s.token_set && s.sender_id ? 'border-emerald-600/50 bg-emerald-900/20 text-emerald-200' : 'border-amber-600/50 bg-amber-900/20 text-amber-200'}`}>
+      {s.token_set && s.sender_id
+        ? <>✔ Credentials saved: API token {s.token_masked} (stored encrypted) · Sender ID {s.sender_id}. “Send test” and the SMS switch use these saved values.</>
+        : <>Credentials not saved yet: {s.token_set ? '' : 'API token missing'}{!s.token_set && !s.sender_id ? ' and ' : ''}{s.sender_id ? '' : 'Sender ID missing'}. Fill them in and press Save.</>}
+    </div>
     <div className="card p-4 grid gap-3 md:grid-cols-2">
       <label className="text-xs text-slate-400">Provider
         <select className="input mt-1" value={form.provider} onChange={e => setForm({ ...form, provider: e.target.value })}>
@@ -114,7 +120,7 @@ function SettingsPanel() {
         </div>
         <span className="block mt-1 text-slate-500">English + Tamil by default. Sinhala texts are kept for each event — tick Sinhala to include them again. Fewer languages = fewer SMS units.</span></fieldset>
       <label className="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" checked={form.enabled} onChange={e => setForm({ ...form, enabled: e.target.checked })} /> SMS is ON for this shop (turn off to stop every SMS)</label>
-      <div className="md:col-span-2"><button className="btn-primary" disabled={busy} onClick={save}>Save</button></div>
+      <div className="md:col-span-2 flex items-center gap-3"><button className="btn-primary" disabled={busy} onClick={save}>Save</button>{unsaved && <span className="text-xs text-amber-300">You have unsaved changes. Press Save before sending a test.</span>}</div>
     </div>
     <div className="card p-4 space-y-2">
       <p className="text-sm font-medium">Balance &amp; usage</p>
