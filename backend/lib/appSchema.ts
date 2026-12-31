@@ -753,4 +753,7 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
   `ALTER TABLE customers ADD COLUMN notes TEXT NULL`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN nic_number VARCHAR(20) NULL`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN address VARCHAR(512) NULL`,
+  // vc16: NIC numbers are stored encrypted (nic1:<base64>), which is longer than the NIC itself - widen the two columns
+  `ALTER TABLE customers MODIFY COLUMN nic VARCHAR(255) NULL`,
+  `ALTER TABLE smartbuy_registrations MODIFY COLUMN nic_number VARCHAR(255) NULL`,
 ]

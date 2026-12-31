@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise'
 import sharp from 'sharp'
 import { saveSettings, type Q } from '../lib/sms/smsService'
+import { decryptNic, isEncryptedNic, migrateNicsToEncrypted } from '../lib/app/nicCrypto'
 
 const seed = JSON.parse(readFileSync(process.env.SEED_FILE as string, 'utf8'))
 const V1 = `${seed.base_url}/api/app/v1`
@@ -27,8 +28,8 @@ async function call(method: string, p: string, o: { body?: unknown; token?: stri
 async function add(fields: Record<string, string>, photos: Buffer[] = []) {
   const fd = new FormData()
   for (const [k, v] of Object.entries(fields)) fd.append(k, v)
-  if (photos[0]) fd.append('nic_front', new Blob([photos[0]], { type: 'image/png' }), 'f.png')
-  if (photos[1]) fd.append('nic_back', new Blob([photos[1]], { type: 'image/png' }), 'b.png')
+  if (photos[0]) fd.append('nic_front', new Blob([new Uint8Array(photos[0])], { type: 'image/png' }), 'f.png')
+  if (photos[1]) fd.append('nic_back', new Blob([new Uint8Array(photos[1])], { type: 'image/png' }), 'b.png')
   const res = await fetch(`${V1}/agent/registrations/add`, { method: 'POST', headers: { 'x-forwarded-for': ip(), 'x-app-key': seed.app_key, authorization: `Bearer ${tok}` }, body: fd })
   return { status: res.status, json: (await res.json().catch(() => null)) as any }
 }
@@ -67,10 +68,10 @@ test('V16-01 every entered field is stored (NIC number, address, notes, both pho
   const r = await add(f, [PNG, PNG])
   assert.equal(r.status, 201, JSON.stringify(r.json))
   const reg = (await rows(`SELECT * FROM smartbuy_registrations WHERE id = ?`, [r.json.id]))[0]
-  assert.equal(reg.nic_number, '921234567V'); assert.equal(reg.address, '7 Test Lane, Kandy'); assert.equal(reg.notes, 'Met at the shop, prefers evening calls')
+  assert.ok(isEncryptedNic(reg.nic_number) && !String(reg.nic_number).includes('921234567'), 'the NIC is encrypted at rest'); assert.equal(decryptNic(reg.nic_number), '921234567V'); assert.equal(reg.address, '7 Test Lane, Kandy'); assert.equal(reg.notes, 'Met at the shop, prefers evening calls')
   assert.ok(reg.nic_front_ref && reg.nic_back_ref, 'both photos stored')
   const cu = (await rows(`SELECT name, phone, address, nic FROM customers WHERE id = ?`, [r.json.customer_id]))[0]
-  assert.equal(cu.nic, '921234567V'); assert.equal(cu.address, '7 Test Lane, Kandy'); assert.equal(cu.name, 'Vc Sixteen')
+  assert.ok(isEncryptedNic(cu.nic) && !String(cu.nic).includes('921234567')); assert.equal(decryptNic(cu.nic), '921234567V'); assert.equal(cu.address, '7 Test Lane, Kandy'); assert.equal(cu.name, 'Vc Sixteen')
 
   const adm = await call('GET', `/admin/customers/${r.json.customer_id}/registrations`, { pos: true })
   assert.equal(adm.status, 200, JSON.stringify(adm.json))
@@ -127,4 +128,36 @@ test('V16-04 manager visit detail (the reminder / follow-up): own team only', as
   assert.equal(ok.status, 200, JSON.stringify(ok.json)); assert.equal(ok.json.prospect_name, 'Prospect A'); assert.ok(ok.json.follow_up_at); assert.equal(ok.json.staff_code, 'AG001')
   assert.equal((await call('GET', `/staff/visits/${theirId}`)).status, 404)
   assert.equal((await call('GET', `/staff/visits/${randomUUID()}`)).status, 404)
+})
+
+test('V16-05 NIC encrypted at rest: old plain rows are migrated, the till sync never gets it back and cannot wipe it, and it is in no text, audit or log row', async () => {
+  const r = await add(form({ nic_number: '931234567V' }), [])
+  assert.equal(r.status, 201, JSON.stringify(r.json))
+  const cid = r.json.customer_id
+  // 1. legacy plain-text rows (written before the key) are encrypted by the migration, and running it twice changes nothing
+  await conn.query(`UPDATE customers SET nic = '931234567V' WHERE id = ?`, [cid])
+  await conn.query(`UPDATE smartbuy_registrations SET nic_number = '931234567V' WHERE id = ?`, [r.json.id])
+  assert.ok((await migrateNicsToEncrypted(q)) >= 2)
+  assert.equal(await migrateNicsToEncrypted(q), 0)
+  const cu = (await rows(`SELECT nic FROM customers WHERE id = ?`, [cid]))[0]
+  const rg = (await rows(`SELECT nic_number FROM smartbuy_registrations WHERE id = ?`, [r.json.id]))[0]
+  assert.ok(isEncryptedNic(cu.nic) && isEncryptedNic(rg.nic_number)); assert.equal(decryptNic(cu.nic), '931234567V')
+  const adm = await call('GET', `/admin/customers/${cid}/registrations`, { pos: true })
+  assert.equal(adm.json.nic_on_file, '931234567V'); assert.equal(adm.json.items[0].nic_number, '931234567V')
+  // 2. the till pushes a customer with a plain NIC: stored encrypted; with no NIC: the stored one stays
+  const push = (record: Record<string, unknown>) => fetch(`${seed.base_url}/api/sync/push`, { method: 'POST', headers: { 'x-api-key': seed.pos_api_key, 'content-type': 'application/json' }, body: JSON.stringify({ table: 'customers', operation: 'INSERT', recordId: cid, record, eventId: `evt-${randomUUID()}` }) })
+  const p1 = await push({ id: cid, name: 'Vc Sixteen', nic: '941234567V' })
+  assert.equal(p1.status, 200, await p1.text())
+  let now = (await rows(`SELECT nic FROM customers WHERE id = ?`, [cid]))[0]
+  assert.ok(isEncryptedNic(now.nic)); assert.equal(decryptNic(now.nic), '941234567V')
+  assert.equal((await push({ id: cid, name: 'Vc Sixteen', nic: '' })).status, 200)
+  now = (await rows(`SELECT nic FROM customers WHERE id = ?`, [cid]))[0]
+  assert.equal(decryptNic(now.nic), '941234567V', 'an empty NIC from a till does not wipe it')
+  // 3. the pull never carries the NIC to a till
+  const pull = await fetch(`${seed.base_url}/api/sync/changes?table=customers&since=2000-01-01T00:00:00.000Z`, { headers: { 'x-api-key': seed.pos_api_key } })
+  const body = await pull.json() as { data: Record<string, unknown>[] }
+  assert.ok(body.data.some(x => x.id === cid) && body.data.every(x => !('nic' in x)), 'no nic in the pull')
+  // 4. nowhere else: texts, audit entries, notifications
+  const dump = JSON.stringify([await rows(`SELECT * FROM sms_log`), await rows(`SELECT * FROM audit_logs`), await rows(`SELECT * FROM app_notifications`)])
+  for (const n of ['931234567', '941234567', '921234567']) assert.ok(!dump.includes(n), `NIC ${n} is in no log row`)
 })

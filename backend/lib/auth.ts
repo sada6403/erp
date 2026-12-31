@@ -7,6 +7,7 @@ import { ensureSyncSchema } from './syncSchema'
 import { repairIdenticalStocks } from './stockIdentity'
 import { repairOrphanedSyncData } from './syncDataRepair'
 import { APP_SCHEMA_STATEMENTS } from './appSchema'
+import { migrateNicsToEncrypted } from './app/nicCrypto'
 
 export type CompanyContext = {
   id:          string
@@ -1599,6 +1600,8 @@ async function runTenantCompatibility(dbSchema: string) {
     }
   }
 
+  // vc16: any NIC still in plain text (older rows, or written before the key existed) is encrypted once
+  await migrateNicsToEncrypted(tp)
   await ensureInventoryPrecision(tp)
   await ensureSyncSchema(tp)
   const syncConnection = await tp.connect()

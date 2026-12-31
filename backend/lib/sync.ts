@@ -1,4 +1,5 @@
 import { randomUUID, createHash } from 'crypto'
+import { encryptNic } from './app/nicCrypto'
 import type { QueryClient } from './db'
 import { applyKeywordSync } from './keywordSync'
 import {prepareUserIdentity} from './loginIdentity'
@@ -350,6 +351,13 @@ async function applyOperation(
       .filter(([key]) => columns.has(key) && key !== 'sync_warehouse_key')
       .map(([key, value]) => [key, normalizeValue(value)])
   )
+  // vc16: a customer's NIC is stored encrypted. A till that pushes it in plain text gets it encrypted here, and a till that pushes
+  // no NIC (it never pulled it) must not wipe the one an agent registered.
+  if (input.table === 'customers' && 'nic' in record) {
+    const enc = encryptNic(record.nic == null ? '' : String(record.nic))
+    if (enc) record.nic = enc
+    else delete record.nic
+  }
   // Wallet balances come from the ledger, never from the pushing till (see lib/walletSync.ts).
   if (WALLET_TABLES.has(input.table)) return applyWalletSync(client, { ...input, record })
   if(input.table==='purchase_orders'&&input.operation!=='DELETE'&&columns.has('supplier_invoice_number'))await validatePurchaseInvoice(client,record,String(record.id||input.recordId))

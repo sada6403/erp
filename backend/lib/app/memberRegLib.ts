@@ -12,6 +12,7 @@ import { fail, only, optStr, reqStr, round2, toIso } from './http'
 import { getModules } from './settings'
 import { generateTempPassword, hashPassword, maskPhone, normalizePhone } from './security'
 import { canonicalNic, nicHmac } from './nicVerify'
+import { encryptNic } from './nicCrypto'
 import { capacityOf, registrationError } from './joinLib'
 import { agentMayUseScheme, recordJoinCommission } from './schemeAccessLib'
 import { writeAudit } from './staffLib'
@@ -182,7 +183,7 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
     customerId = ex ? String(ex.id) : randomUUID()
     // every field the agent entered is kept on the customer (the POS admin customer view reads it): name, mobile, address and NIC. A customer the POS already had
     // keeps what is on file; only an empty NIC / address is filled in.
-    const nicShown = nicRaw ? nicRaw.toUpperCase() : null
+    const nicShown = encryptNic(nicRaw)
     if (!ex) await conn.query(`INSERT INTO customers (id, name, phone, address, nic) VALUES (?, ?, ?, ?, ?)`, [customerId, fullName, phone, address, nicShown])
     else await conn.query(`UPDATE customers SET nic = CASE WHEN nic IS NULL OR nic = '' THEN ? ELSE nic END, address = CASE WHEN address IS NULL OR address = '' THEN ? ELSE address END WHERE id = ?`, [nicShown, address, customerId])
     if ((await conn.query(`SELECT 1 FROM chit_members WHERE scheme_id = ? AND customer_id = ? AND status <> 'withdrawn' LIMIT 1`, [schemeId, customerId])).rows[0]) {
@@ -227,7 +228,7 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
     await conn.query(
       `INSERT INTO smartbuy_registrations (id, client_event_id, agent_id, branch_id, customer_id, member_id, scheme_id, app_user_id, full_name, phone, nic_hmac, notes,
          fee_amount, payment_collected, collected_by_agent_id, collected_at, receipt_number, login_created, cycle_no, contribution_id, nic_number, address) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${addOnly ? 'NULL' : 'NOW()'},?,?,?,?,?,?)`,
-      [regId, eventId, agentId, branchId, customerId, memberId, schemeId, userId, fullName, phone, nicKey, notes, fee, !addOnly && fee > 0 ? 1 : 0, !addOnly && fee > 0 ? agentId : null, receipt, loginCreated ? 1 : 0, 1, !addOnly && fee > 0 ? regId : null, nicRaw ? nicRaw.toUpperCase() : null, address])
+      [regId, eventId, agentId, branchId, customerId, memberId, schemeId, userId, fullName, phone, nicKey, notes, fee, !addOnly && fee > 0 ? 1 : 0, !addOnly && fee > 0 ? agentId : null, receipt, loginCreated ? 1 : 0, 1, !addOnly && fee > 0 ? regId : null, encryptNic(nicRaw), address])
     if (!addOnly && fee > 0) {
       // the first contribution (cycle 1): a cash collection by the agent that is CONFIRMED at once (registration already requires the payment tick),
       // exactly what the POS does on approval: status approved + the member's contributions_paid. It stays on the agent's collected list (read-only

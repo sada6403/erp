@@ -54,6 +54,8 @@ export async function GET(request: NextRequest) {
       `SELECT * FROM ${quoteIdentifier(table)} WHERE ${afterId === null ? 'updated_at > ?' : '(updated_at > ? OR (updated_at = ? AND id > ?))'} ORDER BY updated_at ASC, id ASC LIMIT 5000`,
       afterId === null ? [sqlTime] : [sqlTime, sqlTime, afterId]
     )
+    // vc16: the encrypted NIC never goes down to the tills; the POS Super Admin reads it through the registration view
+    if (table === 'customers') for (const r of data) delete r.nic
     const last = data[data.length - 1]
     return NextResponse.json({ data, nextCursor: data.length === 5000 && last
       ? { since: last.updated_at, afterId: String(last.id) } : null })

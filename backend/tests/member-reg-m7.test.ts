@@ -18,6 +18,7 @@ import { ownReceipt, previewRegistration, registerMember } from '../lib/app/memb
 import { buildReport, resolveRange } from '../lib/app/staffReportLib'
 import { processDue, saveSettings, saveTemplate, type Q } from '../lib/sms/smsService'
 import { decryptSecret } from '../lib/sms/tokenVault'
+import { decryptNic } from '../lib/app/nicCrypto'
 import { toIntl, type SmsProvider } from '../lib/sms/provider'
 import type { AppUserCtx } from '../lib/app/context'
 
@@ -175,7 +176,7 @@ test('MR-03 a ticked registration creates the member, the login and the row (col
   assert.equal(Number(reg.fee_amount), 1000); assert.equal(Number(reg.cycle_no), 1); assert.equal(reg.contribution_id, regA1); assert.equal(reg.branch_id, A); assert.equal(reg.notes, 'Prefers weekend visits. Has a small shop.')
   assert.match(String(reg.receipt_number), /^MF-\d{5}$/); assert.ok(reg.collected_at)
   // vc16: the NIC is kept as typed (uppercased) for the POS admin, and the hash is still stored for duplicate checks
-  assert.ok(reg.nic_hmac && reg.nic_number === '199912345671', 'the NIC number is stored for the POS admin and hashed for duplicate checks')
+  assert.ok(reg.nic_hmac && decryptNic(reg.nic_number) === '199912345671' && !String(reg.nic_number).includes('1999123'), 'the NIC number is stored ENCRYPTED for the POS admin and hashed for duplicate checks')
   // the first contribution: cycle 1, cash, collected by THIS agent, APPROVED at once (no branch verification), in the agent's collection list
   const con = (await rows(`SELECT * FROM chit_contributions WHERE id = ?`, [regA1]))[0]
   assert.equal(con.member_id, res.member_id); assert.equal(con.scheme_id, scheme); assert.equal(Number(con.cycle_no), 1); assert.equal(Number(con.amount), 1000)
