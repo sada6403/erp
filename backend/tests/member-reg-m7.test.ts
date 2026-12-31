@@ -139,7 +139,7 @@ test('MR-01 the amount is the chosen scheme\'s first-period contribution (24,000
   assert.deepEqual(await counts(), before, 'nothing was created')
   // the correct amount registers, and the receipt/contribution carry 2,000 (not 1000)
   const ok = await registerMember(company, ctxOf(ids.foA1), body({ scheme_id: scheme2, fee_amount: 2000, full_name: 'Fake Customer Plan' }))
-  assert.equal(ok.receipt.fee_amount, 2000); assert.equal(ok.receipt.cycle_no, 1); assert.equal(ok.receipt.frequency, 'monthly')
+  assert.equal(ok.receipt!.fee_amount, 2000); assert.equal(ok.receipt!.cycle_no, 1); assert.equal(ok.receipt!.frequency, 'monthly')
   const c = (await rows(`SELECT * FROM chit_contributions WHERE id = ?`, [ok.id]))[0]
   assert.equal(Number(c.amount), 2000); assert.equal(c.scheme_id, scheme2)
   // the scheme amount changed while the form was open: refused, nothing more is created
@@ -324,7 +324,7 @@ test('MR-08 nothing to collect, no gate: a scheme whose first contribution is 0 
   assert.equal((await rows(`SELECT 1 FROM sms_log WHERE event_key = 'membership_receipt' AND dedupe_key LIKE ?`, [`%reg:${r.id}`])).length, 0)
   assert.equal((await rows(`SELECT 1 FROM chit_contributions WHERE member_id = ?`, [r.member_id])).length, 0)
   // the receipt still names the registering agent although nobody collected cash (it was blank before)
-  assert.ok(r.receipt.agent_name); assert.ok(r.receipt.agent_code); assert.equal(r.receipt.fee_amount, 0)
+  assert.ok(r.receipt!.agent_name); assert.ok(r.receipt!.agent_code); assert.equal(r.receipt!.fee_amount, 0)
 })
 // ---- the First payment bill flow: Confirm checks (creates nothing), completing the bill registers ----
 const allRows = async () => ({ ...(await counts()),
@@ -374,7 +374,7 @@ test('MR-10 nothing exists until the bill is completed; completing it creates ev
   const sms = await rows(`SELECT event_key FROM sms_log WHERE dedupe_key LIKE ?`, [`%reg:${done.id}`]) // the log keeps no send sequence (uuid ids); the code awaits the login text before the receipt text
   assert.deepEqual(sms.map(r => r.event_key).sort(), ['customer_invite', 'membership_receipt'], 'the login text and the bill / receipt text, once each')
   // the bill is printable / shareable: the receipt is the one the app prints on the Bluetooth thermal printer and shares as a PDF
-  assert.equal(done.receipt.fee_amount, 2000); assert.equal(done.receipt.cycle_no, 1); assert.match(done.receipt.receipt_number, /^MF-\d{5}$/)
+  assert.equal(done.receipt!.fee_amount, 2000); assert.equal(done.receipt!.cycle_no, 1); assert.match(done.receipt!.receipt_number, /^MF-\d{5}$/)
   // retry of the same completion (dropped connection / double tap): same registration, no second row or text
   const again = await registerMember(company, ctxOf(ids.foA1), { ...check, payment_collected: true })
   assert.equal(again.created, false); assert.equal(again.id, done.id)

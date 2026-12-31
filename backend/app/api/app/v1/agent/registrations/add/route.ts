@@ -23,7 +23,7 @@ export const POST = appRoute({ auth: 'user', roles: ['agent'], feature: 'add_mem
     if (back) refs.push(back)
     const res = await registerMember(company, user, body, true)
     if (res.created && refs.length) {
-      await company.tp.query(`UPDATE smartbuy_registrations SET nic_front_ref = ?, nic_back_ref = ? WHERE id = ?`, [front, back, res.id])
+      await company.tp.query(`UPDATE ${res.member_id ? 'smartbuy_registrations' : 'agent_added_customers'} SET nic_front_ref = ?, nic_back_ref = ? WHERE id = ?`, [front, back, res.id])
     } else {
       for (const r of refs) await deletePrivateImage(r) // a replay or no photos: nothing to keep
     }

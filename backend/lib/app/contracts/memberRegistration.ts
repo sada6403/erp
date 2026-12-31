@@ -54,7 +54,9 @@ export interface RegistrationReceipt {
 export interface RegisterMemberResponse {
   id: string
   created: boolean
+  /** '' when the customer was added without a Smart Buy scheme */
   member_id: string
+  customer_name?: string
   customer_id: string
   member_no: string | null
   login_created: boolean
@@ -67,7 +69,8 @@ export interface RegisterMemberResponse {
   login_fallback?: { user_id: string; temp_password: string } | null
   /** v1.2 "Add member": false (no money is taken when a member is added; the first payment is a separate action) */
   payment_collected?: boolean
-  receipt: RegistrationReceipt
+  /** null when the customer was added without a Smart Buy scheme (nothing was collected, no receipt) */
+  receipt: RegistrationReceipt | null
 }
 /** POST /agent/members/:id/first-payment (the first payment of a member added without paying; idempotent) */
 export interface FirstPaymentRequest { client_event_id: string; fee_amount: number }

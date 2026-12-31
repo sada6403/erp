@@ -12,6 +12,7 @@ const seed = JSON.parse(readFileSync(process.env.SEED_FILE as string, 'utf8'))
 const V1 = `${seed.base_url}/api/app/v1`
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 let conn: Connection, q: Q, tok = '', scheme = ''
+const made: string[] = []
 let mob = 0
 const rows = async (sql: string, v: unknown[] = []) => (await conn.query<RowDataPacket[]>(sql, v))[0]
 const ip = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`
@@ -54,6 +55,13 @@ after(async () => {
   await del(`DELETE FROM app_users WHERE id IN (?)`, ids('app_user_id'))
   await del(`DELETE FROM customers WHERE id IN (?)`, ids('customer_id'))
   await conn.query(`DELETE FROM smartbuy_registrations WHERE scheme_id = ?`, [scheme])
+  if (made.length) {
+    const ac = await rows(`SELECT id, customer_id, app_user_id FROM agent_added_customers WHERE id IN (?)`, [made])
+    await del(`DELETE FROM app_refresh_tokens WHERE user_id IN (?)`, ac.map(r => r.app_user_id))
+    await del(`DELETE FROM app_users WHERE id IN (?)`, ac.map(r => r.app_user_id))
+    await del(`DELETE FROM customers WHERE id IN (?)`, ac.map(r => r.customer_id))
+    await del(`DELETE FROM agent_added_customers WHERE id IN (?)`, ac.map(r => r.id))
+  }
   await conn.query(`DELETE FROM chit_schemes WHERE id = ?`, [scheme])
   await conn.query(`DELETE FROM sms_log WHERE event_key IN ('customer_invite','membership_receipt')`)
   await saveSettings(q, { enabled: false }, 'test')
@@ -132,4 +140,23 @@ test('AM-06 first payment: wrong amount refused; right amount posts cycle 1, tex
   assert.equal(m.first_payment_pending, false)
   const other = await json('POST', `/agent/members/${randomUUID()}/first-payment`, { client_event_id: randomUUID(), fee_amount: 2000 })
   assert.equal(other.status, 404)
+})
+
+test('AM-07 no open Smart Buy scheme: the customer and login are still created (address required, photos optional), a retry is a replay', async () => {
+  const f = { client_event_id: randomUUID(), full_name: 'Test No Scheme', phone: `0773000${String(100 + mob++)}`, address: '7 Hill Street, Kandy' }
+  const noAddr = await add({ ...f, address: '' })
+  assert.equal(noAddr.status, 400)
+  const r = await add(f, true)
+  assert.equal(r.status, 201, JSON.stringify(r.json))
+  assert.equal(r.json.member_id, ''); assert.equal(r.json.receipt, null); assert.equal(r.json.payment_collected, false)
+  assert.equal(r.json.login_created, true); assert.equal(r.json.invite_sms, 'queued'); assert.equal(r.json.customer_name, 'Test No Scheme')
+  const cu = (await rows(`SELECT name, address FROM customers WHERE id = ?`, [r.json.customer_id]))[0]
+  assert.deepEqual([cu.name, cu.address], ['Test No Scheme', '7 Hill Street, Kandy'])
+  const rec = (await rows(`SELECT nic_front_ref, nic_back_ref, app_user_id FROM agent_added_customers WHERE id = ?`, [r.json.id]))[0]
+  assert.ok(rec.nic_front_ref && rec.nic_back_ref && rec.app_user_id, 'photos kept')
+  const again = await add(f)
+  assert.equal(again.status, 200); assert.equal(again.json.created, false); assert.equal(again.json.id, r.json.id)
+  const dup = await add({ ...f, client_event_id: randomUUID() })
+  assert.equal(dup.status, 409); assert.equal(dup.json.error.code, 'ACCOUNT_EXISTS')
+  made.push(r.json.id)
 })

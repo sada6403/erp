@@ -52,6 +52,7 @@ export default function AddMemberScreen() {
   const [donePhone, setDonePhone] = useState('');
   const items = schemes.data?.items ?? [];
   const chosen = schemeId ?? items[0]?.id ?? null;
+  const [formError, setFormError] = useState('');
   const [errors, setErrors] = useState<{ name?: string; phone?: string; nic?: string; address?: string }>({});
 
   const pick = async (side: 'front' | 'back') => {
@@ -70,11 +71,12 @@ export default function AddMemberScreen() {
   };
 
   const send = async (confirmed = confirmExisting === 'yes') => {
-    if (!validate()) return void showToast(t('addMember.fixFields'));
-    if (!chosen) return void showToast(t('joinReq.noSchemes'));
+    setFormError('');
+    if (!validate()) { setFormError(t('addMember.fixFields')); return; } // shown under the button and on each field, not only as a short toast
+    if (schemes.isLoading) { setFormError(t('addMember.loadingSchemes')); return; }
     const form = new FormData();
     form.append('client_event_id', eventId); // a retry after a dropped connection never adds the member twice
-    form.append('scheme_id', chosen);
+    if (chosen) form.append('scheme_id', chosen); // no open scheme: the customer and login are still created
     form.append('full_name', name.trim());
     form.append('phone', phone.trim());
     if (nic.trim()) form.append('nic_number', nic.trim().toUpperCase());
@@ -87,10 +89,11 @@ export default function AddMemberScreen() {
       const res = await add.mutateAsync(form);
       setDonePhone(phone.trim());
       setDone(res);
-      setName(''); setPhone(''); setNic(''); setAddress(''); setNotes(''); setFront(null); setBack(null); setConfirmExisting(null); setErrors({}); setEventId(uuid());
+      setName(''); setPhone(''); setNic(''); setAddress(''); setNotes(''); setFront(null); setBack(null); setConfirmExisting(null); setErrors({}); setFormError(''); setEventId(uuid());
     } catch (e) {
       if (toAppError(e).code === 'ACCOUNT_EXISTS') { setConfirmExisting('ask'); return; }
-      showToast(errorMessage(e, t));
+      const msg = errorMessage(e, t);
+      setFormError(msg); showToast(msg);
     }
   };
 
@@ -110,13 +113,13 @@ export default function AddMemberScreen() {
         <SectionLabel>{t('nav.members')}</SectionLabel>
         <Heading title={t('addMember.doneTitle')} sub={t('addMember.doneSub')} />
         <Card radius={16} padding={16}>
-          <Text size={15} weight={800}>{done.receipt.customer_name}</Text>
-          <Text size={13} color="textMuted">{done.receipt.scheme_name}</Text>
+          <Text size={15} weight={800}>{done.customer_name ?? done.receipt?.customer_name ?? ''}</Text>
+          {done.receipt ? <Text size={13} color="textMuted">{done.receipt.scheme_name}</Text> : null}
           {done.member_no ? <Text size={13} style={{ marginTop: 6 }}>{`${t('reg.userId')}: ${done.member_no}`}</Text> : null}
           <Text size={13} color={smsOk || !done.login_created ? 'success' : 'warning'} style={{ marginTop: 6 }}>
             {done.login_created ? (smsOk ? t('reg.smsSent') : t('reg.smsNotSent')) : t('reg.hadAccount')}
           </Text>
-          <Text size={12} color="textMuted" style={{ marginTop: 8 }}>{t('addMember.firstPaymentLater')}</Text>
+          {done.member_id ? <Text size={12} color="textMuted" style={{ marginTop: 8 }}>{t('addMember.firstPaymentLater')}</Text> : null}
         </Card>
         {done.login_fallback ? (
           <CredentialsFallback userId={done.login_fallback.user_id} password={done.login_fallback.temp_password} phone={donePhone} appName={company?.name || t('app.name')} />
@@ -165,7 +168,10 @@ export default function AddMemberScreen() {
             <Button label={t('reg.existsCancel')} variant="secondaryBlock" fullWidth onPress={() => setConfirmExisting(null)} />
           </View>
         ) : (
-          <Button label={t('joinReq.add')} variant="primaryBlock" fullWidth loading={add.isPending} disabled={items.length === 0} onPress={() => void send(false)} style={{ marginTop: 8 }} />
+          <>
+          {formError ? <Text size={13} weight={700} color="error" accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ marginTop: 8 }}>{formError}</Text> : null}
+          <Button label={t('joinReq.add')} variant="primaryBlock" fullWidth loading={add.isPending} onPress={() => void send(false)} style={{ marginTop: 8 }} />
+          </>
         )}
       </Card>
       <Button label={t('common.back')} variant="secondaryBlock" fullWidth onPress={() => (router.canGoBack() ? router.back() : router.replace('/members'))} />

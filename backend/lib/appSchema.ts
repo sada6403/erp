@@ -704,6 +704,21 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
        UNIQUE KEY uq_cash_hi_source (source, source_id),
        INDEX idx_cash_hi_handover (handover_id)
      )`,
+  // v1.2: a customer an agent added with "Add member" but WITHOUT a Smart Buy scheme (no member / registration row exists): idempotency + optional NIC photo refs
+  `CREATE TABLE IF NOT EXISTS agent_added_customers (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       client_event_id VARCHAR(64) NOT NULL,
+       agent_id VARCHAR(191) NOT NULL,
+       branch_id VARCHAR(191) NULL,
+       customer_id VARCHAR(191) NOT NULL,
+       app_user_id VARCHAR(191) NULL,
+       login_created TINYINT(1) NOT NULL DEFAULT 0,
+       nic_front_ref VARCHAR(80) NULL,
+       nic_back_ref VARCHAR(80) NULL,
+       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       UNIQUE KEY uq_agent_added_event (agent_id, client_event_id),
+       INDEX idx_agent_added_agent (agent_id, created_at)
+     )`,
   // v1.2: the cash a delivery agent actually took on a COD order (set when the order is completed; older orders stay NULL and are never counted)
   `ALTER TABLE customer_orders ADD COLUMN cod_cash_collected DECIMAL(12,2) NULL`,
   `ALTER TABLE field_visits ADD COLUMN address VARCHAR(500) NULL`,
