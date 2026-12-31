@@ -65,6 +65,7 @@ const AppAccessPage = adminPage('AppAccessPage')
 const StaffDashboardPage = adminPage('StaffDashboardPage')
 const AgentCashHandoversPage = adminPage('AgentCashHandoversPage')
 const FieldVisitsPage = adminPage('FieldVisitsPage')
+const WinnersAnnouncePage = adminPage('WinnersAnnouncePage')
 const StockLookupPage = adminPage('StockLookupPage')
 const QuotationsPage = adminPage('QuotationsPage')
 const BillsPage = adminPage('BillsPage')
@@ -387,6 +388,7 @@ export default function App() {
         <Route path="/admin/chit-customers" element={<RequireSmartBuyAccess><ChitCustomersPage /></RequireSmartBuyAccess>} />
         <Route path="/admin/smart-buy-agents" element={<RequireSmartBuyAccess><SmartBuyAgentsPage /></RequireSmartBuyAccess>} />
         <Route path="/admin/smart-buy" element={<RequireSmartBuyAccess><SmartBuyDashboardPage /></RequireSmartBuyAccess>} />
+        <Route path="/admin/smart-buy-winners" element={<RequireSmartBuyAccess><WinnersAnnouncePage /></RequireSmartBuyAccess>} />
         <Route path="/admin/smart-buy-award" element={<RequireSmartBuyAccess><SmartBuyAwardWizardPage /></RequireSmartBuyAccess>} />
         <Route path="/admin/smart-buy-calculator" element={<RequireSmartBuyAccess><SmartBuySchemeCalculatorPage /></RequireSmartBuyAccess>} />
         <Route path="/admin/commission-rules" element={<RequireSmartBuyAccess><CommissionRulesPage /></RequireSmartBuyAccess>} />

@@ -318,6 +318,17 @@ export class CloudApi {
     for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v))
     return this.request<T>(`/api/app/v1/admin/field-visits?${q.toString()}`, { signal: AbortSignal.timeout(60_000) })
   }
+  // v1.4: Smart Buy winners: list (announced or not), announce one, approve the award (credits the wallet once).
+  async winners<T = Record<string, unknown>>(params: { scheme_id?: string | null }): Promise<T> {
+    const q = new URLSearchParams(); if (params.scheme_id) q.set('scheme_id', params.scheme_id)
+    return this.request<T>(`/api/app/v1/admin/winners?${q.toString()}`, { signal: AbortSignal.timeout(60_000) })
+  }
+  async winnerAnnounce<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
+    return this.request<T>('/api/app/v1/admin/winners/announce', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) })
+  }
+  async winnerApprove<T = Record<string, unknown>>(id: string, body: Record<string, unknown>): Promise<T> {
+    return this.request<T>(`/api/app/v1/admin/winners/${encodeURIComponent(id)}/approve`, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) })
+  }
   // v1.2: agent cash collected and handed over (who paid, when, which handover, voucher). `scope_branch_id` limits the answer to one branch.
   async cashHandovers<T = Record<string, unknown>>(params: { range?: string; from?: string; to?: string; branch_id?: string | null; agent_id?: string | null; scope_branch_id?: string | null }): Promise<T> {
     const q = new URLSearchParams()

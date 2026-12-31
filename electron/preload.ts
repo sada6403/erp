@@ -398,6 +398,11 @@ const api = {
     get:    (input: unknown) => ipcRenderer.invoke('fieldVisits:get', input),
     export: (input: unknown) => ipcRenderer.invoke('fieldVisits:export', input),
   },
+  winners: {
+    list:     (input: unknown) => ipcRenderer.invoke('winners:list', input),
+    announce: (input: unknown) => ipcRenderer.invoke('winners:announce', input),
+    approve:  (input: unknown) => ipcRenderer.invoke('winners:approve', input),
+  },
   cashHandovers: {
     get:     (input: unknown) => ipcRenderer.invoke('cashHandovers:get', input),
     options: () => ipcRenderer.invoke('cashHandovers:options'),
