@@ -79,6 +79,8 @@ export interface FirstPaymentRequest { client_event_id: string; fee_amount: numb
 export interface FirstPaymentResponse { id: string; created: boolean; member_id: string; payment_collected: true; receipt_sms: string; receipt: RegistrationReceipt }
 export interface RegistrationListItem {
   id: string; created_at: string | null; agent_id: string; agent_name: string; agent_code: string | null; branch_id: string | null; branch_name: string | null
+  /** vc16: lets a manager open the customer's detail view */
+  customer_id?: string | null
   customer_name: string; phone_masked: string | null; scheme_name: string; fee_amount: number; receipt_number: string; notes: string | null
 }
 export interface StaffRegistrationsResponse { items: RegistrationListItem[] }

@@ -160,3 +160,32 @@ export interface AppVersionSaveRequest {
   updated_by?: string
 }
 export interface AppVersionHashRequest { platform?: 'android' | 'ios'; channel: 'test'; updated_by?: string }
+
+// vc16: the POS admin customer view of an agent registration (everything the agent entered; NIC photos are fetched one by one).
+export interface CustomerRegistrationDto {
+  id: string
+  created_at: string | null
+  full_name: string
+  phone: string | null
+  nic_number: string | null
+  address: string | null
+  notes: string | null
+  scheme_name: string | null
+  scheme_number: string | null
+  agent_name: string | null
+  agent_code: string | null
+  branch_name: string | null
+  /** the user id the customer signs in with */
+  member_no: string | null
+  fee_amount: number
+  payment_collected: boolean
+  receipt_number: string | null
+  has_nic_front: boolean
+  has_nic_back: boolean
+}
+export interface CustomerRegistrationsResponse {
+  customer_id: string
+  nic_on_file: string | null
+  address_on_file: string | null
+  items: CustomerRegistrationDto[]
+}

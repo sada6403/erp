@@ -138,7 +138,7 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
   if (!user.agentId) fail(403, 'FORBIDDEN', 'Not allowed for this account')
   if (!(await getModules(company)).smartbuy) fail(403, 'MODULE_DISABLED', 'Smart Buy is not available.')
   const agentId = user.agentId
-  const { eventId, schemeId, fullName, phone, nicCanon, address, notes, confirmExisting } = parseRegistration(f, addOnly)
+  const { eventId, schemeId, fullName, phone, nicRaw, nicCanon, address, notes, confirmExisting } = parseRegistration(f, addOnly)
 
   // a retry of the same registration returns the same result and sends nothing again
   const prior = (await company.tp.query<Row>(`SELECT id FROM smartbuy_registrations WHERE agent_id = ? AND client_event_id = ? LIMIT 1`, [agentId, eventId])).rows[0]
@@ -180,7 +180,11 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
 
     const ex = (await conn.query<Row>(`SELECT id FROM customers WHERE phone = ? ORDER BY created_at LIMIT 1`, [phone])).rows[0]
     customerId = ex ? String(ex.id) : randomUUID()
-    if (!ex) await conn.query(`INSERT INTO customers (id, name, phone, address) VALUES (?, ?, ?, ?)`, [customerId, fullName, phone, address])
+    // every field the agent entered is kept on the customer (the POS admin customer view reads it): name, mobile, address and NIC. A customer the POS already had
+    // keeps what is on file; only an empty NIC / address is filled in.
+    const nicShown = nicRaw ? nicRaw.toUpperCase() : null
+    if (!ex) await conn.query(`INSERT INTO customers (id, name, phone, address, nic) VALUES (?, ?, ?, ?, ?)`, [customerId, fullName, phone, address, nicShown])
+    else await conn.query(`UPDATE customers SET nic = CASE WHEN nic IS NULL OR nic = '' THEN ? ELSE nic END, address = CASE WHEN address IS NULL OR address = '' THEN ? ELSE address END WHERE id = ?`, [nicShown, address, customerId])
     if ((await conn.query(`SELECT 1 FROM chit_members WHERE scheme_id = ? AND customer_id = ? AND status <> 'withdrawn' LIMIT 1`, [schemeId, customerId])).rows[0]) {
       await conn.query('ROLLBACK'); fail(409, 'ALREADY_MEMBER', 'This person is already a member of the scheme.')
     }
@@ -222,8 +226,8 @@ export async function registerMember(company: AppCompany, user: AppUserCtx, f: R
     const receipt = await nextReceiptNumber(company)
     await conn.query(
       `INSERT INTO smartbuy_registrations (id, client_event_id, agent_id, branch_id, customer_id, member_id, scheme_id, app_user_id, full_name, phone, nic_hmac, notes,
-         fee_amount, payment_collected, collected_by_agent_id, collected_at, receipt_number, login_created, cycle_no, contribution_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${addOnly ? 'NULL' : 'NOW()'},?,?,?,?)`,
-      [regId, eventId, agentId, branchId, customerId, memberId, schemeId, userId, fullName, phone, nicKey, notes, fee, !addOnly && fee > 0 ? 1 : 0, !addOnly && fee > 0 ? agentId : null, receipt, loginCreated ? 1 : 0, 1, !addOnly && fee > 0 ? regId : null])
+         fee_amount, payment_collected, collected_by_agent_id, collected_at, receipt_number, login_created, cycle_no, contribution_id, nic_number, address) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${addOnly ? 'NULL' : 'NOW()'},?,?,?,?,?,?)`,
+      [regId, eventId, agentId, branchId, customerId, memberId, schemeId, userId, fullName, phone, nicKey, notes, fee, !addOnly && fee > 0 ? 1 : 0, !addOnly && fee > 0 ? agentId : null, receipt, loginCreated ? 1 : 0, 1, !addOnly && fee > 0 ? regId : null, nicRaw ? nicRaw.toUpperCase() : null, address])
     if (!addOnly && fee > 0) {
       // the first contribution (cycle 1): a cash collection by the agent that is CONFIRMED at once (registration already requires the payment tick),
       // exactly what the POS does on approval: status approved + the member's contributions_paid. It stays on the agent's collected list (read-only
@@ -404,6 +408,7 @@ async function replay(company: AppCompany, id: string): Promise<RegistrationResu
 // ───────────── manager / admin view (scope-enforced by the caller's ReportScope) ─────────────
 export interface RegistrationListItem {
   id: string; created_at: string | null; agent_id: string; agent_name: string; agent_code: string | null; branch_id: string | null; branch_name: string | null
+  customer_id: string | null
   customer_name: string; phone_masked: string | null; scheme_name: string; fee_amount: number; receipt_number: string; notes: string | null
 }
 const marks = (ids: string[]) => ids.map(() => '?').join(',')
@@ -413,12 +418,12 @@ export async function registrationList(company: AppCompany, scope: ReportScope, 
   const where = scope.kind === 'all' ? '1=1' : scope.kind === 'branch' ? 'a.branch_id = ?' : scope.ids.length ? `g.agent_id IN (${marks(scope.ids)})` : '1=0'
   const args = scope.kind === 'all' ? [] : scope.kind === 'branch' ? [scope.branchId] : scope.ids
   const { rows } = await company.tp.query<Row>(
-    `SELECT g.id, g.created_at, g.agent_id, g.full_name, g.phone, g.notes, g.fee_amount, g.receipt_number, a.name AS agent_name, a.code AS agent_code, a.branch_id, b.name AS branch_name, s.name AS scheme_name
+    `SELECT g.id, g.created_at, g.agent_id, g.customer_id, g.full_name, g.phone, g.notes, g.fee_amount, g.receipt_number, a.name AS agent_name, a.code AS agent_code, a.branch_id, b.name AS branch_name, s.name AS scheme_name
        FROM smartbuy_registrations g JOIN agents a ON a.id = g.agent_id LEFT JOIN branches b ON b.id = a.branch_id LEFT JOIN chit_schemes s ON s.id = g.scheme_id
       WHERE ${where} AND g.created_at >= ? AND g.created_at < ? ORDER BY g.created_at DESC LIMIT ${Math.min(Math.max(limit, 1), 1000)}`, [...args, range.from, range.to])
   return rows.map(r => ({
     id: String(r.id), created_at: toIso(r.created_at), agent_id: String(r.agent_id), agent_name: String(r.agent_name ?? ''), agent_code: r.agent_code ? String(r.agent_code) : null,
-    branch_id: r.branch_id ? String(r.branch_id) : null, branch_name: r.branch_name ? String(r.branch_name) : null, customer_name: String(r.full_name),
+    branch_id: r.branch_id ? String(r.branch_id) : null, branch_name: r.branch_name ? String(r.branch_name) : null, customer_id: r.customer_id ? String(r.customer_id) : null, customer_name: String(r.full_name),
     phone_masked: maskPhone(String(r.phone ?? '')), scheme_name: String(r.scheme_name ?? ''), fee_amount: round2(Number(r.fee_amount) || 0), receipt_number: String(r.receipt_number),
     notes: r.notes ? String(r.notes) : null,
   }))

@@ -747,4 +747,10 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
   // v1.2: optional NIC photos of a member added by an agent (private file refs, same store as join requests)
   `ALTER TABLE smartbuy_registrations ADD COLUMN nic_front_ref VARCHAR(80) NULL`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN nic_back_ref VARCHAR(80) NULL`,
+  // vc16: winner announcement video link (shown to every customer of the scheme); and the agent-registered customer's NIC number (the POS admin customer view shows it)
+  `ALTER TABLE winner_announcements ADD COLUMN video_url VARCHAR(500) NULL`,
+  `ALTER TABLE customers ADD COLUMN nic VARCHAR(50) NULL`,
+  `ALTER TABLE customers ADD COLUMN notes TEXT NULL`,
+  `ALTER TABLE smartbuy_registrations ADD COLUMN nic_number VARCHAR(20) NULL`,
+  `ALTER TABLE smartbuy_registrations ADD COLUMN address VARCHAR(512) NULL`,
 ]

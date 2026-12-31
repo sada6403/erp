@@ -13,6 +13,8 @@ export interface WinnerAnnouncementDto {
   /** Only for the winner: the award, and whether an admin already approved it into the wallet. */
   award_amount: number | null
   credited: boolean
+  /** vc16: the announcement video (an http(s) link the POS admin added), shown to every customer of the scheme; null when none. */
+  video_url?: string | null
 }
 export interface MyWinnersResponse {
   items: WinnerAnnouncementDto[]
@@ -41,11 +43,13 @@ export interface AdminWinnerRow {
   /** The winner already took the prize as a product (POS redemption): crediting the wallet too would pay twice. */
   redeemed: boolean
   has_app_account: boolean
+  /** vc16: the video link given when the winner was announced. */
+  video_url?: string | null
 }
 export interface AdminWinnersResponse {
   items: AdminWinnerRow[]
 }
-export interface AnnounceWinnerRequest { draw_id: string; member_id: string; award_amount?: number; note?: string; by?: string }
+export interface AnnounceWinnerRequest { draw_id: string; member_id: string; award_amount?: number; note?: string; by?: string; video_url?: string }
 export interface AnnounceWinnerResponse { announcement_id: string; already: boolean; notified: number }
 export interface ApproveWinnerRequest { by?: string }
 export interface ApproveWinnerResponse { announcement_id: string; already: boolean; credited_amount: number; wallet_balance: number }

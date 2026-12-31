@@ -78,6 +78,8 @@ try {
   const sa5 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/scheme-assign.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (sa5.status ?? 1)
   // v1.4: winners announcement + award approval (wallet credit exactly once).
+  const v16 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/vc16.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (v16.status ?? 1)
   const wn = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/winners.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (wn.status ?? 1)
   // v1.2: cash handover (position, one request at a time, manager accept/reject + voucher, scope, POS admin report).

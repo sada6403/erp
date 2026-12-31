@@ -1,0 +1,130 @@
+// vc16: everything an agent enters at registration reaches the database and the POS admin customer view (NIC number, address, notes, photos <= 1 MB; agents
+// never read it back), and the manager's customer / visit detail views obey the scope rule. FAKE people; a throw-away test tenant; removed afterwards.
+import test, { after, before } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise'
+import sharp from 'sharp'
+import { saveSettings, type Q } from '../lib/sms/smsService'
+
+const seed = JSON.parse(readFileSync(process.env.SEED_FILE as string, 'utf8'))
+const V1 = `${seed.base_url}/api/app/v1`
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+let conn: Connection, q: Q, tok = '', scheme = ''
+let mob = 0
+const rows = async (sql: string, v: unknown[] = []) => (await conn.query<RowDataPacket[]>(sql, v))[0]
+const ip = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`
+async function call(method: string, p: string, o: { body?: unknown; token?: string; pos?: boolean; raw?: boolean } = {}) {
+  const h: Record<string, string> = { 'x-forwarded-for': ip() }
+  if (o.pos) h['x-api-key'] = seed.pos_api_key; else h['x-app-key'] = seed.app_key
+  h.authorization = `Bearer ${o.token ?? tok}`
+  if (o.body !== undefined) h['content-type'] = 'application/json'
+  const res = await fetch(`${V1}${p}`, { method, headers: h, body: o.body === undefined ? undefined : JSON.stringify(o.body) })
+  if (o.raw) return { status: res.status, type: res.headers.get('content-type'), bytes: Buffer.from(await res.arrayBuffer()), json: null as any }
+  return { status: res.status, json: (await res.json().catch(() => null)) as any, type: null, bytes: null }
+}
+async function add(fields: Record<string, string>, photos: Buffer[] = []) {
+  const fd = new FormData()
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v)
+  if (photos[0]) fd.append('nic_front', new Blob([photos[0]], { type: 'image/png' }), 'f.png')
+  if (photos[1]) fd.append('nic_back', new Blob([photos[1]], { type: 'image/png' }), 'b.png')
+  const res = await fetch(`${V1}/agent/registrations/add`, { method: 'POST', headers: { 'x-forwarded-for': ip(), 'x-app-key': seed.app_key, authorization: `Bearer ${tok}` }, body: fd })
+  return { status: res.status, json: (await res.json().catch(() => null)) as any }
+}
+const form = (over: Record<string, string> = {}) => ({ client_event_id: randomUUID(), scheme_id: scheme, full_name: 'Vc Sixteen', phone: `0774000${String(100 + mob++)}`, address: '7 Test Lane, Kandy', ...over })
+const cleanup = { agents: [] as string[], visits: [] as string[], members: [] as string[], customers: [] as string[] }
+
+before(async () => {
+  assert.match(seed.db_schema, /test/i, 'only a test tenant')
+  conn = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: seed.db_schema })
+  q = { query: async (sql: string, v?: unknown[]) => ({ rows: (await conn.query(sql, v))[0] as unknown[] }) }
+  const login = await call('POST', '/auth/login', { body: { identifier: seed.logins.agent.identifier, password: seed.password }, token: 'x' })
+  tok = login.json.tokens.access_token
+  scheme = randomUUID()
+  await conn.query(`INSERT INTO chit_schemes (id, scheme_number, name, branch_id, member_count, cycle_count, frequency, contribution_amount, chit_value, start_date, late_payment_days, status) VALUES (?,?,?,?,50,12,'monthly',2000,24000,'2026-01-01',5,'active')`,
+    [scheme, `V16-${scheme.slice(0, 6)}`, 'V16 plan', seed.branches.main])
+  await saveSettings(q, { provider: 'dryrun', enabled: false }, 'test')
+})
+after(async () => {
+  setTimeout(() => process.exit(process.exitCode ?? 0), 1500).unref()
+  const regs = await rows(`SELECT id, customer_id, member_id, app_user_id FROM smartbuy_registrations WHERE scheme_id = ?`, [scheme])
+  const ids = (k: string) => regs.map(r => r[k]).filter(Boolean)
+  const del = async (sql: string, v: unknown[]) => { if (v.length) await conn.query(sql, [v]) }
+  await del(`DELETE FROM field_visits WHERE id IN (?)`, cleanup.visits)
+  await del(`DELETE FROM chit_members WHERE id IN (?)`, [...cleanup.members, ...ids('member_id')])
+  await del(`DELETE FROM app_refresh_tokens WHERE user_id IN (?)`, ids('app_user_id'))
+  await del(`DELETE FROM app_users WHERE id IN (?)`, ids('app_user_id'))
+  await del(`DELETE FROM customers WHERE id IN (?)`, [...cleanup.customers, ...ids('customer_id')])
+  await conn.query(`DELETE FROM smartbuy_registrations WHERE scheme_id = ?`, [scheme])
+  await del(`DELETE FROM agents WHERE id IN (?)`, cleanup.agents)
+  await conn.query(`DELETE FROM chit_schemes WHERE id = ?`, [scheme])
+  await conn.end()
+})
+
+test('V16-01 every entered field is stored (NIC number, address, notes, both photos) and the POS admin customer view returns them; the app cannot', async () => {
+  const f = form({ nic_number: '921234567v', notes: 'Met at the shop, prefers evening calls' })
+  const r = await add(f, [PNG, PNG])
+  assert.equal(r.status, 201, JSON.stringify(r.json))
+  const reg = (await rows(`SELECT * FROM smartbuy_registrations WHERE id = ?`, [r.json.id]))[0]
+  assert.equal(reg.nic_number, '921234567V'); assert.equal(reg.address, '7 Test Lane, Kandy'); assert.equal(reg.notes, 'Met at the shop, prefers evening calls')
+  assert.ok(reg.nic_front_ref && reg.nic_back_ref, 'both photos stored')
+  const cu = (await rows(`SELECT name, phone, address, nic FROM customers WHERE id = ?`, [r.json.customer_id]))[0]
+  assert.equal(cu.nic, '921234567V'); assert.equal(cu.address, '7 Test Lane, Kandy'); assert.equal(cu.name, 'Vc Sixteen')
+
+  const adm = await call('GET', `/admin/customers/${r.json.customer_id}/registrations`, { pos: true })
+  assert.equal(adm.status, 200, JSON.stringify(adm.json))
+  assert.equal(adm.json.nic_on_file, '921234567V')
+  const it = adm.json.items[0]
+  assert.equal(it.nic_number, '921234567V'); assert.equal(it.address, '7 Test Lane, Kandy'); assert.equal(it.notes, 'Met at the shop, prefers evening calls')
+  assert.equal(it.has_nic_front, true); assert.equal(it.has_nic_back, true); assert.equal(it.agent_code, 'AG001')
+  assert.ok(it.member_no, 'the customer login id is shown')
+  for (const side of ['front', 'back']) {
+    const p = await call('GET', `/admin/registrations/${it.id}/photo?side=${side}`, { pos: true, raw: true })
+    assert.equal(p.status, 200); assert.equal(p.type, 'image/webp'); assert.ok(p.bytes!.length > 0 && p.bytes!.length <= 1024 * 1024)
+  }
+  // the app (agent token, app key) cannot read it: the admin routes want the POS company key
+  assert.equal((await call('GET', `/admin/customers/${r.json.customer_id}/registrations`)).status, 401)
+  assert.equal((await call('GET', `/admin/registrations/${it.id}/photo?side=front`, { raw: true })).status, 401)
+  // and the agent's own members list never carries the NIC
+  const mine = await call('GET', '/agent/members')
+  assert.ok(!JSON.stringify(mine.json).includes('921234567'), 'agents never get the NIC back')
+})
+
+test('V16-02 a large NIC photo is stored at 1 MB or less', async () => {
+  const noise = await sharp(Buffer.from(Array.from({ length: 1600 * 1600 * 3 }, () => Math.floor(Math.random() * 256))), { raw: { width: 1600, height: 1600, channels: 3 } }).jpeg({ quality: 92 }).toBuffer()
+  assert.ok(noise.length > 1024 * 1024 && noise.length < 5.5 * 1024 * 1024, `the test image really is big: ${noise.length}`)
+  const r = await add(form(), [noise])
+  assert.equal(r.status, 201, JSON.stringify(r.json))
+  const reg = (await rows(`SELECT id FROM smartbuy_registrations WHERE id = ?`, [r.json.id]))[0]
+  const p = await call('GET', `/admin/registrations/${reg.id}/photo?side=front`, { pos: true, raw: true })
+  assert.equal(p.status, 200); assert.ok(p.bytes!.length <= 1024 * 1024, `stored ${p.bytes!.length} bytes`)
+})
+
+test('V16-03 manager customer detail: own scope only (404 outside), no NIC', async () => {
+  const r = await add(form({ nic_number: '881234567V' }), [PNG])
+  const mine = await call('GET', `/staff/customers/${r.json.customer_id}`)
+  assert.equal(mine.status, 200, JSON.stringify(mine.json))
+  assert.equal(mine.json.name, 'Vc Sixteen'); assert.equal(mine.json.memberships.length, 1); assert.equal(mine.json.memberships[0].first_payment_pending, true)
+  assert.match(String(mine.json.phone_masked), /\*/); assert.ok(!JSON.stringify(mine.json).includes('881234567'), 'no NIC for a manager')
+  // a customer whose only membership belongs to ANOTHER agent is outside this agent's scope: 404
+  const other = randomUUID(), cust = randomUUID(), mem = randomUUID(); cleanup.agents.push(other); cleanup.customers.push(cust); cleanup.members.push(mem)
+  await conn.query(`INSERT INTO agents (id, code, name, phone, status) VALUES (?,?,?,?, 'active')`, [other, `OT${other.slice(0, 4)}`, 'Other Agent', '0779990077'])
+  await conn.query(`INSERT INTO customers (id, name, phone, is_active) VALUES (?,?,?,1)`, [cust, 'Not Mine', '0774999001'])
+  await conn.query(`INSERT INTO chit_members (id, scheme_id, customer_id, agent_id, join_order, status) VALUES (?,?,?,?,90,'active')`, [mem, scheme, cust, other])
+  assert.equal((await call('GET', `/staff/customers/${cust}`)).status, 404)
+  assert.equal((await call('GET', `/staff/customers/${randomUUID()}`)).status, 404)
+  assert.equal((await call('GET', `/staff/customers/${r.json.customer_id}`, { token: 'bad' })).status, 401)
+})
+
+test('V16-04 manager visit detail (the reminder / follow-up): own team only', async () => {
+  const mineId = randomUUID(), theirId = randomUUID(); cleanup.visits.push(mineId, theirId)
+  const other = (cleanup.agents[0] ?? randomUUID())
+  if (!cleanup.agents.includes(other)) { cleanup.agents.push(other); await conn.query(`INSERT INTO agents (id, code, name, phone, status) VALUES (?,?,?,?, 'active')`, [other, `OT${other.slice(0, 4)}`, 'Other Agent', '0779990078']) }
+  await conn.query(`INSERT INTO field_visits (id, staff_id, prospect_name, visited_at, outcome, follow_up_at, notes, client_event_id) VALUES (?,?,?,NOW(),'come_back',DATE_ADD(NOW(), INTERVAL 2 DAY),'call back',?)`, [mineId, seed.agent_id, 'Prospect A', randomUUID()])
+  await conn.query(`INSERT INTO field_visits (id, staff_id, prospect_name, visited_at, outcome, client_event_id) VALUES (?,?,?,NOW(),'purchased',?)`, [theirId, other, 'Prospect B', randomUUID()])
+  const ok = await call('GET', `/staff/visits/${mineId}`)
+  assert.equal(ok.status, 200, JSON.stringify(ok.json)); assert.equal(ok.json.prospect_name, 'Prospect A'); assert.ok(ok.json.follow_up_at); assert.equal(ok.json.staff_code, 'AG001')
+  assert.equal((await call('GET', `/staff/visits/${theirId}`)).status, 404)
+  assert.equal((await call('GET', `/staff/visits/${randomUUID()}`)).status, 404)
+})

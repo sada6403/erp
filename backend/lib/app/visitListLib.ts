@@ -7,7 +7,7 @@ import { visitDto, type VisitDto } from './staffLib'
 
 type Row = Record<string, unknown>
 export type TeamVisit = VisitDto & { staff_name: string; staff_code: string | null; branch_id: string | null; branch_name: string | null; customer_name: string | null }
-export type VisitFilter = { staff_id?: string | null; branch_id?: string | null }
+export type VisitFilter = { staff_id?: string | null; branch_id?: string | null; visit_id?: string | null }
 
 export async function fieldVisitList(company: AppCompany, scope: ReportScope, range: ReportRange, f: VisitFilter = {}, limit = 500): Promise<{ items: TeamVisit[]; total: number }> {
   const where: string[] = []; const args: unknown[] = []
@@ -18,6 +18,7 @@ export async function fieldVisitList(company: AppCompany, scope: ReportScope, ra
   }
   if (f.branch_id) { where.push('a.branch_id = ?'); args.push(f.branch_id) }
   if (f.staff_id) { where.push('v.staff_id = ?'); args.push(f.staff_id) }
+  if (f.visit_id) { where.push('v.id = ?'); args.push(f.visit_id) }
   where.push('v.visited_at >= ?', 'v.visited_at < ?'); args.push(range.from, range.to)
   const from = `FROM field_visits v JOIN agents a ON a.id = v.staff_id LEFT JOIN branches b ON b.id = a.branch_id LEFT JOIN customers c ON c.id = v.customer_id WHERE ${where.join(' AND ')}`
   const total = await company.tp.query<Row>(`SELECT COUNT(*) n ${from}`, args)

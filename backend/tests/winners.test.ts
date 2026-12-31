@@ -130,3 +130,31 @@ test('WN-05 a winner who already took the prize as a product cannot also be cred
   assert.equal((await call('POST', '/admin/winners/announce', { pos: true, body: { draw_id: draw1, member_id: otherMember } })).status, 404, 'a member who did not win that draw')
   assert.equal((await call('POST', '/admin/winners/announce', { pos: true, body: { draw_id: draw1, member_id: winnerMember, award_amount: -5 } })).status, 400)
 })
+
+test('WN-09 vc16: the announcement carries a video link every customer of the scheme sees; the agent is told too; a bad link is refused', async () => {
+  const draw3 = randomUUID(); made.draws.push(draw3)
+  await conn.query(`INSERT INTO chit_draws (id, scheme_id, cycle_no, winner_member_id, method) VALUES (?,?,?,?, 'manual_pick')`, [draw3, scheme, 93, winnerMember])
+  const bad = await call('POST', '/admin/winners/announce', { pos: true, body: { draw_id: draw3, member_id: winnerMember, video_url: 'javascript:alert(1)' } })
+  assert.equal(bad.status, 400, JSON.stringify(bad.json))
+  assert.equal((await call('POST', '/admin/winners/announce', { pos: true, body: { draw_id: draw3, member_id: winnerMember, video_url: 'not a link' } })).status, 400)
+  const link = 'https://videos.example.com/watch?v=draw93'
+  const a = await call('POST', '/admin/winners/announce', { pos: true, body: { draw_id: draw3, member_id: winnerMember, award_amount: 100, video_url: link } })
+  assert.equal(a.status, 200, JSON.stringify(a.json)); made.anns.push(a.json.announcement_id)
+  // every customer of the scheme gets the link in the list (the winner too)
+  for (const tok of [otherTok, winnerTok]) {
+    const it = (await call('GET', '/smartbuy/me/winners', { token: tok })).json.items.find((x: any) => x.cycle_no === 93)
+    assert.ok(it); assert.equal(it.video_url, link)
+  }
+  assert.equal((await call('GET', '/admin/winners?scheme_id=' + scheme, { pos: true })).json.items.find((x: any) => x.draw_id === draw3).video_url, link)
+  // the in-app message mentions it; the agent (who added the members) is notified in the app
+  const peer = await rows(`SELECT body FROM app_notifications WHERE user_id = ? AND title LIKE 'Winner announced%' AND body LIKE '%cycle 93%'`, [seed.logins.other_customer.user_id])
+  assert.equal(peer.length, 1); assert.ok(String(peer[0].body).includes(link))
+  const agentN = await rows(`SELECT body FROM app_notifications WHERE user_id = ? AND body LIKE '%cycle 93%'`, [seed.logins.agent.user_id])
+  assert.equal(agentN.length, 1); assert.ok(String(agentN[0].body).includes('Member #'))
+  // no link: still announced, nothing broken
+  const draw4 = randomUUID(); made.draws.push(draw4)
+  await conn.query(`INSERT INTO chit_draws (id, scheme_id, cycle_no, winner_member_id, method) VALUES (?,?,?,?, 'manual_pick')`, [draw4, scheme, 94, otherMember])
+  const b = await call('POST', '/admin/winners/announce', { pos: true, body: { draw_id: draw4, member_id: otherMember, award_amount: 1 } }); made.anns.push(b.json.announcement_id)
+  assert.equal(b.status, 200)
+  assert.equal((await call('GET', '/smartbuy/me/winners', { token: winnerTok })).json.items.find((x: any) => x.cycle_no === 94).video_url, null)
+})

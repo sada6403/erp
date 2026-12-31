@@ -7,13 +7,13 @@ import {
 
 const step = (offsets, d) => { const s = pickStep(offsets, d); return s ? `${s.kind}:${s.key}` : null }
 
-test('RR-01 monthly installment: reminders 3 days before and on the due day, then 1, 7 and 14 days overdue; nothing in between', () => {
+test('RR-01 monthly installment: reminders 1 day before and on the due day, then 1, 7 and 14 days overdue; nothing in between', () => {
   const M = CONTRIBUTION_STEPS.monthly
   const seen = []
   for (let d = -6; d <= 20; d++) { const s = step(M, d); if (s) seen.push([d, s]) }
   // each step is reachable on its day and the day after (grace), so a missed day still sends once; a later step takes over from an earlier one
-  assert.deepEqual(seen, [[-3, 'due:d-3'], [-2, 'due:d-3'], [0, 'due:d+0'], [1, 'overdue:d+1'], [2, 'overdue:d+1'], [7, 'overdue:d+7'], [8, 'overdue:d+7'], [14, 'overdue:d+14'], [15, 'overdue:d+14']])
-  assert.equal(step(M, -4), null)
+  assert.deepEqual(seen, [[-1, 'due:d-1'], [0, 'due:d+0'], [1, 'overdue:d+1'], [2, 'overdue:d+1'], [7, 'overdue:d+7'], [8, 'overdue:d+7'], [14, 'overdue:d+14'], [15, 'overdue:d+14']])
+  assert.equal(step(M, -2), null)
   assert.equal(step(M, 3), null)
   assert.equal(step(M, 30), null) // after the third overdue reminder it stops
 })

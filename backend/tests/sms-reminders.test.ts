@@ -23,7 +23,7 @@ const rows = async (sql: string, v: unknown[] = []) => (await conn.query<RowData
 const events = async () => (await rows(`SELECT event_key FROM sms_log ORDER BY event_key`)).map(r => String(r.event_key))
 const colombo = (iso: string) => new Date(new Date(iso + '+05:30').getTime()) // e.g. '2026-10-02T10:00:00'
 
-const ids = { customers: [] as string[], schemes: [] as string[], members: [] as string[], agents: [] as string[], invoices: [] as string[], draws: [] as string[], withdrawals: [] as string[] }
+const ids = { customers: [] as string[], schemes: [] as string[], members: [] as string[], agents: [] as string[], invoices: [] as string[], draws: [] as string[], withdrawals: [] as string[], users: [] as string[] }
 let branch = '', user = ''
 
 async function scheme(over: { freq?: string; start?: string; cycles?: number } = {}) {
@@ -65,6 +65,9 @@ async function cleanFixtures() {
   await conn.query(`DELETE FROM chit_schemes WHERE id IN (?)`, [one(ids.schemes)])
   await conn.query(`DELETE FROM invoices WHERE id IN (?)`, [one(ids.invoices)])
   await conn.query(`DELETE FROM customers WHERE id IN (?)`, [one(ids.customers)])
+  await conn.query(`DELETE FROM app_notifications WHERE user_id IN (?)`, [one(ids.users)])
+  await conn.query(`DELETE FROM notification_jobs WHERE user_id IN (?)`, [one(ids.users)])
+  await conn.query(`DELETE FROM app_users WHERE id IN (?)`, [one(ids.users)])
   await conn.query(`DELETE FROM agents WHERE id IN (?)`, [one(ids.agents)])
   for (const k of Object.keys(ids) as Array<keyof typeof ids>) ids[k] = []
 }
@@ -82,19 +85,18 @@ after(async () => {
 })
 
 // Cycle 1 of a monthly scheme starting 2026-10-01 with late_payment_days 5 is due on 2026-10-05.
-test('SR-01 a member who has not paid gets one reminder 3 days before the due day, and re-running (same hour, later, twice) never sends again', async () => {
+test('SR-01 a member who has not paid gets one reminder 1 day before the due day (and one on it), and re-running (same hour, later, twice) never sends again', async () => {
   const s = await scheme(); const m = await member(s)
-  const before3 = colombo('2026-10-02T10:00:00')
-  const r1 = await runReminders(q, before3)
+  const before1 = colombo('2026-10-04T10:00:00')
+  const r1 = await runReminders(q, before1)
   assert.equal(r1.contribution.queued, 1)
   assert.deepEqual(await events(), ['sb_contribution_due'])
-  await runReminders(q, before3); await runReminders(q, colombo('2026-10-02T15:00:00'))
+  await runReminders(q, before1); await runReminders(q, colombo('2026-10-04T15:00:00'))
   assert.equal((await events()).length, 1, 'idempotent')
   const log = (await rows(`SELECT to_masked, dedupe_key FROM sms_log`))[0]
   assert.ok(!log.to_masked.includes(m.phone) && log.dedupe_key.includes(m.mid))
   // the due-day step is a new reminder, a day with no step is not
-  await runReminders(q, colombo('2026-10-03T10:00:00')); assert.equal((await events()).length, 1) // grace day of the same step: already sent
-  await runReminders(q, colombo('2026-10-04T10:00:00')); assert.equal((await events()).length, 1)
+  await runReminders(q, colombo('2026-10-03T10:00:00')); assert.equal((await events()).length, 1) // two days before: no step
   await runReminders(q, colombo('2026-10-05T10:00:00')); assert.equal((await events()).length, 2)
 })
 
@@ -120,17 +122,17 @@ test('SR-03 a payment waiting for the office to verify is not chased; hours: not
   const night = await runReminders(q, colombo('2026-10-06T03:00:00')); assert.equal(night.ran, false)
   assert.equal((await events()).length, 0)
   for (const e of ['sb_contribution_overdue', 'sb_contribution_due', 'payment_due', 'payment_overdue']) await saveTemplate(q, e, { enabled: false }, 'a')
-  assert.equal((await runReminders(q, colombo('2026-10-07T10:00:00'))).ran, false) // a Wednesday: no agent summary day either
+  assert.equal((await runReminders(q, colombo('2026-10-07T10:00:00'))).contribution.queued, 0) // every SMS event is off: nothing queued (only the in-app reminders run)
   await saveTemplate(q, 'sb_contribution_overdue', { enabled: true }, 'a')
   await saveSettings(q, { enabled: false }, 'a')
-  const off = await runReminders(q, colombo('2026-10-06T10:00:00')); assert.equal(off.ran, false); assert.match(String(off.reason), /switched off/)
+  const off = await runReminders(q, colombo('2026-10-06T10:00:00')); assert.equal(off.contribution.queued, 0)
   assert.equal((await events()).length, 0)
 })
 
 test('SR-04 an opted-out member and a blacklisted member get no reminder; others still do', async () => {
   const s = await scheme(); const a = await member(s), b = await member(s), c = await member(s)
   await addSuppression(q, a.phone, 'optout', 'x', 'a'); await addSuppression(q, b.phone, 'blacklist', 'x', 'a')
-  await runReminders(q, colombo('2026-10-02T10:00:00'))
+  await runReminders(q, colombo('2026-10-04T10:00:00'))
   const sent = await rows(`SELECT dedupe_key, status FROM sms_log WHERE status = 'queued'`)
   assert.equal(sent.length, 1); assert.ok(sent[0].dedupe_key.includes(c.mid))
   assert.ok(!(await rows(`SELECT dedupe_key FROM sms_log WHERE status = 'queued'`)).some(r => r.dedupe_key.includes(a.mid) || r.dedupe_key.includes(b.mid)))
@@ -251,4 +253,32 @@ test('SR-10 one reminder SMS per person per day: the most overdue thing is told 
   assert.deepEqual((await mine()).map(r => r.event_key), ['payment_overdue', 'sb_contribution_overdue'], 'the next day the one that was held back goes')
   await day('2026-10-08T10:00:00')
   assert.equal((await mine()).length, 2, 'nothing left to send')
+})
+
+test('SR-11 vc16 in-app reminders: the customer and the agent are told 1 day before and on the due day (once each), a pending scheme counts, SMS being off does not stop them', async () => {
+  const s1 = await scheme({ start: '2026-10-01' })
+  await conn.query(`UPDATE chit_schemes SET status = 'pending' WHERE id = ?`, [s1]) // not started gathering members yet: an unpaid first payment still gets reminded
+  const ag = await agent(null)
+  const m = await member(s1, { agent: ag, name: 'Reminder Customer' })
+  const mkUser = async (over: { customer?: string; agent?: string }) => {
+    const id = randomUUID(); ids.users.push(id)
+    await conn.query(`INSERT INTO app_users (id, phone, name, password_hash, customer_id, agent_id, roles, status) VALUES (?,?,?,?,?,?,?, 'active')`,
+      [id, `07799${String(++phoneSeq).padStart(5, '0')}`, 'U', 'x', over.customer ?? null, over.agent ?? null, JSON.stringify(over.customer ? ['customer', 'smartbuy'] : ['agent'])])
+    return id
+  }
+  const cu = await mkUser({ customer: m.customer }), au = await mkUser({ agent: ag })
+  await saveSettings(q, { enabled: false }, 'test') // SMS off
+  const inbox = async (uid: string) => (await rows(`SELECT title, body FROM app_notifications WHERE user_id = ? ORDER BY created_at, title`, [uid]))
+  const r1 = await runReminders(q, colombo('2026-10-04T10:00:00'))
+  assert.deepEqual(r1.app, { customers: 1, agents: 1 })
+  assert.equal((await inbox(cu))[0].title, 'Smart Buy payment due tomorrow')
+  assert.match(String((await inbox(au))[0].body), /Reminder Customer/)
+  assert.equal((await inbox(au))[0].title, 'Payments due tomorrow')
+  await runReminders(q, colombo('2026-10-04T15:00:00')); assert.equal((await inbox(cu)).length, 1, 'a re-run adds nothing')
+  await runReminders(q, colombo('2026-10-05T10:00:00'))
+  assert.deepEqual((await inbox(cu)).map(r => r.title).sort(), ['Smart Buy payment due today', 'Smart Buy payment due tomorrow'])
+  assert.equal((await inbox(au)).length, 2)
+  assert.equal((await rows(`SELECT 1 FROM sms_log`)).length, 0, 'SMS is off: no text')
+  await pay(s1, m.mid, 1, 1000)
+  await runReminders(q, colombo('2026-10-06T10:00:00')); assert.equal((await inbox(cu)).length, 2, 'paid: no overdue chaser')
 })

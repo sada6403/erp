@@ -378,7 +378,7 @@ export async function staffDetail(company: AppCompany, scope: StaffScope, id: st
        FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id
       WHERE ${attr} AND i.status NOT IN ${NOT_A_SALE} AND i.created_at >= ? AND i.created_at < ? ORDER BY i.created_at DESC LIMIT 30`, [id, code, code, from, to])
   const cols = await company.tp.query<Row>(
-    `SELECT k.id, k.paid_at, k.amount, k.status, cu.name member_name, a.receipt_number
+    `SELECT k.id, k.paid_at, k.amount, k.status, cu.id customer_id, cu.name member_name, a.receipt_number
        FROM chit_contributions k LEFT JOIN chit_members m ON m.id = k.member_id LEFT JOIN customers cu ON cu.id = m.customer_id
        LEFT JOIN app_collections a ON a.contribution_id = k.id
       WHERE k.collected_by_agent_id = ? AND k.paid_at >= ? AND k.paid_at < ? ORDER BY k.paid_at DESC LIMIT 30`, [id, from, to])
@@ -389,7 +389,7 @@ export async function staffDetail(company: AppCompany, scope: StaffScope, id: st
   return {
     staff_id: id, period, performance,
     sales: sales.rows.map(r => ({ invoice_number: String(r.invoice_number), created_at: iso(r.created_at), total: round2(Number(r.total_amount) || 0), wallet_part: round2(Number(r.wallet) || 0), customer_name: r.customer_name ? String(r.customer_name) : null })),
-    collections: cols.rows.map(r => ({ id: String(r.id), paid_at: iso(r.paid_at), amount: round2(Number(r.amount) || 0), status: String(r.status), member_name: r.member_name ? String(r.member_name) : null, receipt_number: r.receipt_number ? String(r.receipt_number) : null })),
+    collections: cols.rows.map(r => ({ id: String(r.id), customer_id: r.customer_id ? String(r.customer_id) : null, paid_at: iso(r.paid_at), amount: round2(Number(r.amount) || 0), status: String(r.status), member_name: r.member_name ? String(r.member_name) : null, receipt_number: r.receipt_number ? String(r.receipt_number) : null })),
     visits: vis.rows.map(r => ({
       id: String(r.id), staff_id: String(r.staff_id), customer_id: r.customer_id ? String(r.customer_id) : null, prospect_name: r.prospect_name ? String(r.prospect_name) : null,
       prospect_phone: r.prospect_phone ? String(r.prospect_phone) : null, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng),

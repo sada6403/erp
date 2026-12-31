@@ -4,7 +4,8 @@ export type Frequency = 'weekly' | 'monthly'
 
 /** Days relative to the due date: negative = before it, 0 = the day itself, positive = overdue. */
 export const CONTRIBUTION_STEPS: Record<Frequency, { due: number[]; overdue: number[] }> = {
-  monthly: { due: [-3, 0], overdue: [1, 7, 14] },
+  // vc16: one day before the due date and on it (customers and agents), then the overdue steps
+  monthly: { due: [-1, 0], overdue: [1, 7, 14] },
   weekly: { due: [-1, 0], overdue: [2, 7, 14] },
 }
 export const INVOICE_STEPS = { due: [-2, 0], overdue: [3, 10, 30] }

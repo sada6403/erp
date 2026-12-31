@@ -81,6 +81,8 @@ export const SMS_EVENTS: SmsEventDef[] = [
     defaults: T('Smart Buy {scheme}: Rs {amount} is overdue (due {due}).', 'ஸ்மார்ட் பை {scheme}: ரூ {amount} தாமதம் ({due}).', 'Smart Buy {scheme}: රු {amount} ප්‍රමාදයි ({due}).') },
   { key: 'sb_winner', group: 'Smart Buy', label: 'Winner announcement', category: 'optout_honoured', vars: ['name', 'scheme'],
     defaults: T('Congratulations {name}! You won the {scheme} draw. To claim your prize, visit the shop or call your agent.', 'வாழ்த்துகள் {name}! {scheme} குலுக்கலில் வென்றீர்கள். பரிசைப் பெற கடைக்கு வாருங்கள் அல்லது முகவரை அழையுங்கள்.', 'සුබ පැතුම් {name}! {scheme} දිනුවා. ත්‍යාගය ලබාගැනීමට වෙළඳසැලට පැමිණෙන්න හෝ නියෝජිතයා අමතන්න.') },
+  { key: 'sb_winner_announced', group: 'Smart Buy', label: 'Winner announced (to the other members of the scheme)', category: 'optout_honoured', vars: ['scheme', 'cycle', 'winner', 'link'],
+    defaults: T('Smart Buy {scheme}: cycle {cycle} winner is {winner}. {link}', 'ஸ்மார்ட் பை {scheme}: சுழற்சி {cycle} வெற்றியாளர் {winner}. {link}', 'Smart Buy {scheme}: චක්‍රය {cycle} ජයග්‍රාහකයා {winner}. {link}') },
   { key: 'sb_prize_ready', group: 'Smart Buy', label: 'Prize ready to collect (final settlement only)', category: 'optout_honoured', vars: ['scheme'],
     defaults: T('Your {scheme} prize is ready to collect.', 'உங்கள் {scheme} பரிசு பெற தயார்.', 'ඔබගේ {scheme} ත්‍යාගය ලබාගැනීමට සූදානම්.') },
   { key: 'sb_cycle_update', group: 'Smart Buy', label: 'Cycle / scheme update', category: 'optout_honoured', vars: ['scheme', 'cycle'],

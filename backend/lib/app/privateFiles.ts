@@ -8,6 +8,8 @@ import sharp from 'sharp'
 import { fail } from './http'
 
 const MAX_BYTES = 6 * 1024 * 1024
+/** vc16: every stored NIC / slip photo is at most 1 MB. */
+export const MAX_STORED_BYTES = 1024 * 1024
 const REF_RE = /^[0-9a-f-]{36}\.webp$/
 
 function dir(): string {
@@ -28,12 +30,17 @@ export async function savePrivateImage(file: unknown, field: string): Promise<st
   if (blob.size === 0 || blob.size > MAX_BYTES) fail(400, 'VALIDATION', `${field} photo must be under 6 MB`)
   const buf = Buffer.from(await blob.arrayBuffer())
   if (!looksLikeImage(buf)) fail(400, 'VALIDATION', `${field} must be a JPEG, PNG or WebP image`)
-  let out: Buffer
+  // stored photos are at most 1 MB each: shrink (quality, then size) until the WebP fits
+  let out: Buffer | null = null
   try {
-    out = await sharp(buf).rotate().resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer()
+    for (const [side, quality] of [[1600, 80], [1600, 65], [1280, 60], [1024, 55], [800, 50], [640, 45]] as const) {
+      out = await sharp(buf).rotate().resize({ width: side, height: side, fit: 'inside', withoutEnlargement: true }).webp({ quality }).toBuffer()
+      if (out.length <= MAX_STORED_BYTES) break
+    }
   } catch {
     fail(400, 'VALIDATION', `${field} is not a readable image`)
   }
+  if (!out || out.length > MAX_STORED_BYTES) fail(400, 'VALIDATION', `${field} photo could not be reduced to 1 MB`)
   const ref = `${randomUUID()}.webp`
   await mkdir(dir(), { recursive: true })
   await writeFile(path.join(dir(), ref), out, { flag: 'wx' })

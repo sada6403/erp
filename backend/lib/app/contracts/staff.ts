@@ -126,7 +126,7 @@ export interface VisitReportResponse {
 
 /** Drill-down for one person inside the caller's scope (own figures, latest rows first). */
 export interface StaffDetailSaleDto { invoice_number: string; created_at: string | null; total: number; wallet_part: number; customer_name: string | null }
-export interface StaffDetailCollectionDto { id: string; paid_at: string | null; amount: number; status: string; member_name: string | null; receipt_number: string | null }
+export interface StaffDetailCollectionDto { id: string; customer_id?: string | null; paid_at: string | null; amount: number; status: string; member_name: string | null; receipt_number: string | null }
 export interface StaffDetailResponse {
   staff_id: string
   period: string
@@ -140,5 +140,5 @@ export interface StaffDetailResponse {
   handovers: StaffDetailHandoverDto[]
 }
 export interface StaffDetailDeliveryDto { id: string; order_number: string; customer_name: string | null; status: string; delivered_at: string | null; total: number; cod_cash: number }
-export interface StaffDetailMemberDto { id: string; full_name: string; created_at: string | null; payment_collected: boolean; fee_amount: number }
+export interface StaffDetailMemberDto { id: string; customer_id?: string | null; full_name: string; created_at: string | null; payment_collected: boolean; fee_amount: number }
 export interface StaffDetailHandoverDto { id: string; amount: number; status: 'pending' | 'accepted' | 'rejected'; requested_at: string | null; decided_at: string | null; voucher_no: string | null; reject_reason: string | null }
