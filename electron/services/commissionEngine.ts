@@ -84,6 +84,11 @@ export function computeAndRecordCommission(
   const enqueue: Array<{ table: string; id: string; row: Record<string, unknown>; op: 'INSERT' }> = []
   if (amount <= 0) return { totalCommission: 0, enqueue }
   if (!registrationAgentId && !salesAgentId) return { totalCommission: 0, enqueue }
+  // v1.5: the scheme's commission is paid once, when the agent adds the customer to the scheme in the app (a 'scheme_join' ledger row). A member that
+  // already has it earns nothing more at redemption, so the same customer is never paid twice.
+  if (memberId && db.prepare(`SELECT 1 FROM commission_ledger WHERE source_table='chit_members' AND member_id=? AND notes='scheme_join' LIMIT 1`).get(memberId)) {
+    return { totalCommission: 0, enqueue }
+  }
   const { base, bonuses } = findCommissionRules(db, { productId, schemeId })
   if (!base && bonuses.length === 0) return { totalCommission: 0, enqueue }
 

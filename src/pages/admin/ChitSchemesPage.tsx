@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import SchemeAssignmentPicker, { type SchemeAssignmentValue } from '@/components/shared/SchemeAssignmentPicker'
 import NumberInput from '@/components/shared/NumberInput'
 import { useNavigate } from 'react-router-dom'
 import PageHeader from '@/components/shared/PageHeader'
@@ -355,6 +356,8 @@ function ChitSchemeForm({ branches, agents, templates, isSuperAdmin, isSupermark
     late_payment_days: 5, late_fee_amount: 0,
     projected_early_winners: 0, avg_product_cost: 0, other_expenses: 0,
   })
+  // v1.5: who may add customers to the scheme in the app (open to every agent, or assigned to chosen agents)
+  const [assignment, setAssignment] = useState<SchemeAssignmentValue>({ type: 'open', agentIds: [] })
   const [saving, setSaving] = useState(false)
   // New Scheme flow (§27): Enter Basic Details → Calculate Viability →
   // Review → Confirm → Create Scheme. The calculator only hands its
@@ -424,10 +427,11 @@ function ChitSchemeForm({ branches, agents, templates, isSuperAdmin, isSupermark
     if (form.cycle_count <= 0) { toast.error('Enter the duration (months)'); return }
     if (form.chit_value <= 0) { toast.error('Enter the product value'); return }
     if (form.member_count <= 0) { toast.error('Enter the maximum number of members'); return }
+    if (assignment.type === 'assigned' && assignment.agentIds.length === 0) { toast.error('Choose at least one agent for an assigned scheme'); return }
     submittingRef.current = true
     setSaving(true)
     try {
-      const res = await window.api.chits.create(form)
+      const res = await window.api.chits.create({ ...form, assignment_type: assignment.type, assigned_agent_ids: assignment.agentIds })
       if (res.success) {
         toast.success('Smart Buy scheme created')
         onSave(res.data.id)
@@ -567,6 +571,7 @@ function ChitSchemeForm({ branches, agents, templates, isSuperAdmin, isSupermark
             </select>
           </div>
         </div>
+        <SchemeAssignmentPicker agents={visibleAgents} value={assignment} onChange={setAssignment} />
         <div><label className="block text-xs font-medium text-slate-400 mb-1">Start Date</label><input type="date" value={form.start_date} onChange={f('start_date')} className="input" /></div>
         <div><label className="block text-xs font-medium text-slate-400 mb-1">Notes</label><textarea value={form.notes} onChange={f('notes')} className="input h-20 resize-none" /></div>
 

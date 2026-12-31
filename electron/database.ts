@@ -1042,6 +1042,24 @@ function runMigrations(): void {
   if (!hasColumn('chit_schemes', 'late_fee_amount')) {
     db.exec(`ALTER TABLE chit_schemes ADD COLUMN late_fee_amount REAL NOT NULL DEFAULT 0`)
   }
+  // v1.5 — who may add customers to the scheme in the mobile app: 'open' (every agent) or 'assigned' (only the agents in
+  // scheme_agent_assignments). Existing schemes stay open.
+  if (!hasColumn('chit_schemes', 'assignment_type')) {
+    db.exec(`ALTER TABLE chit_schemes ADD COLUMN assignment_type TEXT NOT NULL DEFAULT 'open'`)
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS scheme_agent_assignments (
+      id          TEXT PRIMARY KEY,
+      scheme_id   TEXT NOT NULL REFERENCES chit_schemes(id),
+      agent_id    TEXT NOT NULL REFERENCES agents(id),
+      created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      synced_at   TEXT,
+      UNIQUE(scheme_id, agent_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_scheme_agent_assignments_scheme ON scheme_agent_assignments(scheme_id);
+    CREATE INDEX IF NOT EXISTS idx_scheme_agent_assignments_agent ON scheme_agent_assignments(agent_id);
+  `)
   // SmartBuy Scheme Viability Calculator — planning-only inputs, persisted
   // so an existing scheme's "Projected" financial view (as opposed to its
   // real, transaction-derived "Actual" figures) can be recomputed at any

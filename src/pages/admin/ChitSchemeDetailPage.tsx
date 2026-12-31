@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import NumberInput from '@/components/shared/NumberInput'
 import { useParams, useNavigate } from 'react-router-dom'
 import Modal from '@/components/shared/Modal'
+import SchemeAssignmentPicker, { type SchemeAssignmentValue } from '@/components/shared/SchemeAssignmentPicker'
 import StatCard from '@/components/shared/StatCard'
 import ProductSearchSelect from '@/components/shared/ProductSearchSelect'
 import MemberPaymentHistoryModal from '@/components/shared/MemberPaymentHistoryModal'
@@ -1920,23 +1921,31 @@ function EditSchemeModal({ scheme, onClose, onSaved }: { scheme: Row; onClose: (
   const [agentId, setAgentId] = useState(String(scheme.agent_id || ''))
   const [notes, setNotes] = useState(String(scheme.notes || ''))
   const [agents, setAgents] = useState<Row[]>([])
+  const [assignment, setAssignment] = useState<SchemeAssignmentValue>({ type: 'open', agentIds: [] })
+  const [assignmentLoaded, setAssignmentLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     window.api.agents.list({}).then((res: { success: boolean; data?: Row[] }) => {
       if (res.success) setAgents(res.data || [])
     }).catch(() => {})
-  }, [])
+    window.api.chits.getAssignment(String(scheme.id)).then((res: { success: boolean; data?: { assignment_type: 'open' | 'assigned'; agent_ids: string[] } }) => {
+      if (res.success && res.data) setAssignment({ type: res.data.assignment_type, agentIds: res.data.agent_ids })
+      setAssignmentLoaded(true)
+    }).catch(() => setAssignmentLoaded(true))
+  }, [scheme.id])
 
   const save = async () => {
     if (!name.trim()) { toast.error('Scheme name is required'); return }
+    if (assignment.type === 'assigned' && assignment.agentIds.length === 0) { toast.error('Choose at least one agent for an assigned scheme'); return }
     setSaving(true)
     try {
       const res = await window.api.chits.update(String(scheme.id), {
         name: name.trim(), agent_id: agentId || null, notes: notes.trim() || null,
       })
-      if (res.success) { toast.success('Scheme updated'); onSaved() }
-      else toast.error(String(res.error || 'Failed to update scheme'))
+      const asg = res.success && assignmentLoaded ? await window.api.chits.setAssignment(String(scheme.id), { assignment_type: assignment.type, agent_ids: assignment.agentIds }) : { success: true }
+      if (res.success && asg.success) { toast.success('Scheme updated'); onSaved() }
+      else toast.error(String((!res.success ? res.error : asg.error) || 'Failed to update scheme'))
     } catch (err: any) {
       toast.error(err.message || 'Failed to update scheme')
     } finally {
@@ -1956,6 +1965,7 @@ function EditSchemeModal({ scheme, onClose, onSaved }: { scheme: Row; onClose: (
             {agents.map(a => <option key={a.id as string} value={a.id as string}>{(a.code as string)} — {(a.name as string)}</option>)}
           </select>
         </div>
+        {assignmentLoaded && <SchemeAssignmentPicker agents={agents} value={assignment} onChange={setAssignment} />}
         <div><label className="block text-xs font-medium text-slate-400 mb-1">Notes</label><textarea value={notes} onChange={e => setNotes(e.target.value)} className="input h-20 resize-none" /></div>
         <p className="text-xs" style={{ color: 'var(--text-3)' }}>Member count, cycles, contribution amount, and other financial terms can't be changed here once a scheme is running.</p>
       </div>

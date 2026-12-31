@@ -224,6 +224,14 @@ function resolveScopedBranchId(perms: Record<string, unknown>, caller: Record<st
 
 // For a mutation against an existing scheme/record, verifies a non-global
 // caller isn't reaching into another branch's data.
+// The agent ids a scheme is assigned to: unique, and only agents that exist (a stale or invented id is dropped, never stored).
+function cleanAgentIds(db: ReturnType<typeof getDb>, raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const ids = Array.from(new Set(raw.map(v => String(v ?? '').trim()).filter(Boolean)))
+  const exists = db.prepare('SELECT 1 FROM agents WHERE id = ?')
+  return ids.filter(id => exists.get(id))
+}
+
 function assertBranchScope(perms: Record<string, unknown>, caller: Record<string, unknown>, targetBranchId: unknown): boolean {
   if (isGlobalChitAccess(perms)) return true
   return Boolean(targetBranchId) && String(targetBranchId) === String(caller.branch_id || '')
@@ -938,6 +946,11 @@ export function registerChitHandlers(ipcMain: IpcMain) {
       return { success: false, error: 'Registration end date cannot be before the start date' }
     }
 
+    // v1.5: 'open' (every agent can add customers to it) or 'assigned' (only the chosen agents can, and only they see it in the app)
+    const assignmentType = payload.assignment_type === 'assigned' ? 'assigned' : 'open'
+    const assignedAgentIds = assignmentType === 'assigned' ? cleanAgentIds(db, payload.assigned_agent_ids) : []
+    if (assignmentType === 'assigned' && assignedAgentIds.length === 0) return { success: false, error: 'Choose at least one agent for an assigned scheme' }
+
     const id = crypto.randomUUID()
     const schemeNumber = nextChitNumber(db, branchId)
     const frequency = payload.frequency
@@ -960,6 +973,7 @@ export function registerChitHandlers(ipcMain: IpcMain) {
       early_redemption_amount: money(Number(payload.early_redemption_amount) || 0),
       repayment_months: payload.repayment_months !== undefined ? Number(payload.repayment_months) || 12 : defaults.defaultRepaymentMonths,
       agent_commission_pct: agentCommissionPct,
+      assignment_type: assignmentType,
       start_date: payload.start_date || new Date().toISOString().slice(0, 10),
       next_draw_date: payload.next_draw_date || null,
       registration_start_date: registrationStart,
@@ -976,18 +990,23 @@ export function registerChitHandlers(ipcMain: IpcMain) {
       INSERT INTO chit_schemes
         (id, scheme_number, name, branch_id, template_id, product_id, agent_id, member_count, cycle_count, min_members,
          frequency, max_customers, add_winner_paid_amount, contribution_amount, chit_value, early_redemption_count, early_redemption_amount,
-         repayment_months, agent_commission_pct, start_date, next_draw_date,
+         repayment_months, agent_commission_pct, assignment_type, start_date, next_draw_date,
          registration_start_date, registration_end_date, late_payment_days, late_fee_amount,
          projected_early_winners, avg_product_cost, other_expenses,
          status, notes, created_by)
       VALUES (@id,@scheme_number,@name,@branch_id,@template_id,@product_id,@agent_id,@member_count,@cycle_count,@min_members,
          @frequency,@max_customers,@add_winner_paid_amount,@contribution_amount,@chit_value,@early_redemption_count,@early_redemption_amount,
-         @repayment_months,@agent_commission_pct,@start_date,@next_draw_date,
+         @repayment_months,@agent_commission_pct,@assignment_type,@start_date,@next_draw_date,
          @registration_start_date,@registration_end_date,@late_payment_days,@late_fee_amount,
          @projected_early_winners,@avg_product_cost,@other_expenses,
          @status,@notes,@created_by)
     `).run(row)
     await enqueuSync('chit_schemes', id, 'INSERT', row)
+    for (const agentId of assignedAgentIds) {
+      const aid = crypto.randomUUID()
+      db.prepare(`INSERT INTO scheme_agent_assignments (id, scheme_id, agent_id) VALUES (?,?,?)`).run(aid, id, agentId)
+      await enqueuSync('scheme_agent_assignments', aid, 'INSERT', { id: aid, scheme_id: id, agent_id: agentId })
+    }
     logAudit(db, {
       userId: (caller.id as string) || null, branchId: branchId,
       action: 'CHIT_SCHEME_CREATED', tableName: 'chit_schemes', recordId: id,
@@ -997,6 +1016,52 @@ export function registerChitHandlers(ipcMain: IpcMain) {
       `${name} (${schemeNumber}) was created for your branch.`,
       { schemeId: id, branchId }, { roleScope: 'smartBuy', branchId })
     return { success: true, data: { id, scheme_number: schemeNumber } }
+  })
+
+  // v1.5: who may add customers to a scheme in the app. Read the current setting, and replace it (the set of agents is replaced as a whole).
+  safeHandle(ipcMain, 'chits:assignment:get', (_e, id: string) => {
+    const perms = currentPerms()
+    if (!canManage(perms)) return { success: false, error: 'Smart Buy management access required' }
+    const db = getDb()
+    const scheme = db.prepare('SELECT id, branch_id, assignment_type FROM chit_schemes WHERE id = ?').get(id) as Record<string, unknown> | undefined
+    if (!scheme) return { success: false, error: 'Chit scheme not found' }
+    if (!assertBranchScope(perms, authUser(), scheme.branch_id)) return { success: false, error: 'You do not have access to this scheme' }
+    const agentIds = (db.prepare('SELECT agent_id FROM scheme_agent_assignments WHERE scheme_id = ?').all(id) as { agent_id: string }[]).map(r => r.agent_id)
+    return { success: true, data: { assignment_type: scheme.assignment_type === 'assigned' ? 'assigned' : 'open', agent_ids: agentIds } }
+  })
+
+  safeHandle(ipcMain, 'chits:assignment:set', async (_e, id: string, payload: { assignment_type?: string; agent_ids?: unknown }) => {
+    const perms = currentPerms()
+    if (!canManage(perms)) return { success: false, error: 'Smart Buy management access required' }
+    const db = getDb()
+    const caller = authUser()
+    const scheme = db.prepare('SELECT id, branch_id, status FROM chit_schemes WHERE id = ?').get(id) as Record<string, unknown> | undefined
+    if (!scheme) return { success: false, error: 'Chit scheme not found' }
+    if (!assertBranchScope(perms, caller, scheme.branch_id)) return { success: false, error: 'You do not have access to this scheme' }
+    const type = payload?.assignment_type === 'assigned' ? 'assigned' : 'open'
+    const wanted = type === 'assigned' ? cleanAgentIds(db, payload?.agent_ids) : []
+    if (type === 'assigned' && wanted.length === 0) return { success: false, error: 'Choose at least one agent for an assigned scheme' }
+    const current = db.prepare('SELECT id, agent_id FROM scheme_agent_assignments WHERE scheme_id = ?').all(id) as { id: string; agent_id: string }[]
+    const toRemove = current.filter(r => !wanted.includes(r.agent_id))
+    const toAdd = wanted.filter(a => !current.some(r => r.agent_id === a))
+    db.transaction(() => {
+      db.prepare(`UPDATE chit_schemes SET assignment_type = ?, updated_at = datetime('now') WHERE id = ?`).run(type, id)
+      for (const r of toRemove) db.prepare('DELETE FROM scheme_agent_assignments WHERE id = ?').run(r.id)
+    })()
+    const added: { id: string; agent_id: string }[] = []
+    for (const agentId of toAdd) {
+      const aid = crypto.randomUUID()
+      db.prepare(`INSERT INTO scheme_agent_assignments (id, scheme_id, agent_id) VALUES (?,?,?)`).run(aid, id, agentId)
+      added.push({ id: aid, agent_id: agentId })
+    }
+    await enqueuSync('chit_schemes', id, 'UPDATE', { id, assignment_type: type })
+    for (const r of toRemove) await enqueuSync('scheme_agent_assignments', r.id, 'DELETE', { id: r.id })
+    for (const r of added) await enqueuSync('scheme_agent_assignments', r.id, 'INSERT', { id: r.id, scheme_id: id, agent_id: r.agent_id })
+    logAudit(db, {
+      userId: (caller.id as string) || null, branchId: (scheme.branch_id as string) || null,
+      action: 'CHIT_SCHEME_ASSIGNMENT_CHANGED', tableName: 'chit_schemes', recordId: id, newValues: { assignment_type: type, agents: wanted.length },
+    })
+    return { success: true }
   })
 
   // Only non-structural fields are editable here — member_count/cycle_count/
