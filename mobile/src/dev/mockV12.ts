@@ -121,4 +121,15 @@ export function registerV12(on: On, HttpError: Err, who: () => string | null) {
     handovers: st.history.map((h) => ({ id: h.id, amount: h.amount, status: h.status, requested_at: h.requested_at, decided_at: h.decided_at, voucher_no: h.voucher_no, reject_reason: null })),
   }));
   on('GET', '/staff/registrations', () => ({ items: [] }));
+  // Dev mock only: the real route /staff/report exists since P7 (it is not new in vc12).
+  const fig = (sales: number, coll: number, target: number) => ({ sales_amount: sales, invoices: 4, orders: 2, on_behalf_orders: 1, orders_amount: sales / 2, members: 12, new_members: 2, sb_registered: 1, sb_fees: 1500, collections: coll, collections_waiting: 0, achieved: sales + coll, target, achievement_pct: target ? Math.round(((sales + coll) / target) * 100) : null, overdue: 1 });
+  on('GET', '/staff/report', ({ query }) => {
+    const day = new Date().toISOString().slice(0, 10);
+    const mk = (id: string, name: string, code: string, sales: number, coll: number, target: number) => ({ staff_id: id, code, name, status: 'active', branch_id: 'b1', branch_name: 'Kandy Main', region_id: 'r1', region_name: 'Central', level: 'field_officer', reports_to: 'mgr1', ...fig(sales, coll, target) });
+    return {
+      range: { preset: query.range ?? 'today', from_day: day, to_day: day, from: `${day}T00:00:00Z`, to: `${day}T23:59:59Z`, days: 1 }, group_by: query.group_by ?? 'staff', scope: 'ids',
+      totals: { ...fig(60000, 7200, 18000), people: 2 }, staff: [mk('ag1', 'Kasun Fernando', 'KDY-07', 38000, 4200, 10000), mk('ag2', 'Malini Rathnayake', 'KDY-09', 22000, 3000, 8000)],
+      groups: [{ key: 'b1', name: 'Kandy Main', people: 2, ...fig(60000, 7200, 18000) }],
+    };
+  });
 }

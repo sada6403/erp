@@ -221,7 +221,7 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
         <HeroCard
           label={mode === 'register' ? t('auth.signUp') : t('auth.signIn')}
           title={company?.name || t('app.name')}
-          sub={mode === 'register' ? t('auth.subtitleRegister') : mode === 'reset' ? t('auth.subtitleReset') : t('auth.subtitle')}
+          sub={mode === 'register' ? t('auth.subtitleRegister') : mode === 'reset' ? t(resetVia === 'sms' ? 'auth.subtitleResetSms' : 'auth.subtitleReset') : t('auth.subtitle')}
         />
 
         <View style={{ backgroundColor: theme.colors.surface, borderRadius: radii.lg, padding: 20, borderWidth: 1, borderColor: theme.colors.divider, ...shadows.soft }}>

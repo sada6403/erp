@@ -173,6 +173,13 @@ Branch `feature/vc12` (on top of `launch/v1.1-ux`). Nothing here is deployed, pu
 - On acceptance only the Smart Buy part is mirrored into `agent_remittances`; COD cash is tracked by the handover itself.
 - Tests: backend `password-reset-sms`, `add-member`, `handover`, `field-visits` (all wired in `scripts/test-run.cjs`); mobile jest (all suites); POS vitest `cashHandoverExport`, `fieldVisitExport`.
 
+## 6c. vc13 (1.1.0, versionCode 13): small fixes on top of vc12
+
+- Forgot-password reset-code header now follows the channel: "texted to your mobile number" for the SMS code, "emailed" only for the email fallback.
+- Visit "Use my current location" re-verified on the dev client against a local backend: latitude/longitude, accuracy and the place name are saved (`gps_missing = 0`).
+- Manager "Staff activity" uses `GET /staff/report` (in production since P7, not new). The "Something went wrong" seen in the vc12 screenshots was the dev mock missing that route, not the server. "Field visits of my team" uses the new `GET /staff/visits`, which needs the backend deploy.
+- vc13 replaces vc12; upload only one of them.
+
 ## 7. SMS events to enable (POS -> App Control -> SMS), in this order
 
 1. `customer_invite` (login text when an agent registers a customer)
