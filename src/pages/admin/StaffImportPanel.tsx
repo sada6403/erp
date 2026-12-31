@@ -28,12 +28,12 @@ export function LoginResultDialog({ counts, onClose }: { counts: Record<string, 
   </div>
 }
 
-export default function StaffImportPanel({ onChanged }: { onChanged: () => void }) {
+export default function StaffImportPanel({ onChanged, branches = [] }: { onChanged: () => void; branches?: Array<{ id: string; name: string }> }) {
   const [preview, setPreview] = useState<Preview | null>(null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<{ created: Created[] } | null>(null)
   const [counts, setCounts] = useState<Record<string, number> | null>(null)
-  const [office, setOffice] = useState({ position: 'Director', name: '', mobile: '', nic: '' })
+  const [office, setOffice] = useState({ position: 'Director', name: '', mobile: '', nic: '', branch: '' })
 
   const pick = async () => {
     setBusy(true); setDone(null)
@@ -99,15 +99,16 @@ export default function StaffImportPanel({ onChanged }: { onChanged: () => void 
     </div>}
 
     <div className="bg-surface-900 border border-slate-800 rounded-xl p-4 space-y-2 max-w-xl">
-      <h3 className="text-sm font-semibold flex items-center gap-2"><UserPlus size={14} /> Add office staff (Director / AGM)</h3>
-      <p className="text-xs text-slate-400">An office-staff record has no commission. The person signs in to the app and gets the manager layout.</p>
+      <h3 className="text-sm font-semibold flex items-center gap-2"><UserPlus size={14} /> Add office staff or a branch manager</h3>
+      <p className="text-xs text-slate-400">A Director, AGM or Branch Manager record has no commission. The person signs in to the app and gets the manager layout; a branch manager sees every agent who reports to them. After adding, invite them from the People tab.</p>
       <div className="grid grid-cols-2 gap-2">
-        <select className="input" aria-label="Office position" value={office.position} onChange={e => setOffice({ ...office, position: e.target.value })}><option>Director</option><option>AGM</option></select>
+        <select className="input" aria-label="Office position" value={office.position} onChange={e => setOffice({ ...office, position: e.target.value })}><option>Director</option><option>AGM</option><option>Branch Manager</option></select>
+        {office.position === 'Branch Manager' && <select className="input" aria-label="Branch" value={office.branch} onChange={e => setOffice({ ...office, branch: e.target.value })}><option value="">Choose branch…</option>{branches.map(b => <option key={b.id} value={b.name}>{b.name}</option>)}</select>}
         <input className="input" aria-label="Office name" placeholder="Name" value={office.name} onChange={e => setOffice({ ...office, name: e.target.value })} />
         <input className="input" aria-label="Office mobile" placeholder="Mobile" value={office.mobile} onChange={e => setOffice({ ...office, mobile: e.target.value })} />
         <input className="input" aria-label="Office NIC" placeholder="NIC" value={office.nic} onChange={e => setOffice({ ...office, nic: e.target.value })} />
       </div>
-      <button className="btn-secondary btn-sm" disabled={busy || !office.name || !office.mobile || !office.nic} onClick={addOffice}>Add</button>
+      <button className="btn-secondary btn-sm" disabled={busy || !office.name || !office.mobile || !office.nic || (office.position === 'Branch Manager' && !office.branch)} onClick={addOffice}>Add</button>
     </div>
     {counts && <LoginResultDialog counts={counts} onClose={() => setCounts(null)} />}
   </div>

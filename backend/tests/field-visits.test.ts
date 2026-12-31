@@ -23,7 +23,7 @@ async function call(method: string, p: string, o: { token?: string; body?: unkno
 }
 type P = { agent: string; user: string; token: string; name: string }
 const people: Record<'mgr' | 'fo1' | 'fo2' | 'mgr2' | 'fo3', P> = {} as never
-const made = { agents: [] as string[], users: [] as string[] }
+const made = { agents: [] as string[], users: [] as string[], extra: [] as string[] }
 
 async function person(key: keyof typeof people, level: string, boss: P | null, phone: string) {
   const agent = randomUUID(), user = randomUUID()
@@ -55,6 +55,9 @@ before(async () => {
 after(async () => {
   setTimeout(() => process.exit(process.exitCode ?? 0), 1500).unref()
   const del = async (sql: string, v: unknown[]) => { if (v.length) await conn.query(sql, [v]) }
+  await del(`DELETE FROM staff_assignments WHERE staff_id IN (?)`, made.extra)
+  await del(`DELETE FROM staff_profiles WHERE agent_id IN (?)`, made.extra)
+  await del(`DELETE FROM agents WHERE id IN (?)`, made.extra)
   await del(`DELETE FROM field_visits WHERE staff_id IN (?)`, made.agents)
   await del(`DELETE FROM app_notifications WHERE user_id IN (?)`, made.users)
   await del(`DELETE FROM notification_jobs WHERE user_id IN (?)`, made.users)
@@ -110,4 +113,29 @@ test('FV-04 POS admin list filters by date, branch and agent', async () => {
   assert.equal(mine((await admin(`range=today&scope_branch_id=${seed.branches.main}`)).json).length, 4)
   assert.equal(mine((await admin('from=2020-01-01&to=2020-01-02')).json).length, 0)
   assert.equal((await call('GET', '/admin/field-visits?range=today')).status, 401)
+})
+
+test('MA-01 the manager sees deliveries, members added and handovers of each person below them; not of another team', async () => {
+  const r = await call('GET', `/staff/${people.fo1.agent}/detail`, { token: people.mgr.token })
+  assert.equal(r.status, 200, JSON.stringify(r.json))
+  for (const k of ['sales', 'collections', 'visits', 'deliveries', 'members_added', 'handovers']) assert.ok(Array.isArray(r.json[k]), k)
+  assert.ok(r.json.visits.some((v: any) => v.address === '12 Temple Road, Kandy'))
+  assert.equal((await call('GET', `/staff/${people.fo3.agent}/detail`, { token: people.mgr.token })).status, 404)
+})
+
+test('MA-02 POS App Access can add a branch manager (needs a branch), who then shows up as a manager', async () => {
+  const branch = (await rows(`SELECT name FROM branches WHERE id = ?`, [seed.branches.main]))[0].name
+  const body = { name: 'Test Branch Manager', mobile: '0775009001', nic: '198012345678', position: 'Branch Manager', branch }
+  const missing = await call('POST', '/admin/staff/office', { pos: true, body: { ...body, branch: undefined } })
+  assert.equal(missing.status, 400, JSON.stringify(missing.json))
+  const bad = await call('POST', '/admin/staff/office', { pos: true, body: { ...body, position: 'Cashier' } })
+  assert.equal(bad.status, 400)
+  const ok = await call('POST', '/admin/staff/office', { pos: true, body })
+  assert.equal(ok.status, 200, JSON.stringify(ok.json))
+  made.extra.push(ok.json.agent_id)
+  assert.equal(ok.json.level, 'branch_manager')
+  const a = (await rows(`SELECT level_key, scope_type, scope_id FROM staff_assignments WHERE staff_id = ?`, [ok.json.agent_id]))[0]
+  assert.deepEqual([a.level_key, a.scope_type, a.scope_id], ['branch_manager', 'branch', seed.branches.main])
+  const dup = await call('POST', '/admin/staff/office', { pos: true, body })
+  assert.equal(dup.status, 409)
 })

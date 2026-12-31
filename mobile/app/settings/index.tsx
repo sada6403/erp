@@ -61,6 +61,8 @@ export default function SettingsScreen() {
     if (user && !offline) authApi.updateMe({ language: code }).then(() => patchUser({ language: code })).catch(() => undefined);
   };
   const roles = user?.roles ?? [];
+  // A manager works in the management layout only (v1.2: no switch to the field-officer tabs); everyone else keeps the role switch they have.
+  const switchRoles: NavRole[] = isManager ? roles.flatMap((r) => (r === 'agent' ? (['manager'] as NavRole[]) : [r])) : roles;
 
   const row = (label: string, onPress: () => void, tone: 'textMain' | 'error' = 'textMain') => (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderTopWidth: 1, borderTopColor: theme.colors.surfaceBorder }}>
@@ -104,9 +106,9 @@ export default function SettingsScreen() {
                 ) : null}
               </View>
             </View>
-            {roles.length > 1 || isManager ? (
+            {switchRoles.length > 1 ? (
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                {(isManager ? roles.flatMap((r) => (r === 'agent' ? (['manager', 'agent'] as NavRole[]) : [r])) : roles).map((r) => (
+                {switchRoles.map((r) => (
                   <Button
                     key={r}
                     label={t(`role.${r}`)}

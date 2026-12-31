@@ -235,6 +235,15 @@
       "title": "Team"
     },
     "person": {
+      "deliveriesTitle": "Deliveries",
+      "noDeliveries": "No deliveries this month",
+      "codCash": "Cash {{amount}}",
+      "membersTitle": "Members added",
+      "noMembers": "No members added this month",
+      "unpaid": "First payment not made",
+      "paid": "Paid",
+      "handoversTitle": "Cash handovers",
+      "noHandovers": "No handovers this month",
       "notFound": "This person is not in your team",
       "thisMonth": "This month",
       "sales": "Sales",
@@ -253,7 +262,6 @@
       "title": "Me",
       "scopeTitle": "What you can see",
       "scopeBody": "You see the people who report to you, directly or through others, and nobody else. Targets can be set only for people below you.",
-      "fieldView": "Switch to field officer view",
       "settings": "Settings and sign out"
     }
   },

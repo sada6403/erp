@@ -8,6 +8,7 @@ import { Text } from '@/components/Text';
 import { Badge, Card, EmptyState, ErrorState, Field, SectionHeader, SkeletonList } from '@/components/ui';
 import { LEVEL_KEY, useSetTarget, useStaffDetail, useTeam } from '@/features/staff/hooks';
 import { PerformanceBar } from '@/features/staff/ManagerParts';
+import { HandoverStatus } from '@/features/agent/CashParts';
 import { thisMonth } from '@/features/agent/month';
 import { errorMessage } from '@/lib/errors';
 import { formatDate, formatTime } from '@/lib/format';
@@ -143,6 +144,61 @@ export default function ManagerPerson() {
                 <Card key={v.id} radius={12} padding={10}>
                   <Text size={12} weight={700}>{v.prospect_name ?? t('mgr.person.customerVisit')}</Text>
                   <Text size={11} color="textMuted">{`${t(`sf.outcome.${v.outcome}`)} • ${formatDate(v.visited_at)} ${formatTime(v.visited_at)}${v.gps_missing ? ` • ${t('sf.visits.gpsMissing')}` : ''}`}</Text>
+                  {v.address ? <Text size={11} color="textMuted">{`📍 ${v.address}`}</Text> : null}
+                </Card>
+              ))}
+            </View>
+          )}
+
+          <SectionHeader icon={'🛵'} title={t('mgr.person.deliveriesTitle')} />
+          {detail.data!.deliveries.length === 0 ? <EmptyState icon={'🛵'} title={t('mgr.person.noDeliveries')} /> : (
+            <View style={{ gap: 6 }}>
+              {detail.data!.deliveries.map((d) => (
+                <Card key={d.id} radius={12} padding={10}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text size={12} weight={700}>{d.order_number}</Text>
+                      <Text size={11} color="textMuted">{`${d.customer_name ?? '-'} • ${formatDate(d.delivered_at)} ${formatTime(d.delivered_at)}`}</Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text size={12} weight={700}>{formatRs(d.total, { decimals: 2 })}</Text>
+                      {d.cod_cash > 0 ? <Text size={10} color="textMuted">{t('mgr.person.codCash', { amount: formatRs(d.cod_cash, { decimals: 2 }) })}</Text> : null}
+                    </View>
+                  </View>
+                </Card>
+              ))}
+            </View>
+          )}
+
+          <SectionHeader icon={'🧑‍🤝‍🧑'} title={t('mgr.person.membersTitle')} />
+          {detail.data!.members_added.length === 0 ? <EmptyState icon={'🧑‍🤝‍🧑'} title={t('mgr.person.noMembers')} /> : (
+            <View style={{ gap: 6 }}>
+              {detail.data!.members_added.map((m) => (
+                <Card key={m.id} radius={12} padding={10}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                    <View style={{ flex: 1 }}>
+                      <Text size={12} weight={700}>{m.full_name}</Text>
+                      <Text size={11} color="textMuted">{formatDate(m.created_at)}</Text>
+                    </View>
+                    <Badge label={t(m.payment_collected ? 'mgr.person.paid' : 'mgr.person.unpaid')} bg={m.payment_collected ? 'successBg' : 'errorBg'} fg={m.payment_collected ? 'success' : 'error'} />
+                  </View>
+                </Card>
+              ))}
+            </View>
+          )}
+
+          <SectionHeader icon={'🤝'} title={t('mgr.person.handoversTitle')} />
+          {detail.data!.handovers.length === 0 ? <EmptyState icon={'🤝'} title={t('mgr.person.noHandovers')} /> : (
+            <View style={{ gap: 6 }}>
+              {detail.data!.handovers.map((h) => (
+                <Card key={h.id} radius={12} padding={10}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                    <View style={{ flex: 1 }}>
+                      <Text size={12} weight={700}>{formatRs(h.amount, { decimals: 2 })}</Text>
+                      <Text size={11} color="textMuted">{`${formatDate(h.requested_at)} ${formatTime(h.requested_at)}${h.voucher_no ? ` • ${h.voucher_no}` : ''}`}</Text>
+                    </View>
+                    <HandoverStatus h={h} />
+                  </View>
                 </Card>
               ))}
             </View>
