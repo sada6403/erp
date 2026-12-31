@@ -174,7 +174,8 @@ test('MR-03 a ticked registration creates the member, the login and the row (col
   assert.equal(reg.agent_id, ids.foA1); assert.equal(reg.collected_by_agent_id, ids.foA1); assert.equal(Number(reg.payment_collected), 1)
   assert.equal(Number(reg.fee_amount), 1000); assert.equal(Number(reg.cycle_no), 1); assert.equal(reg.contribution_id, regA1); assert.equal(reg.branch_id, A); assert.equal(reg.notes, 'Prefers weekend visits. Has a small shop.')
   assert.match(String(reg.receipt_number), /^MF-\d{5}$/); assert.ok(reg.collected_at)
-  assert.ok(reg.nic_hmac && !JSON.stringify(reg).includes('199912345671'), 'the NIC is kept as a hash only')
+  // vc16: the NIC is kept as typed (uppercased) for the POS admin, and the hash is still stored for duplicate checks
+  assert.ok(reg.nic_hmac && reg.nic_number === '199912345671', 'the NIC number is stored for the POS admin and hashed for duplicate checks')
   // the first contribution: cycle 1, cash, collected by THIS agent, APPROVED at once (no branch verification), in the agent's collection list
   const con = (await rows(`SELECT * FROM chit_contributions WHERE id = ?`, [regA1]))[0]
   assert.equal(con.member_id, res.member_id); assert.equal(con.scheme_id, scheme); assert.equal(Number(con.cycle_no), 1); assert.equal(Number(con.amount), 1000)
@@ -201,7 +202,8 @@ test('MR-03 a ticked registration creates the member, the login and the row (col
   assert.ok(mine[1].message.includes('first contribution Rs 1,000.00') && mine[1].message.includes(String(reg.receipt_number)) && mine[1].message.includes('M7 Scheme'), 'then the contribution receipt text')
   assert.ok(!mine[1].message.includes(pwA1), 'the receipt text never carries the password')
   // the password is nowhere at rest: not in the log after sending, not in the audit log, not in the row
-  const everything = JSON.stringify([await rows(`SELECT * FROM sms_log`), await rows(`SELECT * FROM audit_logs WHERE action = 'smartbuy_member_registered'`), reg, user])
+  const everything = JSON.stringify([await rows(`SELECT * FROM sms_log`), await rows(`SELECT * FROM audit_logs WHERE action = 'smartbuy_member_registered'`), user])
+  // the NIC is kept on the registration row for the POS admin (vc16) but never in a text or an audit entry
   assert.ok(!everything.includes(pwA1)); assert.ok(!everything.includes('199912345671'))
   assert.equal((await rows(`SELECT 1 FROM audit_logs WHERE action = 'smartbuy_member_registered'`)).length >= 1, true)
   // the customer signs in with the user id + temporary password and must choose a new one
