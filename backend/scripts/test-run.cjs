@@ -68,6 +68,9 @@ try {
   // v1.1 B: wallet spend needs a texted 6-digit code (expiry, tries, one spend per code, SMS off = no code).
   const s9 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/wallet-otp.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (s9.status ?? 1)
+  // v1.2: forgot password by SMS code (expiry, tries, one use, rate limit, gateway off = old path).
+  const s11 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/password-reset-sms.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
+  code = code || (s11.status ?? 1)
   // v1.1 C: a new order is reported to the registering agent and the admin number.
   const s10 = run(['--env-file=.env', 'scripts/run-ts.cjs', 'tests/order-alerts.test.ts'], { POS_DISABLE_AUTO_MIGRATIONS: '1' })
   code = code || (s10.status ?? 1)

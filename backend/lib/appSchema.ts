@@ -651,6 +651,17 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
        INDEX idx_wallet_otp_customer (customer_id, created_at)
      )`,
+  // v1.2: the 6-digit code texted for "Forgot password" (SMS event password_reset_otp). Cloud-only; only a keyed hash of the code.
+  `CREATE TABLE IF NOT EXISTS password_reset_otps (
+       id CHAR(36) NOT NULL PRIMARY KEY,
+       user_id VARCHAR(191) NOT NULL,
+       code_hash CHAR(64) NOT NULL,
+       attempts INT NOT NULL DEFAULT 0,
+       expires_at DATETIME NOT NULL,
+       used_at DATETIME NULL,
+       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       INDEX idx_pw_otp_user (user_id, created_at)
+     )`,
   // the first-period contribution taken at registration (the chit_contributions row has the registration id)
   `ALTER TABLE sms_settings ADD COLUMN languages VARCHAR(20) NOT NULL DEFAULT 'en,ta'`,
   `ALTER TABLE smartbuy_registrations ADD COLUMN cycle_no INT NULL`,

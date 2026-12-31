@@ -86,8 +86,8 @@ export interface ForgotRequest {
   identifier: string
 }
 export interface ForgotResponse {
-  /** 'email_code': a 6-digit code was emailed; 'pos_request': the branch will resend a temporary password */
-  method: 'email_code' | 'pos_request'
+  /** 'sms_code': a 6-digit code was texted to the account's mobile; 'email_code': a 6-digit code was emailed; 'pos_request': the branch will resend a temporary password */
+  method: 'sms_code' | 'email_code' | 'pos_request'
   message: string
 }
 export interface ForgotResetRequest {

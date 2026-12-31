@@ -49,6 +49,7 @@ describe('M2: forgot password', () => {
   it('a branch-notified answer (no verified email) shows a lasting confirmation, an emailed code opens the code step', () => {
     expect(forgotOutcome({ method: 'pos_request', message: 'x' }).kind).toBe('branch');
     expect(forgotOutcome({ method: 'email_code', message: 'x' }).kind).toBe('email_code');
+    expect(forgotOutcome({ method: 'sms_code', message: 'x' }).kind).toBe('sms_code');
   });
   it('a blank identifier is an inline error, never a silent no-op', () => {
     expect(forgotIdentifierError('   ')).toBe('validation.identifierRequired');

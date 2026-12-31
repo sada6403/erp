@@ -34,6 +34,8 @@ export const SMS_EVENTS: SmsEventDef[] = [
     defaults: T('Welcome {name}! Your account is ready.', 'வரவேற்கிறோம் {name}! உங்கள் கணக்கு தயார்.', 'සාදරයෙන් පිළිගනිමු {name}! ඔබගේ ගිණුම සූදානම්.') },
   { key: 'staff_invite', group: 'Account', label: 'Staff app login (user id + temporary password)', category: 'transactional', vars: ['id', 'password'],
     defaults: T('Your staff app login. User ID: {id} Temporary password: {password} You must change it at first login.', 'உங்கள் பணியாளர் செயலி உள்நுழைவு. பயனர் ஐடி: {id} தற்காலிக கடவுச்சொல்: {password} முதல் உள்நுழைவில் மாற்ற வேண்டும்.', 'ඔබගේ කාර්ය මණ්ඩල යෙදුම් ප්‍රවේශය. පරිශීලක අංකය: {id} තාවකාලික මුරපදය: {password} පළමු පිවිසුමේදී වෙනස් කළ යුතුය.') },
+  { key: 'password_reset_otp', group: 'Account', label: 'Forgot password: reset code (OTP)', category: 'transactional', vars: ['code', 'minutes'],
+    defaults: T('Your password reset code is {code}. Valid {minutes} min. Do not share it with anyone.', 'உங்கள் கடவுச்சொல் மீட்பு குறியீடு {code}. {minutes} நிமிடம் செல்லும். யாரிடமும் பகிர வேண்டாம்.', 'ඔබගේ මුරපද යළි පිහිටුවීමේ කේතය {code}. විනාඩි {minutes}ක් වලංගුයි. කිසිවෙකු සමඟ බෙදා නොගන්න.') },
   { key: 'account_enabled', group: 'Account', label: 'Account enabled', category: 'transactional', vars: ['name'],
     defaults: T('Your account is now active.', 'உங்கள் கணக்கு செயல்படுத்தப்பட்டது.', 'ඔබගේ ගිණුම සක්‍රිය කර ඇත.') },
 

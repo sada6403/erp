@@ -34,6 +34,7 @@ const DEV_LOGIN = __DEV__ && ENV.useMocks ? { identifier: '0771234567', password
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset';
 type ForgotState = { identifier: string; error?: string; sent: 'none' | 'branch' };
+type ResetVia = 'email' | 'sms';
 
 const useStyles = makeStyles((t) => ({
   nav: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: t.colors.surfaceBorder },
@@ -86,6 +87,7 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [forgotId, setForgotId] = useState('');
+  const [resetVia, setResetVia] = useState<ResetVia>('email');
   const [forgot, setForgot] = useState<ForgotState>({ identifier: '', sent: 'none' });
 
   const loginForm = useForm<LoginForm>({ resolver: zodResolver(loginSchema), defaultValues: DEV_LOGIN, mode: 'onTouched' });
@@ -154,7 +156,9 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
     try {
       const res = await authApi.forgot({ identifier: id });
       setForgotId(id);
-      if (forgotOutcome(res).kind === 'email_code') {
+      const kind = forgotOutcome(res).kind;
+      if (kind === 'email_code' || kind === 'sms_code') {
+        setResetVia(kind === 'sms_code' ? 'sms' : 'email');
         resetForm.reset({ code: '', password: '' });
         setMode('reset');
       } else {
@@ -306,7 +310,7 @@ export function AuthScreen({ initialMode = 'login' }: { initialMode?: Mode }) {
         {mode === 'reset' ? (
           <View>
             <Text size={15} weight={800} style={{ marginBottom: 12 }}>{t('auth.resetTitle')}</Text>
-            <Text size={12} color="textMuted" style={{ marginBottom: 12 }}>{t('auth.forgotSentEmail')}</Text>
+            <Text size={12} color="textMuted" style={{ marginBottom: 12 }}>{t(resetVia === 'sms' ? 'auth.forgotSentSms' : 'auth.forgotSentEmail')}</Text>
             <FormField control={resetForm.control} name="code" label={t('auth.code')} keyboardType="number-pad" maxLength={6} />
             <FormField control={resetForm.control} name="password" label={t('auth.newPassword')} secureTextEntry={!show} right={eye} autoCapitalize="none" />
             <Button label={t('auth.resetPassword')} loading={busy} onPress={onReset} />
