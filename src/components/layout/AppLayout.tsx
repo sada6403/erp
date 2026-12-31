@@ -194,6 +194,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/admin/staff-dashboard', label: 'Staff Dashboard & Reports', perm: 'staff_reports' },
       { to: '/admin/agent-cash-handovers', label: 'Agent Cash & Handovers', perm: 'staff_reports' },
+      { to: '/admin/field-visits', label: 'Field Visits', perm: 'staff_reports' },
     ]
   },
   {

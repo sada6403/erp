@@ -312,6 +312,12 @@ export class CloudApi {
     for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v))
     return this.request<T>(`/api/app/v1/admin/staff/report?${q.toString()}`, { signal: AbortSignal.timeout(60_000) })
   }
+  // v1.2: every field visit in a range (who, where, outcome), filterable by branch and agent.
+  async fieldVisits<T = Record<string, unknown>>(params: { range?: string; from?: string; to?: string; branch_id?: string | null; agent_id?: string | null; scope_branch_id?: string | null }): Promise<T> {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v))
+    return this.request<T>(`/api/app/v1/admin/field-visits?${q.toString()}`, { signal: AbortSignal.timeout(60_000) })
+  }
   // v1.2: agent cash collected and handed over (who paid, when, which handover, voucher). `scope_branch_id` limits the answer to one branch.
   async cashHandovers<T = Record<string, unknown>>(params: { range?: string; from?: string; to?: string; branch_id?: string | null; agent_id?: string | null; scope_branch_id?: string | null }): Promise<T> {
     const q = new URLSearchParams()
