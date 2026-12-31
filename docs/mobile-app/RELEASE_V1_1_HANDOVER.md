@@ -180,6 +180,13 @@ Branch `feature/vc12` (on top of `launch/v1.1-ux`). Nothing here is deployed, pu
 - Manager "Staff activity" uses `GET /staff/report` (in production since P7, not new). The "Something went wrong" seen in the vc12 screenshots was the dev mock missing that route, not the server. "Field visits of my team" uses the new `GET /staff/visits`, which needs the backend deploy.
 - vc13 replaces vc12; upload only one of them.
 
+## 6d. vc14 (1.1.0, versionCode 14): update prompt, manager profile fix, winners
+
+- **Backend deployed 2026-12-31** (merge of feature/vc12 into main). `invite_only=1` and `handover_start=2026-12-31` set; SMS event `password_reset_otp` switched on (it was the only one of the 30 still off, which made Forgot password fall back to the email/branch request).
+- **Update prompt:** one rule (`decideUpdate`) for the blocking screen and the soft sheet, from the POS App Versions settings: forced when below the minimum version OR when the latest version is marked critical; soft otherwise. "Update now" opens the app's Google Play page. Note: the check compares the version NAME (1.1.0), so a new Play build with the same name will not prompt; bump the name (e.g. 1.1.1) and publish it in POS > App Versions.
+- **Manager > agent profile logging out:** the screen read `deliveries / members_added / handovers`, which only the vc12 backend sends. On the older server it threw and the app restarted to the sign-in screen. Fixed by the deploy, and the screen now tolerates the missing lists.
+- **Winners announcement (POS + backend + app):** POS > Smart Buy > Announce Winners lists every draw winner. Announce notifies every member of the scheme (the winner gets a personal message) and shows the winner on the Smart Buy dashboard card. Approve credits the winner's wallet once (ledger line id = announcement id; a repeat or parallel call changes nothing) and is refused when the winner already took the prize as a product. New cloud-only table `winner_announcements` (additive). Super Admin only.
+
 ## 7. SMS events to enable (POS -> App Control -> SMS), in this order
 
 1. `customer_invite` (login text when an agent registers a customer)
