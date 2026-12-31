@@ -188,8 +188,9 @@
     }
   },
   "mgr": {
+    "handovers": {"title": "Cash handovers", "sub": "Cash your agents hand over to you. Check who it was collected from, then accept to issue the voucher.", "waiting": "Waiting for you", "empty": "No handover requests yet", "all": "All", "pending": "Pending", "accepted": "Accepted", "rejected": "Rejected", "from": "Collected from", "by": "Handed over by", "accept": "Accept & issue voucher", "reject": "Reject", "reasonLabel": "Reason for rejecting", "rejectConfirm": "Reject this handover", "acceptAsk": "Accept {{amount}} from {{name}}? A voucher is issued and the agent's cash goes back to zero.", "acceptedToast": "Accepted. Voucher {{no}}", "rejectedToast": "Handover rejected", "needReason": "Enter a reason", "total": "Total cash"},
     "nav": {
-      "dashboard": "Dashboard",
+      "handovers": "Cash", "dashboard": "Dashboard",
       "team": "Team",
       "activity": "Activity",
       "me": "Me"
@@ -869,6 +870,10 @@
     "SCHEME_FULL": "This scheme is full.",
     "PAYMENT_NOT_COLLECTED": "Tick \"payment collected\" after you receive the first payment.",
     "INVITE_ONLY": "Sign-up is by invitation only. Ask your agent or the shop to register you.",
+    "NO_MANAGER": "Your branch manager is not set up yet. Ask the office.",
+    "HANDOVER_PENDING": "A handover is already waiting for your manager.",
+    "NOTHING_TO_HAND_OVER": "There is no cash to hand over.",
+    "ALREADY_DECIDED": "This handover was already decided.",
     "ACCOUNT_EXISTS": "This number already has an account. Confirm to add Smart Buy to it.",
     "FEE_CHANGED": "The scheme amount changed. Check the first payment and try again.",
     "WALLET_OTP_REQUIRED": "Enter the 6-digit code sent by SMS.",
@@ -944,6 +949,7 @@
   },
   "addMember": {"title": "Add member", "sub": "Add a customer to a Smart Buy scheme. No approval is needed. Their login is texted to the mobile number you enter.", "needName": "Enter the customer's full name", "needAddress": "Address is required", "fixFields": "Please fix the highlighted fields", "photosOptional": "NIC photos (optional)", "doneTitle": "Member added", "doneSub": "The customer is a member now and can sign in.", "firstPaymentLater": "No money was taken. Collect the first payment from the member's card in the list: it creates the bill, texts the receipt and lets you print it.", "another": "Add another member", "toMembers": "Go to members"},
   "firstPay": {"button": "First payment bill", "title": "First payment", "confirm": "Create bill and collect {{amount}}", "note": "Create this bill only after you have received {{amount}} in cash. The customer is sent the receipt by SMS and you can print the bill.", "done": "First payment recorded", "unpaid": "Unpaid"},
+  "cash": {"commissionTitle": "Commission this period", "collectedTitle": "Cash collected", "collected": "Total cash collected", "collectedHint": "Smart Buy contributions plus order (COD) cash you have not handed over yet.", "sb": "Smart Buy contributions", "cod": "Order / COD cash", "toHandOver": "To hand over to the office", "awaiting": "Waiting for {{name}} to accept", "awaitingNoName": "Waiting for your manager to accept", "handover": "Handover", "handoverBusy": "Sending…", "handoverAsk": "Hand over {{amount}} to {{name}}? Your manager is told now and sees who the cash came from.", "handoverAskNoName": "Hand over {{amount}} to your branch manager? Your manager is told now and sees who the cash came from.", "nothing": "No cash to hand over", "requested": "Handover request sent to your manager", "noManager": "Your branch manager is not set up yet. Ask the office.", "collectedFrom": "Collected from", "showAll": "Show all {{n}}", "showLess": "Show less", "history": "Handover history", "noHistory": "No handovers yet", "accepted": "Accepted {{when}}", "pending": "Waiting for manager", "rejected": "Rejected: {{reason}}", "voucher": "Voucher {{no}}", "viewVoucher": "View voucher", "successTitle": "Handover successful", "successBody": "{{amount}} was accepted by {{name}}. Voucher {{no}}.", "ok": "OK", "sourceSb": "Smart Buy", "sourceCod": "COD", "count": "{{n}} collections", "requestedAt": "Requested {{when}}", "detailTitle": "Handover", "total": "Total"},
   "joinReq": {
     "title": "Add Smart Buy member",
     "sub": "Register a customer for a scheme. The branch approves it after checking the NIC photos.",

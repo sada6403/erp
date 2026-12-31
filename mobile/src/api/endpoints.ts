@@ -3,6 +3,7 @@ import type { AxiosInstance } from 'axios';
 import type { OkResponse } from '@contracts/common';
 import type { CollectionsTodayResponse, CreateCollectionRequest, CreateCollectionResponse, ReceiptDto } from '@contracts/collections';
 import type { StatusResponse, WatermarkResponse } from '@contracts/status';
+import type { AgentCashResponse, HandoverDecisionRequest, HandoverDetailDto, HandoverListResponse, HandoverRequest } from '@contracts/cash';
 import type { FirstPaymentRequest, FirstPaymentResponse, RegisterMemberRequest, RegisterMemberResponse, RegistrationBillPreview, RegistrationReceipt, StaffRegistrationsResponse } from '@contracts/memberRegistration';
 import type { CompanyProfileResponse } from '@contracts/company';
 import type {
@@ -212,6 +213,17 @@ export const smartbuyApi = {
 };
 
 /** Sales force v1.0. The server resolves the caller's scope; ids outside it answer 404. */
+export const cashApi = {
+  // v1.2 cash handover: the agent's position + history, the "Handover" request, one handover with its voucher
+  get: () => get<AgentCashResponse>('/agent/cash'),
+  request: (body: HandoverRequest) => post<HandoverDetailDto>('/agent/cash/handovers', body),
+  detail: (id: string) => get<HandoverDetailDto>(`/agent/cash/handovers/${encodeURIComponent(id)}`),
+  // the manager's side
+  list: (status?: string) => get<HandoverListResponse>('/staff/handovers', { status }),
+  managerDetail: (id: string) => get<HandoverDetailDto>(`/staff/handovers/${encodeURIComponent(id)}`),
+  decide: (id: string, body: HandoverDecisionRequest) => post<HandoverDetailDto>(`/staff/handovers/${encodeURIComponent(id)}/decision`, body),
+};
+
 export const staffApi = {
   dashboard: (period?: string) => get<StaffDashboardResponse>('/staff/me/dashboard', { period }),
   team: (period?: string) => get<StaffTeamResponse>('/staff/team', { period }),

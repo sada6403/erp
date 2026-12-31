@@ -8,12 +8,13 @@ import { isManagerLevel, useStaffDashboard } from '@/features/staff/hooks';
 import { AppHeader, RoleTabBar } from './Shell';
 import { OfflineBanner } from './Overlays';
 import { OnBehalfBanner } from './OnBehalfBanner';
+import { HandoverWatcher } from '@/features/agent/HandoverWatcher';
 
 /** Expo Router only renders routes declared in the navigator, so each role lists its screens. */
 const SCREENS: Record<NavRole, string[]> = {
   customer: ['index', 'cart', 'catalog', 'checkout', 'categories', 'flash-deals', 'orders/index', 'smartbuy-promo', 'order-confirmed', 'orders/[id]', 'product/[id]', 'buy-checkout'],
   smartbuy: ['schemes', 'draws', 'draw-video/[id]', 'wallet', 'spend', 'statement'],
-  manager: ['mgr-dashboard', 'mgr-team', 'mgr-activity', 'mgr-person/[id]', 'mgr-me'],
+  manager: ['mgr-dashboard', 'mgr-team', 'mgr-activity', 'mgr-person/[id]', 'mgr-handovers/index', 'mgr-handovers/[id]', 'mgr-me'],
   agent: ['deliveries/index', 'deliveries/[id]', 'members/index', 'members/[id]', 'add-member', 'commission', 'bill/index', 'bill/[id]', 'visits', 'team', 'buy-for'],
 };
 
@@ -55,6 +56,7 @@ export function RoleLayout({ role }: { role: NavRole }) {
       <AppHeader />
       <OnBehalfBanner />
       <OfflineBanner />
+      {role === 'agent' ? <HandoverWatcher /> : null}
       <Tabs
         backBehavior="history"
         tabBar={() => <RoleTabBar role={role} />}

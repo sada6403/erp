@@ -9,6 +9,7 @@ import { useCartStore } from '@/store/cartStore';
 import { useCollectionStore } from '@/store/collectionStore';
 import { useOutboxStore, uuid } from '@/store/outboxStore';
 import { useRegistrationDraft } from '@/store/registrationDraftStore';
+import { useHandoverSeen } from '@/store/handoverSeenStore';
 import { flushOutbox } from '@/features/common/outbox';
 import i18n from '@/i18n';
 import { useUiStore } from '@/store/uiStore';
@@ -84,6 +85,7 @@ export async function logout(): Promise<boolean> {
   clearUserCache();
   useOutboxStore.getState().clear();
   useCollectionStore.getState().clear();
+  useHandoverSeen.getState().clear(); // the next account on this phone starts fresh
   useRegistrationDraft.getState().clear(); // a half-typed customer (name, phone, NIC) must not outlive the agent's session
   useCartStore.getState().setCoupon(null);
   useSessionStore.getState().clear();
