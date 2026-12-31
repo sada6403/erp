@@ -211,6 +211,34 @@ export async function closeReviewsForCancelledInvoice(client: QueryClient, invoi
 // A deadlock with another wallet change runs the work again (see deadlockRetry.ts); nothing of the first try is kept.
 const inTransaction = <T>(client: QueryClient, work: () => Promise<T>): Promise<T> => inTransactionRetrying(client, work)
 
+/**
+ * Credits a customer's wallet exactly once, from the cloud (a winner award approved in the POS). Ledger-authoritative like every other
+ * wallet change: the wallet row is locked first, the line is written with a caller-chosen id (a second call with the same id changes
+ * nothing and answers `already: true`), and the balance is then recomputed from the lines. Runs in its own transaction.
+ */
+export async function creditWalletOnce(
+  client: QueryClient,
+  input: { lineId: string; customerId: string; amount: number; source: string; redemptionId?: string | null; notes?: string | null; createdBy?: string | null },
+): Promise<{ already: boolean; wallet: WalletState }> {
+  const amount = cents(input.amount)
+  if (!Number.isFinite(amount) || amount <= 0 || Math.abs(Number(input.amount) * 100 - amount) > 1e-6) throw new WalletRequestError(400, 'VALIDATION', 'Amount must be more than zero, with at most 2 decimals')
+  return inTransaction(client, async () => {
+    const walletId = await lockWallet(client, input.customerId)
+    const existing = (await client.query<{ customer_id: string; amount: string }>(
+      'SELECT customer_id, amount FROM smartbuy_wallet_transactions WHERE id = ? FOR UPDATE', [input.lineId])).rows[0]
+    if (existing) {
+      if (existing.customer_id !== input.customerId || cents(existing.amount) !== amount) throw new WalletRejected('immutable', 'accepted wallet history cannot be changed', existing.customer_id)
+      return { already: true, wallet: await writeBalance(client, walletId, input.customerId) }
+    }
+    const ledger = await ledgerCents(client, input.customerId)
+    await client.query(
+      `INSERT INTO smartbuy_wallet_transactions (id, wallet_id, customer_id, transaction_type, amount, balance_after, source, redemption_id, notes, created_by)
+       VALUES (?, ?, ?, 'credit', ?, ?, ?, ?, ?, ?)`,
+      [input.lineId, walletId, input.customerId, money(amount), money(ledger + amount), input.source, input.redemptionId ?? null, input.notes ?? null, input.createdBy ?? null])
+    return { already: false, wallet: await writeBalance(client, walletId, input.customerId) }
+  })
+}
+
 // ── Holds ──────────────────────────────────────────────────────────────────────
 
 async function heldCents(client: QueryClient, customerId: string, exceptTransactionId: string): Promise<number> {

@@ -704,6 +704,27 @@ export const APP_SCHEMA_STATEMENTS: string[] = [
        UNIQUE KEY uq_cash_hi_source (source, source_id),
        INDEX idx_cash_hi_handover (handover_id)
      )`,
+  // v1.4: winners announced from the POS (one row per draw + winning member). `credited` once an admin approved the award and the wallet ledger line was written (ledger line id = the announcement id, so the credit can only ever be written once).
+  `CREATE TABLE IF NOT EXISTS winner_announcements (
+       id VARCHAR(191) NOT NULL PRIMARY KEY,
+       scheme_id CHAR(36) NOT NULL,
+       draw_id CHAR(36) NOT NULL,
+       cycle_no INT NOT NULL,
+       winner_member_id CHAR(36) NOT NULL,
+       winner_customer_id CHAR(36) NULL,
+       award_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+       status VARCHAR(12) NOT NULL DEFAULT 'announced',
+       announced_by VARCHAR(100) NULL,
+       announced_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       approved_by VARCHAR(100) NULL,
+       approved_at DATETIME NULL,
+       wallet_txn_id VARCHAR(191) NULL,
+       note VARCHAR(300) NULL,
+       ${TS},
+       UNIQUE KEY uq_winner_draw_member (draw_id, winner_member_id),
+       INDEX idx_winner_scheme (scheme_id, cycle_no),
+       INDEX idx_winner_customer (winner_customer_id)
+     )`,
   // v1.2: a customer an agent added with "Add member" but WITHOUT a Smart Buy scheme (no member / registration row exists): idempotency + optional NIC photo refs
   `CREATE TABLE IF NOT EXISTS agent_added_customers (
        id VARCHAR(191) NOT NULL PRIMARY KEY,
