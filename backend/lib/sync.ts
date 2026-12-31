@@ -193,12 +193,16 @@ export async function validateRequiredSyncParents(
 
   let current: Record<string, unknown> = {}
   if (operation === 'UPDATE') {
-    const fields = references.map(([field]) => quoteIdentifier(field)).join(', ')
-    const existing = await client.query<Record<string, unknown>>(
-      `SELECT ${fields} FROM ${quoteIdentifier(table)} WHERE id = ? LIMIT 1`,
-      [String(record.id || recordId)]
-    )
-    current = existing.rows[0] || {}
+    // Only columns this tenant's table really has: the cloud customers table has no branch_id, and selecting it failed every UPDATE of a customer.
+    const have = await getColumns(client, table)
+    const present = references.map(([field]) => field).filter(field => have.has(field))
+    if (present.length) {
+      const existing = await client.query<Record<string, unknown>>(
+        `SELECT ${present.map(quoteIdentifier).join(', ')} FROM ${quoteIdentifier(table)} WHERE id = ? LIMIT 1`,
+        [String(record.id || recordId)]
+      )
+      current = existing.rows[0] || {}
+    }
   }
 
   const candidate = { ...current, ...record }

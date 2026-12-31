@@ -145,7 +145,7 @@ test('V16-05 NIC encrypted at rest: old plain rows are migrated, the till sync n
   const adm = await call('GET', `/admin/customers/${cid}/registrations`, { pos: true })
   assert.equal(adm.json.nic_on_file, '931234567V'); assert.equal(adm.json.items[0].nic_number, '931234567V')
   // 2. the till pushes a customer with a plain NIC: stored encrypted; with no NIC: the stored one stays
-  const push = (record: Record<string, unknown>) => fetch(`${seed.base_url}/api/sync/push`, { method: 'POST', headers: { 'x-api-key': seed.pos_api_key, 'content-type': 'application/json' }, body: JSON.stringify({ table: 'customers', operation: 'INSERT', recordId: cid, record, eventId: `evt-${randomUUID()}` }) })
+  const push = (record: Record<string, unknown>, operation = 'INSERT') => fetch(`${seed.base_url}/api/sync/push`, { method: 'POST', headers: { 'x-api-key': seed.pos_api_key, 'content-type': 'application/json' }, body: JSON.stringify({ table: 'customers', operation, recordId: cid, record, eventId: `evt-${randomUUID()}` }) })
   const p1 = await push({ id: cid, name: 'Vc Sixteen', nic: '941234567V' })
   assert.equal(p1.status, 200, await p1.text())
   let now = (await rows(`SELECT nic FROM customers WHERE id = ?`, [cid]))[0]
@@ -160,4 +160,14 @@ test('V16-05 NIC encrypted at rest: old plain rows are migrated, the till sync n
   // 4. nowhere else: texts, audit entries, notifications
   const dump = JSON.stringify([await rows(`SELECT * FROM sms_log`), await rows(`SELECT * FROM audit_logs`), await rows(`SELECT * FROM app_notifications`)])
   for (const n of ['931234567', '941234567', '921234567']) assert.ok(!dump.includes(n), `NIC ${n} is in no log row`)
+})
+
+test('V16-06 a till can UPDATE a customer (the cloud customers table has no branch_id; the parent check must not select it)', async () => {
+  const r = await add(form(), [])
+  assert.equal(r.status, 201, JSON.stringify(r.json))
+  const cid = r.json.customer_id
+  const res = await fetch(`${seed.base_url}/api/sync/push`, { method: 'POST', headers: { 'x-api-key': seed.pos_api_key, 'content-type': 'application/json' },
+    body: JSON.stringify({ table: 'customers', operation: 'UPDATE', recordId: cid, record: { id: cid, name: 'Vc Edited At Till', branch_id: null }, eventId: `evt-${randomUUID()}` }) })
+  assert.equal(res.status, 200, await res.text())
+  assert.equal((await rows(`SELECT name FROM customers WHERE id = ?`, [cid]))[0].name, 'Vc Edited At Till')
 })

@@ -188,9 +188,11 @@ test('BF-06 the NIC is kept only as a keyed hash: made at join, still usable aft
   const ok = await verify(hp, NIC_OLD, '0772220010')
   assert.equal(ok.status, 201, JSON.stringify(ok.json))
   assert.equal((await verify(hp, '851111111V', '0772220010')).status, 403)
-  // no NIC column anywhere on the cloud customers table
+  // vc16: a customers.nic column exists (agent registrations), but it only ever holds ciphertext, never this NIC in clear
   const cols = await q(`SELECT COLUMN_NAME c FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'customers'`)
-  assert.ok(!cols.some(c => /nic/i.test(c.c)))
+  const own = await q('SELECT nic FROM customers WHERE id = ?', [hp.customer])
+  assert.ok(!own.some(r => r.nic && !String(r.nic).startsWith('nic1:')) && !JSON.stringify(own).includes(NIC_NEW))
+  void cols
   // a request that still holds the NIC but has no hash yet (older request) gets one when first checked
   const [lazy] = await q(`SELECT request_id FROM smartbuy_nic_verifiers v JOIN smartbuy_join_requests j ON j.id = v.request_id WHERE j.member_id = ?`, [fx.main.member])
   assert.ok(lazy, 'verification of Proxy Buyer stored the hash it computed')
