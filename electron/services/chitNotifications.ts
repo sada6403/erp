@@ -108,7 +108,6 @@ export async function runChitPaymentDueSweep(db: Database.Database): Promise<{
   schemeCount: number
   branches: Array<{ branchId: string | null; dueCount: number; schemeCount: number }>
 }> {
-  const enabled = channelsEnabled()
   const dueMembers = db.prepare(`
     SELECT m.id, m.customer_id, m.contributions_paid, cs.name as scheme_name,
            cs.scheme_number, cs.contribution_amount, cs.branch_id
@@ -123,21 +122,9 @@ export async function runChitPaymentDueSweep(db: Database.Database): Promise<{
       )
   `).all() as Record<string, unknown>[]
 
-  // Customer-facing messages only go out on a few fixed days of the month
-  // (not every scheduler run) so members aren't messaged daily for the same
-  // unpaid installment — the admin summary below still reflects live state
-  // every day regardless.
-  const REMINDER_DAYS_OF_MONTH = [1, 10, 20, 25]
-  const dayOfMonth = new Date().getDate()
-  if ((enabled.email || enabled.sms || enabled.whatsapp) && REMINDER_DAYS_OF_MONTH.includes(dayOfMonth)) {
-    for (const m of dueMembers) {
-      const customer = db.prepare('SELECT name, phone, email FROM customers WHERE id=?').get(m.customer_id) as { name?: string; phone?: string; email?: string } | undefined
-      if (!customer) continue
-      const amount = m.contribution_amount ? `Rs.${m.contribution_amount}` : 'this month\'s installment'
-      const message = `Hi ${customer.name || ''}, ${amount} is due this month for your Smart Buy scheme "${m.scheme_name}" (${m.scheme_number}). Please make your payment to stay eligible for this cycle's draw.`
-      await notifyCustomer(customer, `Payment Due — ${m.scheme_name}`, message)
-    }
-  }
+  // Customer reminders (one day before the due date and on it, with an SMS) are sent by the
+  // cloud reminder engine, so this sweep only builds the admin summary below. Sending here too
+  // would give every customer the same reminder twice.
 
   const schemeIds = new Set(dueMembers.map(m => m.scheme_number))
   const byBranch = new Map<string | null, { members: number; schemes: Set<unknown> }>()

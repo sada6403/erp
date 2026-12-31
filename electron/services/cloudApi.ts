@@ -384,6 +384,15 @@ export class CloudApi {
     return this.requestBinary(`/api/app/v1/admin/join-requests/${encodeURIComponent(id)}/photo?side=${side}`)
   }
 
+  // vc16: everything the agents entered when registering one customer (NIC number, address, notes, scheme, agent) and the NIC photos.
+  async customerRegistrations(customerId: string): Promise<Record<string, unknown>> {
+    return this.request(`/api/app/v1/admin/customers/${encodeURIComponent(customerId)}/registrations`, { signal: AbortSignal.timeout(20_000) })
+  }
+
+  async registrationPhoto(id: string, side: 'front' | 'back'): Promise<{ contentType: string; bytes: Buffer }> {
+    return this.requestBinary(`/api/app/v1/admin/registrations/${encodeURIComponent(id)}/photo?side=${side}`)
+  }
+
   async paymentSlipsList(status?: string): Promise<{ items: Array<Record<string, unknown>> }> {
     return this.request(`/api/app/v1/admin/payment-slips${status ? `?status=${encodeURIComponent(status)}` : ''}`)
   }

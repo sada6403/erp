@@ -1030,14 +1030,9 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     return { success: true, data: { assignment_type: scheme.assignment_type === 'assigned' ? 'assigned' : 'open', agent_ids: agentIds } }
   })
 
-  safeHandle(ipcMain, 'chits:assignment:set', async (_e, id: string, payload: { assignment_type?: string; agent_ids?: unknown }) => {
-    const perms = currentPerms()
-    if (!canManage(perms)) return { success: false, error: 'Smart Buy management access required' }
-    const db = getDb()
-    const caller = authUser()
-    const scheme = db.prepare('SELECT id, branch_id, status FROM chit_schemes WHERE id = ?').get(id) as Record<string, unknown> | undefined
-    if (!scheme) return { success: false, error: 'Chit scheme not found' }
-    if (!assertBranchScope(perms, caller, scheme.branch_id)) return { success: false, error: 'You do not have access to this scheme' }
+  // Replaces who may add customers to a scheme: Open (every agent) or Assigned (the chosen agents, one or more).
+  async function applyAssignment(db: ReturnType<typeof getDb>, caller: Record<string, unknown>, scheme: Record<string, unknown>, payload: { assignment_type?: string; agent_ids?: unknown } | undefined): Promise<{ success: boolean; error?: string }> {
+    const id = String(scheme.id)
     const type = payload?.assignment_type === 'assigned' ? 'assigned' : 'open'
     const wanted = type === 'assigned' ? cleanAgentIds(db, payload?.agent_ids) : []
     if (type === 'assigned' && wanted.length === 0) return { success: false, error: 'Choose at least one agent for an assigned scheme' }
@@ -1062,6 +1057,44 @@ export function registerChitHandlers(ipcMain: IpcMain) {
       action: 'CHIT_SCHEME_ASSIGNMENT_CHANGED', tableName: 'chit_schemes', recordId: id, newValues: { assignment_type: type, agents: wanted.length },
     })
     return { success: true }
+  }
+
+  safeHandle(ipcMain, 'chits:assignment:set', async (_e, id: string, payload: { assignment_type?: string; agent_ids?: unknown }) => {
+    const perms = currentPerms()
+    if (!canManage(perms)) return { success: false, error: 'Smart Buy management access required' }
+    const db = getDb()
+    const caller = authUser()
+    const scheme = db.prepare('SELECT id, branch_id, status FROM chit_schemes WHERE id = ?').get(id) as Record<string, unknown> | undefined
+    if (!scheme) return { success: false, error: 'Chit scheme not found' }
+    if (!assertBranchScope(perms, caller, scheme.branch_id)) return { success: false, error: 'You do not have access to this scheme' }
+    return applyAssignment(db, caller, scheme, payload)
+  })
+
+  // Activate a pending (or paused) scheme from Running Schemes. The admin chooses who may add customers
+  // — one or more agents, or Open (every agent of every branch) — and the scheme goes live in one step.
+  safeHandle(ipcMain, 'chits:activate', async (_e, id: string, payload: { assignment_type?: string; agent_ids?: unknown }) => {
+    const perms = currentPerms()
+    if (!canManage(perms)) return { success: false, error: 'Smart Buy management access required' }
+    const db = getDb()
+    const caller = authUser()
+    const scheme = db.prepare('SELECT id, name, branch_id, agent_id, status FROM chit_schemes WHERE id = ?').get(id) as Record<string, unknown> | undefined
+    if (!scheme) return { success: false, error: 'Chit scheme not found' }
+    if (!assertBranchScope(perms, caller, scheme.branch_id)) return { success: false, error: 'You do not have access to this scheme' }
+    if (scheme.status !== 'pending' && scheme.status !== 'inactive') return { success: false, error: `A ${scheme.status} scheme cannot be activated` }
+    const applied = await applyAssignment(db, caller, scheme, payload)
+    if (!applied.success) return applied
+    db.prepare(`UPDATE chit_schemes SET status='active', updated_at=datetime('now') WHERE id=?`).run(id)
+    await enqueuSync('chit_schemes', id, 'UPDATE', { id, status: 'active' })
+    logAudit(db, {
+      userId: (caller.id as string) || null, branchId: (scheme.branch_id as string) || null,
+      action: 'CHIT_SCHEME_ACTIVATED', tableName: 'chit_schemes', recordId: id,
+      newValues: { status: 'active', assignment_type: payload?.assignment_type === 'assigned' ? 'assigned' : 'open' },
+    })
+    const assigned = payload?.assignment_type === 'assigned'
+      ? (db.prepare('SELECT agent_id FROM scheme_agent_assignments WHERE scheme_id = ?').all(id) as { agent_id: string }[]).map(r => r.agent_id)
+      : []
+    for (const agentId of assigned) notifySchemeAgentStatus(db, agentId, String(scheme.name), 'active', id)
+    return { success: true, data: { status: 'active' } }
   })
 
   // Only non-structural fields are editable here — member_count/cycle_count/
@@ -3410,11 +3443,12 @@ export function registerChitHandlers(ipcMain: IpcMain) {
   })
 
   // Shared by chits:reports:memberPayments and chits:reports:outstanding —
-  // one row per active member's CURRENT cycle (the full historical grid per
-  // member already exists via chits:members:contributionStatement; this is
-  // the cross-member operational view of "who owes what right now").
+  // the cross-member operational view of "who owes what right now". Every
+  // member of a pending or active scheme gets a row for the CURRENT cycle, plus
+  // a row for each EARLIER cycle that is still unpaid (newest 12), so a first
+  // payment that was never made — or an overdue cycle — shows up immediately.
   function memberPaymentRows(db: ReturnType<typeof getDb>, branchId: string | undefined, schemeId: string | undefined): Record<string, unknown>[] {
-    const conditions = [`m.status = 'active'`, `cs.status = 'active'`]
+    const conditions = [`m.status = 'active'`, `cs.status IN ('active', 'pending')`]
     const params: unknown[] = []
     if (branchId) { conditions.push('cs.branch_id = ?'); params.push(branchId) }
     if (schemeId) { conditions.push('cs.id = ?'); params.push(schemeId) }
@@ -3422,8 +3456,8 @@ export function registerChitHandlers(ipcMain: IpcMain) {
 
     const members = db.prepare(`
       SELECT m.id, m.scheme_id, c.name as customer_name, c.phone as customer_phone,
-        cs.name as scheme_name, cs.scheme_number, cs.contribution_amount, cs.start_date, cs.late_payment_days, cs.frequency,
-        b.name as branch_name,
+        cs.name as scheme_name, cs.scheme_number, cs.contribution_amount, cs.start_date, cs.created_at as scheme_created_at,
+        cs.late_payment_days, cs.frequency, b.name as branch_name,
         (SELECT COALESCE(MAX(d.cycle_no),0)+1 FROM chit_draws d WHERE d.scheme_id = cs.id) as current_cycle
       FROM chit_members m
       JOIN chit_schemes cs ON cs.id = m.scheme_id
@@ -3433,24 +3467,33 @@ export function registerChitHandlers(ipcMain: IpcMain) {
     `).all(...params) as Record<string, unknown>[]
 
     const today = new Date().toISOString().slice(0, 10)
-    return members.map(m => {
+    const out: Record<string, unknown>[] = []
+    for (const m of members) {
       const expected = Number(m.contribution_amount) || 0
-      const cycleNo = Number(m.current_cycle) || 1
-      const balance = computeMemberCycleBalance(db, String(m.id), String(m.scheme_id), cycleNo, expected)
-      const hasActivity = balance.paidAmount > 0 || balance.creditUsed > 0
-      const dueDate = cycleDueDate(String(m.start_date), cycleNo, Number(m.late_payment_days) || 0, String(m.frequency || 'monthly'))
-      const isPastDue = balance.balanceDue > 0.01 && today > dueDate
-      const monthLabel = new Date(dueDate).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
-      const status = balance.balanceDue <= 0.01 && hasActivity ? 'paid' : isPastDue ? 'overdue' : hasActivity ? 'partial' : 'pending'
-      return {
-        member_name: m.customer_name, member_phone: m.customer_phone, scheme_name: m.scheme_name, scheme_number: m.scheme_number,
-        branch_name: m.branch_name, cycle_no: cycleNo, month: monthLabel,
-        required: money(expected), paid: money(balance.paidAmount + balance.creditUsed), balance: balance.balanceDue,
-        due_date: dueDate,
-        days_overdue: isPastDue ? Math.max(0, Math.floor((Date.parse(today) - Date.parse(dueDate)) / 86400000)) : 0,
-        status,
+      const current = Number(m.current_cycle) || 1
+      // A scheme that has no start date yet (pending) falls back to the day it was created.
+      const startRaw = String(m.start_date || m.scheme_created_at || today).slice(0, 10)
+      const start = Number.isFinite(Date.parse(startRaw)) ? startRaw : today
+      for (let cycleNo = Math.max(1, current - 11); cycleNo <= current; cycleNo++) {
+        const balance = computeMemberCycleBalance(db, String(m.id), String(m.scheme_id), cycleNo, expected)
+        const unpaid = balance.balanceDue > 0.01
+        if (!unpaid && cycleNo !== current) continue
+        const hasActivity = balance.paidAmount > 0 || balance.creditUsed > 0
+        const dueDate = cycleDueDate(start, cycleNo, Number(m.late_payment_days) || 0, String(m.frequency || 'monthly'))
+        const isPastDue = unpaid && today > dueDate
+        const monthLabel = new Date(dueDate).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+        const status = !unpaid && hasActivity ? 'paid' : isPastDue ? 'overdue' : hasActivity ? 'partial' : 'pending'
+        out.push({
+          member_name: m.customer_name, member_phone: m.customer_phone, scheme_name: m.scheme_name, scheme_number: m.scheme_number,
+          branch_name: m.branch_name, cycle_no: cycleNo, month: monthLabel,
+          required: money(expected), paid: money(balance.paidAmount + balance.creditUsed), balance: balance.balanceDue,
+          due_date: dueDate,
+          days_overdue: isPastDue ? Math.max(0, Math.floor((Date.parse(today) - Date.parse(dueDate)) / 86400000)) : 0,
+          status,
+        })
       }
-    })
+    }
+    return out
   }
 
   // ── Reports: Member Payment Report ────────────────────────────────────────

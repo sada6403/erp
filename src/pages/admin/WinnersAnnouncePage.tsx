@@ -10,6 +10,8 @@ export interface WinnerRow {
   member_id: string; member_no: number; customer_id: string | null; customer_name: string | null; phone_masked: string | null
   default_amount: number; announcement_id: string | null; award_amount: number | null
   status: 'pending' | 'announced' | 'credited'; announced_at: string | null; approved_at: string | null; redeemed: boolean; has_app_account: boolean
+  /** the video link given when the winner was announced (every customer of the scheme sees it in the app) */
+  video_url?: string | null
 }
 const money = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const when = (v: string | null) => (v ? v.slice(0, 16).replace('T', ' ') : '—')
@@ -24,6 +26,7 @@ export default function WinnersAnnouncePage() {
   const [scheme, setScheme] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [amounts, setAmounts] = useState<Record<string, string>>({})
+  const [videos, setVideos] = useState<Record<string, string>>({})
 
   const load = useCallback(async () => {
     setLoading(true); setErr('')
@@ -37,14 +40,17 @@ export default function WinnersAnnouncePage() {
   const schemes = useMemo(() => Array.from(new Map(items.map(i => [i.scheme_id, i.scheme_name])).entries()), [items])
   const shown = useMemo(() => items.filter(i => !scheme || i.scheme_id === scheme), [items, scheme])
   const amountOf = (r: WinnerRow) => amounts[key(r)] ?? String(r.default_amount)
+  const videoOf = (r: WinnerRow) => (videos[key(r)] ?? '').trim()
 
   async function announce(r: WinnerRow) {
     const amount = Number(amountOf(r))
     if (!Number.isFinite(amount) || amount < 0) return toast.error('Enter a valid award amount')
-    if (!window.confirm(`Announce ${r.customer_name ?? 'this member'} (Member #${r.member_no}) as the winner of ${r.scheme_name}, cycle ${r.cycle_no}?\n\nEvery member of the scheme gets a notification. Award: Rs ${money(amount)}.`)) return
+    const video = videoOf(r)
+    if (video && !/^https?:\/\/\S+$/i.test(video)) return toast.error('The video link must start with http:// or https://')
+    if (!window.confirm(`Announce ${r.customer_name ?? 'this member'} (Member #${r.member_no}) as the winner of ${r.scheme_name}, cycle ${r.cycle_no}?\n\nEvery customer of the scheme gets a notification and an SMS${video ? ' with the video link' : ''}, and the agents and managers are told in their app. Award: Rs ${money(amount)}.`)) return
     setBusy(key(r))
     try {
-      const res = await window.api.winners.announce({ draw_id: r.draw_id, member_id: r.member_id, award_amount: amount })
+      const res = await window.api.winners.announce({ draw_id: r.draw_id, member_id: r.member_id, award_amount: amount, ...(video ? { video_url: video } : {}) })
       if (!res.success) toast.error(res.error || 'Could not announce'); else { toast.success(res.data.already ? 'Already announced' : `Announced. ${res.data.notified} members notified.`); await load() }
     } catch (e) { toast.error((e as Error).message) } finally { setBusy(null) }
   }
@@ -73,7 +79,7 @@ export default function WinnersAnnouncePage() {
     {err && <div role="alert" className="text-sm text-red-400">{err}</div>}
     <div className="card overflow-x-auto"><table className="w-full text-sm" aria-label="Draw winners">
       <thead><tr className="table-header">
-        <th className="table-cell text-left">Scheme / cycle</th><th className="table-cell text-left">Winner</th><th className="table-cell text-right">Award (Rs)</th><th className="table-cell text-left">Status</th><th className="table-cell text-left">Action</th>
+        <th className="table-cell text-left">Scheme / cycle</th><th className="table-cell text-left">Winner</th><th className="table-cell text-right">Award (Rs)</th><th className="table-cell text-left">Video link</th><th className="table-cell text-left">Status</th><th className="table-cell text-left">Action</th>
       </tr></thead>
       <tbody>{shown.map(r => {
         const k = key(r)
@@ -84,6 +90,9 @@ export default function WinnersAnnouncePage() {
           <td className="table-cell text-right">{r.status === 'pending'
             ? <input className="input w-28 text-right" aria-label={`Award for ${r.customer_name ?? 'winner'} cycle ${r.cycle_no}`} inputMode="decimal" value={amountOf(r)} onChange={e => setAmounts(a => ({ ...a, [k]: e.target.value }))} />
             : money(r.award_amount ?? 0)}</td>
+          <td className="table-cell">{r.status === 'pending'
+            ? <input className="input w-56" type="url" aria-label={`Video link for ${r.customer_name ?? 'winner'} cycle ${r.cycle_no}`} placeholder="https://… (optional)" value={videos[k] ?? ''} onChange={e => setVideos(v => ({ ...v, [k]: e.target.value }))} />
+            : r.video_url ? <a className="text-xs text-sky-400 underline break-all" href={r.video_url} target="_blank" rel="noreferrer">Open video</a> : <span className="text-xs text-slate-500">None</span>}</td>
           <td className="table-cell"><span className={`px-2 py-0.5 rounded-full text-xs ${BADGE[r.status]}`}>{LABEL[r.status]}</span>
             {r.status !== 'pending' && <div className="text-xs text-slate-500 mt-1">{r.status === 'credited' ? `Approved ${when(r.approved_at)}` : `Announced ${when(r.announced_at)}`}</div>}
             {r.redeemed && r.status !== 'credited' && <div className="text-xs text-amber-400 mt-1">Already took the prize as a product: do not credit the wallet too.</div>}</td>
@@ -94,6 +103,6 @@ export default function WinnersAnnouncePage() {
           </td>
         </tr>
       })}
-        {shown.length === 0 && <tr><td colSpan={5} className="table-cell text-center text-slate-500 py-8">{loading ? 'Loading…' : 'No draws with a winner yet. Winners appear here after a draw is run in Smart Buy.'}</td></tr>}</tbody></table></div>
+        {shown.length === 0 && <tr><td colSpan={6} className="table-cell text-center text-slate-500 py-8">{loading ? 'Loading…' : 'No draws with a winner yet. Winners appear here after a draw is run in Smart Buy.'}</td></tr>}</tbody></table></div>
   </div>
 }

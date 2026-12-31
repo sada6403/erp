@@ -71,6 +71,15 @@ export function registerAppRequestHandlers(ipcMain: IpcMain) {
     requireAdmin()
     return { success: true, data: dataUrl(await getCloud().joinRequestPhoto(String(id), side === 'back' ? 'back' : 'front')) }
   })
+  // vc16: the POS admin customer view of an agent registration (cloud data; NIC photos come back as data URLs). Admin only, like the join requests.
+  safeHandle(ipcMain, 'customerRegistrations:get', async (_e, customerId: string) => {
+    requireAdmin()
+    return { success: true, data: await getCloud().customerRegistrations(String(customerId)) }
+  })
+  safeHandle(ipcMain, 'customerRegistrations:photo', async (_e, registrationId: string, side: string) => {
+    requireAdmin()
+    return { success: true, data: dataUrl(await getCloud().registrationPhoto(String(registrationId), side === 'back' ? 'back' : 'front')) }
+  })
   safeHandle(ipcMain, 'joinRequests:decide', async (_e, id: string, decision: string, reason?: string) => {
     const caller = requireAdmin()
     if (decision !== 'approve' && decision !== 'reject') throw new Error('Invalid decision')

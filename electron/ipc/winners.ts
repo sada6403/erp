@@ -44,8 +44,10 @@ export function registerWinnerHandlers(ipcMain: IpcMain) {
     if (!draw_id || !member_id) throw new Error('Pick a winner first')
     const amount = input?.award_amount === undefined || input?.award_amount === null || input?.award_amount === '' ? undefined : Number(input.award_amount)
     if (amount !== undefined && (!Number.isFinite(amount) || amount < 0)) throw new Error('Award amount is not valid')
-    const data = await getCloud().winnerAnnounce<{ announcement_id: string; already: boolean; notified: number }>({ draw_id, member_id, ...(amount !== undefined ? { award_amount: amount } : {}), by: who(caller) })
-    if (!data.already) logAudit(getDb(), { userId: (caller.id as string) || null, branchId: (caller.branch_id as string) || null, action: 'SMARTBUY_WINNER_ANNOUNCED', tableName: 'chit_draws', recordId: draw_id, newValues: { member_id, award_amount: amount ?? null, announcement_id: data.announcement_id, notified: data.notified } })
+    const video_url = text(input?.video_url)?.trim()
+    if (video_url && !/^https?:\/\/\S+$/i.test(video_url)) throw new Error('The video link must start with http:// or https://')
+    const data = await getCloud().winnerAnnounce<{ announcement_id: string; already: boolean; notified: number }>({ draw_id, member_id, ...(amount !== undefined ? { award_amount: amount } : {}), ...(video_url ? { video_url } : {}), by: who(caller) })
+    if (!data.already) logAudit(getDb(), { userId: (caller.id as string) || null, branchId: (caller.branch_id as string) || null, action: 'SMARTBUY_WINNER_ANNOUNCED', tableName: 'chit_draws', recordId: draw_id, newValues: { member_id, award_amount: amount ?? null, announcement_id: data.announcement_id, notified: data.notified, video_url: video_url ?? null } })
     return { success: true, data }
   })
 

@@ -24,6 +24,7 @@ export default function ChitSchemesPage() {
   const ownBranchName = String(user?.branch?.name || 'Your branch')
   const [schemes, setSchemes] = useState<Row[]>([])
   const [purging, setPurging] = useState<Row | null>(null)
+  const [activating, setActivating] = useState<Row | null>(null)
   const [branches, setBranches] = useState<Row[]>([])
   const [agents, setAgents] = useState<Row[]>([])
   const [templates, setTemplates] = useState<Row[]>([])
@@ -285,7 +286,16 @@ export default function ChitSchemesPage() {
                 </td>
                 <td className="table-cell">
                   <div className="flex gap-1">
-                    {(s.status === 'active' || s.status === 'inactive') && (
+                    {(s.status === 'pending' || s.status === 'inactive') && (
+                      <button
+                        onClick={e => { e.stopPropagation(); setActivating(s) }}
+                        className="btn-primary btn-sm px-2 py-1 text-xs"
+                        title="Choose who can add customers, then activate"
+                      >
+                        Activate
+                      </button>
+                    )}
+                    {s.status === 'active' && (
                       <button
                         onClick={e => toggleActive(s, e)}
                         className="btn-ghost btn-sm p-1.5"
@@ -326,6 +336,10 @@ export default function ChitSchemesPage() {
           onClose={() => setShowForm(false)}
           onSave={(id) => { setShowForm(false); load(); navigate(`/admin/chits/${id}`) }} />
       )}
+      {activating && (
+        <ActivateSchemeModal scheme={activating} agents={isSuperAdmin ? agents : agents.filter(a => String(a.branch_id || '') === ownBranchId)}
+          onClose={() => setActivating(null)} onDone={() => { setActivating(null); load() }} />
+      )}
       {purging && (
         <TypeToConfirmModal
           title="Permanently Purge Scheme"
@@ -356,8 +370,6 @@ function ChitSchemeForm({ branches, agents, templates, isSuperAdmin, isSupermark
     late_payment_days: 5, late_fee_amount: 0,
     projected_early_winners: 0, avg_product_cost: 0, other_expenses: 0,
   })
-  // v1.5: who may add customers to the scheme in the app (open to every agent, or assigned to chosen agents)
-  const [assignment, setAssignment] = useState<SchemeAssignmentValue>({ type: 'open', agentIds: [] })
   const [saving, setSaving] = useState(false)
   // New Scheme flow (§27): Enter Basic Details → Calculate Viability →
   // Review → Confirm → Create Scheme. The calculator only hands its
@@ -371,9 +383,6 @@ function ChitSchemeForm({ branches, agents, templates, isSuperAdmin, isSupermark
   // already pre-filled above. Everything here still saves normally if left
   // untouched — this only changes what's visible, not the form's behavior.
   const [showAdvanced, setShowAdvanced] = useState(false)
-  const visibleAgents = isSuperAdmin
-    ? agents
-    : agents.filter(agent => String(agent.branch_id || '') === ownBranchId)
   // A plain ref, not just the `saving` state, guards against a double-
   // click creating two live branch schemes — React state updates aren't
   // guaranteed to reflect in the DOM (disabling the button) before a
@@ -427,11 +436,11 @@ function ChitSchemeForm({ branches, agents, templates, isSuperAdmin, isSupermark
     if (form.cycle_count <= 0) { toast.error('Enter the duration (months)'); return }
     if (form.chit_value <= 0) { toast.error('Enter the product value'); return }
     if (form.member_count <= 0) { toast.error('Enter the maximum number of members'); return }
-    if (assignment.type === 'assigned' && assignment.agentIds.length === 0) { toast.error('Choose at least one agent for an assigned scheme'); return }
     submittingRef.current = true
     setSaving(true)
     try {
-      const res = await window.api.chits.create({ ...form, assignment_type: assignment.type, assigned_agent_ids: assignment.agentIds })
+      // Who may add customers is chosen when the scheme is activated under Running Schemes, not here.
+      const res = await window.api.chits.create({ ...form, agent_id: '' })
       if (res.success) {
         toast.success('Smart Buy scheme created')
         onSave(res.data.id)
@@ -563,15 +572,7 @@ function ChitSchemeForm({ branches, agents, templates, isSuperAdmin, isSupermark
             )}
             {!isSuperAdmin && <p className="text-[11px] text-slate-500 mt-1">A manager can create schemes only for their login branch.</p>}
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Agent</label>
-            <select value={form.agent_id} onChange={f('agent_id')} className="input">
-              <option value="">— Select —</option>
-              {visibleAgents.map(a => <option key={a.id as string} value={a.id as string}>{a.name as string} ({a.code as string})</option>)}
-            </select>
-          </div>
         </div>
-        <SchemeAssignmentPicker agents={visibleAgents} value={assignment} onChange={setAssignment} />
         <div><label className="block text-xs font-medium text-slate-400 mb-1">Start Date</label><input type="date" value={form.start_date} onChange={f('start_date')} className="input" /></div>
         <div><label className="block text-xs font-medium text-slate-400 mb-1">Notes</label><textarea value={form.notes} onChange={f('notes')} className="input h-20 resize-none" /></div>
 
@@ -611,6 +612,37 @@ function ChitSchemeForm({ branches, agents, templates, isSuperAdmin, isSupermark
           </div>
         )}
       </div>
+    </Modal>
+  )
+}
+
+/** Running Schemes → Activate: choose who may add customers (one or more agents, or Open) and go live. */
+function ActivateSchemeModal({ scheme, agents, onClose, onDone }: { scheme: Row; agents: Row[]; onClose: () => void; onDone: () => void }) {
+  const [value, setValue] = useState<SchemeAssignmentValue>({ type: 'open', agentIds: [] })
+  const [ready, setReady] = useState(false)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let live = true
+    window.api.chits.getAssignment(String(scheme.id)).then((r: any) => {
+      if (live && r?.success && r.data) setValue({ type: r.data.assignment_type === 'assigned' ? 'assigned' : 'open', agentIds: Array.isArray(r.data.agent_ids) ? r.data.agent_ids : [] })
+    }).catch(() => undefined).finally(() => live && setReady(true))
+    return () => { live = false }
+  }, [scheme.id])
+  const submit = async () => {
+    if (value.type === 'assigned' && value.agentIds.length === 0) { toast.error('Choose at least one agent, or mark the scheme Open'); return }
+    setBusy(true)
+    try {
+      const res = await window.api.chits.activate(String(scheme.id), { assignment_type: value.type, agent_ids: value.agentIds })
+      if (res.success) { toast.success(`${String(scheme.name)} is active`); onDone() }
+      else toast.error(String(res.error || 'Could not activate the scheme'))
+    } catch (err: any) { toast.error(err.message || 'Could not activate the scheme') }
+    finally { setBusy(false) }
+  }
+  return (
+    <Modal title={`Activate — ${String(scheme.name)}`} onClose={onClose} size="md"
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !ready} onClick={submit}>{busy ? 'Activating…' : 'Activate scheme'}</button></>}>
+      <p className="text-xs text-slate-400 mb-3">Choose who can add customers to this scheme in the mobile app, then activate it. Open means every agent of every branch can add customers and sees the scheme.</p>
+      {ready ? <SchemeAssignmentPicker agents={agents} value={value} onChange={setValue} /> : <p className="text-xs text-slate-500">Loading…</p>}
     </Modal>
   )
 }

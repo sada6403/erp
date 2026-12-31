@@ -9,6 +9,7 @@ import { Plus, Search, Edit2, Eye, Upload, FileDown, Coins, Trash2 } from 'lucid
 import toast from 'react-hot-toast'
 import { validateCustomer } from '@/lib/validateCustomer'
 import { useDeleteAction } from '@/hooks/useDeleteAction'
+import CustomerRegistrationPanel from '@/components/shared/CustomerRegistrationPanel'
 
 export default function CustomersPage() {
   const { user } = useAuthStore()
@@ -320,6 +321,8 @@ function CustomerHistory({ customer, onClose }: { customer: Customer; onClose: (
           <div className="card"><p className="text-xs text-slate-400">Loyalty Points</p><p className="text-lg font-bold text-brand-400">{customer.loyalty_points}</p></div>
           <div className="card"><p className="text-xs text-slate-400">Total Invoices</p><p className="text-lg font-bold">{invoices.length}</p></div>
         </div>
+
+        <CustomerRegistrationPanel customerId={customer.id} />
 
         <div>
           <h3 className="text-sm font-semibold mb-2">Recent Invoices</h3>
