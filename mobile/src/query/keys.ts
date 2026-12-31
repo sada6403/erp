@@ -41,6 +41,7 @@ export const qk = {
     joinRequests: ['smartbuy', 'join-requests'] as const,
     statement: (id: string) => ['smartbuy', 'statement', id] as const,
     draws: (id: string) => ['smartbuy', 'draws', id] as const,
+    winners: ['smartbuy', 'winners'] as const,
   },
   wallet: {
     balance: ['wallet', 'balance'] as const,

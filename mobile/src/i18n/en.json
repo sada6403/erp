@@ -1103,5 +1103,14 @@
       "cancelled": "Cancelled",
       "returned": "Returned"
     }
+  },
+  "winners": {
+    "title": "Winners",
+    "you": "You",
+    "youWon": "You won! 🏆",
+    "announcedFor": "{{scheme}} · cycle {{cycle}}",
+    "awardCredited": "Rs {{amount}} was added to your wallet",
+    "awardPending": "Your award of Rs {{amount}} will be added to your wallet once the branch approves it",
+    "empty": "No winners announced yet"
   }
 }

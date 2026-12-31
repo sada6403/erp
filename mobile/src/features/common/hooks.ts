@@ -6,7 +6,7 @@ import { useSessionStore } from '@/store/sessionStore';
 import { hasFeature, type FeatureKey } from '@/lib/features';
 import { qk } from '@/query/keys';
 import { selectIsOffline, useUiStore } from '@/store/uiStore';
-import { compareVersions } from '@/lib/format';
+import { decideUpdate } from '@/features/updates/decide';
 import { ENV } from '@/lib/env';
 import { resolveInviteOnly } from '@/lib/inviteOnly';
 
@@ -57,12 +57,8 @@ export function useSyncFeatures(): void {
 /** True when the installed version is below /status.min_app_version. */
 export function useForceUpdate(): { required: boolean; latest?: string; apkUrl?: string | null } {
   const { data } = useServerStatus();
-  if (!data?.min_app_version) return { required: false };
-  return {
-    required: compareVersions(ENV.appVersion, data.min_app_version) < 0,
-    latest: data.latest_version,
-    apkUrl: data.apk_url,
-  };
+  const { required } = decideUpdate(data, ENV.appVersion);
+  return { required, latest: data?.latest_version, apkUrl: data?.apk_url };
 }
 
 /**

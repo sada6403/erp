@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { useQueryClient } from '@tanstack/react-query';
 import i18n from '@/i18n';
 import { ENV } from '@/lib/env';
-import { compareVersions } from '@/lib/format';
+import { decideUpdate } from './decide';
 import { qk } from '@/query/keys';
 import { statusApi } from '@/api/endpoints';
 import { useUiStore } from '@/store/uiStore';
@@ -19,7 +19,7 @@ export function useCheckForUpdates() {
     setChecking(true);
     try {
       const data = await qc.fetchQuery({ queryKey: qk.status, queryFn: statusApi.status, staleTime: 0 });
-      const available = data.update_available ?? (data.latest_version ? compareVersions(ENV.appVersion, data.latest_version) < 0 : false);
+      const { available } = decideUpdate(data, ENV.appVersion);
       if (available) useUpdateCheck.getState().setForced(true);
       else useUiStore.getState().showToast(i18n.t('update.upToDate'));
     } catch {

@@ -8,6 +8,12 @@ export function useMySchemes() {
   return useQuery({ queryKey: qk.smartbuy.schemes, queryFn: smartbuyApi.mySchemes, enabled });
 }
 
+/** Winners announced in my schemes (others masked); my own row carries the award and whether it is in my wallet yet. */
+export function useMyWinners() {
+  const enabled = useSessionStore(selectHasRole('smartbuy'));
+  return useQuery({ queryKey: qk.smartbuy.winners, queryFn: smartbuyApi.winners, enabled, staleTime: 60_000, refetchOnWindowFocus: true });
+}
+
 export function useOpenSchemes() {
   return useQuery({ queryKey: qk.smartbuy.open, queryFn: smartbuyApi.openSchemes });
 }

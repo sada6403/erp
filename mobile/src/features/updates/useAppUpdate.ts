@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import i18n from '@/i18n';
 import { CAN_SELF_INSTALL, ENV } from '@/lib/env';
-import { compareVersions } from '@/lib/format';
 import { readJson, writeJson } from '@/lib/storage';
 import { perf } from '@/lib/perf';
 import { useServerStatus } from '@/features/common/hooks';
@@ -9,6 +8,7 @@ import { downloadVerifyInstall, type ApkStage } from './apkUpdate';
 import { startPlayUpdate } from './playUpdate';
 import { shouldShowAvailable, type Dismissed } from './remind';
 import { useUpdateCheck } from './updateCheck';
+import { decideUpdate } from './decide';
 
 const DISMISS_KEY = 'np-update-dismissed';
 
@@ -23,8 +23,7 @@ export function useAppUpdate() {
   const [error, setError] = useState<string | null>(null);
   const forced = useUpdateCheck((x) => x.forced);
 
-  const required = data ? (data.update_required ?? (data.min_app_version ? compareVersions(ENV.appVersion, data.min_app_version) < 0 : false)) : false;
-  const available = data ? (data.update_available ?? (data.latest_version ? compareVersions(ENV.appVersion, data.latest_version) < 0 : false)) : false;
+  const { required, available } = decideUpdate(data, ENV.appVersion);
   const latest = data?.latest_version ?? '';
   const kind: UpdateKind = required ? 'force' : available && (forced || shouldShowAvailable(latest, dismissed, now)) ? 'available' : 'none';
   const lang = (i18n.language || 'en').slice(0, 2) as 'en' | 'ta' | 'si';

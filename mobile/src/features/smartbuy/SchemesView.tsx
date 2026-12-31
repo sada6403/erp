@@ -11,6 +11,7 @@ import { formatRs } from '@/lib/money';
 import { formatDate } from '@/lib/format';
 import { fontScale, lineHeights, makeStyles, radii, useTheme } from '@/theme';
 import { useMySchemes, useWallet } from './hooks';
+import { WinnersCard } from './WinnersCard';
 
 const useStyles = makeStyles((t) => ({
   hero: { backgroundColor: t.colors.surface, borderRadius: radii.hero, padding: 18, borderWidth: 1, borderColor: t.colors.surfaceBorder },
@@ -100,6 +101,7 @@ export function SchemesView() {
   }
   return (
     <>
+      <WinnersCard />
       {items.map((s) => (
         <HeroCard key={s.member_id} s={s} />
       ))}

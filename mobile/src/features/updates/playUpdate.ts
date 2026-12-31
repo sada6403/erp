@@ -1,21 +1,14 @@
 import { Linking } from 'react-native';
 import { ENV } from '@/lib/env';
 
+export const playStoreUrls = (pkg: string) => ({ app: `market://details?id=${pkg}`, web: `https://play.google.com/store/apps/details?id=${pkg}` });
+
 /**
- * Play build: Google Play In-App Updates (IMMEDIATE when forced, FLEXIBLE otherwise).
- * Native wrapper: expo-in-app-updates (approved, AGENTS.md section 4);
- * if it is missing from a build, we open the Play listing so a forced user is never stuck.
+ * Play build: "Update now" opens this app's Google Play page (the Play app, or the browser if Play is missing), where the person taps Update.
+ * Same for a soft update and a forced one: the page always shows the newest published version, with no dependency on how the app was installed
+ * (an in-app updater stays silent for builds that did not come from Play, which would leave a blocked user stuck).
  */
-export async function startPlayUpdate(forced: boolean): Promise<void> {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require('expo-in-app-updates') as { checkAndStartUpdate?: (immediate: boolean) => Promise<unknown> };
-    if (mod.checkAndStartUpdate) {
-      await mod.checkAndStartUpdate(forced);
-      return;
-    }
-  } catch {
-    /* library not installed in this build */
-  }
-  await Linking.openURL(`market://details?id=${ENV.androidPackage}`).catch(() => Linking.openURL(`https://play.google.com/store/apps/details?id=${ENV.androidPackage}`));
+export async function startPlayUpdate(_forced: boolean): Promise<void> {
+  const u = playStoreUrls(ENV.androidPackage);
+  await Linking.openURL(u.app).catch(() => Linking.openURL(u.web));
 }

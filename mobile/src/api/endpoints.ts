@@ -101,6 +101,7 @@ import type {
   VisitReportResponse,
   VisitsTodayResponse,
 } from '@contracts/staff';
+import type { MyWinnersResponse } from '@contracts/winners';
 import type { ReportGroupBy, ReportPreset, StaffReportResponse } from '@contracts/staffReport';
 import type { AgentBillDto } from './localTypes';
 import type { ProxyOrderRequest, ProxyOrdersResponse, ProxySessionDto, ProxyVerifyRequest } from '@contracts/agent';
@@ -204,6 +205,7 @@ export const smartbuyApi = {
   mySchemes: () => get<MySchemesResponse>('/smartbuy/me/schemes'),
   statement: (schemeId: string) => get<StatementResponse>(`/smartbuy/me/schemes/${encodeURIComponent(schemeId)}/statement`),
   draws: (schemeId: string) => get<DrawsResponse>(`/smartbuy/me/schemes/${encodeURIComponent(schemeId)}/draws`),
+  winners: () => get<MyWinnersResponse>('/smartbuy/me/winners'),
   wallet: () => get<WalletResponse>('/wallet'),
   // v1.1 B: texts a 6-digit code to the customer's own mobile; it must come back as `wallet_otp` on the order that spends the wallet
   walletSpendOtp: () => post<WalletOtpResponse>('/wallet/spend-otp', {}),

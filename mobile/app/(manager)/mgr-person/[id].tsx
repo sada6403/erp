@@ -31,6 +31,9 @@ export default function ManagerPerson() {
   const [regs, setRegs] = useState('');
 
   const p = detail.data?.performance;
+  const deliveries = detail.data?.deliveries ?? [];
+  const membersAdded = detail.data?.members_added ?? [];
+  const handovers = detail.data?.handovers ?? [];
   const isMe = team.data?.me === id;
 
   const save = async () => {
@@ -151,9 +154,9 @@ export default function ManagerPerson() {
           )}
 
           <SectionHeader icon={'🛵'} title={t('mgr.person.deliveriesTitle')} />
-          {detail.data!.deliveries.length === 0 ? <EmptyState icon={'🛵'} title={t('mgr.person.noDeliveries')} /> : (
+          {deliveries.length === 0 ? <EmptyState icon={'🛵'} title={t('mgr.person.noDeliveries')} /> : (
             <View style={{ gap: 6 }}>
-              {detail.data!.deliveries.map((d) => (
+              {deliveries.map((d) => (
                 <Card key={d.id} radius={12} padding={10}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
                     <View style={{ flex: 1 }}>
@@ -171,9 +174,9 @@ export default function ManagerPerson() {
           )}
 
           <SectionHeader icon={'🧑‍🤝‍🧑'} title={t('mgr.person.membersTitle')} />
-          {detail.data!.members_added.length === 0 ? <EmptyState icon={'🧑‍🤝‍🧑'} title={t('mgr.person.noMembers')} /> : (
+          {membersAdded.length === 0 ? <EmptyState icon={'🧑‍🤝‍🧑'} title={t('mgr.person.noMembers')} /> : (
             <View style={{ gap: 6 }}>
-              {detail.data!.members_added.map((m) => (
+              {membersAdded.map((m) => (
                 <Card key={m.id} radius={12} padding={10}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                     <View style={{ flex: 1 }}>
@@ -188,9 +191,9 @@ export default function ManagerPerson() {
           )}
 
           <SectionHeader icon={'🤝'} title={t('mgr.person.handoversTitle')} />
-          {detail.data!.handovers.length === 0 ? <EmptyState icon={'🤝'} title={t('mgr.person.noHandovers')} /> : (
+          {handovers.length === 0 ? <EmptyState icon={'🤝'} title={t('mgr.person.noHandovers')} /> : (
             <View style={{ gap: 6 }}>
-              {detail.data!.handovers.map((h) => (
+              {handovers.map((h) => (
                 <Card key={h.id} radius={12} padding={10}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                     <View style={{ flex: 1 }}>
