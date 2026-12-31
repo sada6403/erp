@@ -394,6 +394,11 @@ const api = {
     featuresSetRole: (input: { role: string; feature: string; enabled: boolean }) => ipcRenderer.invoke('appAccess:features:setRole', input),
     featuresSetUser: (input: { user_id: string; feature: string; restricted: boolean }) => ipcRenderer.invoke('appAccess:features:setUser', input),
   },
+  cashHandovers: {
+    get:     (input: unknown) => ipcRenderer.invoke('cashHandovers:get', input),
+    options: () => ipcRenderer.invoke('cashHandovers:options'),
+    export:  (input: unknown) => ipcRenderer.invoke('cashHandovers:export', input),
+  },
   staffReport: {
     get:    (input: unknown) => ipcRenderer.invoke('staffReport:get', input),
     export: (input: unknown) => ipcRenderer.invoke('staffReport:export', input),
