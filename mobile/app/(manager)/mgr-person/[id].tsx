@@ -203,12 +203,10 @@ export default function ManagerPerson() {
             <View style={{ gap: 6 }}>
               {handovers.map((h) => (
                 <Card key={h.id} radius={12} padding={10}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                    <View style={{ flex: 1 }}>
-                      <Text size={12} weight={700}>{formatRs(h.amount, { decimals: 2 })}</Text>
-                      <Text size={11} color="textMuted">{`${formatDate(h.requested_at)} ${formatTime(h.requested_at)}${h.voucher_no ? ` • ${h.voucher_no}` : ''}`}</Text>
-                    </View>
-                    <HandoverStatus h={h} />
+                  <View style={{ gap: 6 }}>
+                    <Text size={13} weight={800} numberOfLines={1} style={{ flexShrink: 0 }}>{formatRs(h.amount, { decimals: 2 })}</Text>
+                    <View style={{ alignSelf: 'flex-start', maxWidth: '100%' }}><HandoverStatus h={h} /></View>
+                    <Text size={11} color="textMuted">{`${formatDate(h.requested_at)} ${formatTime(h.requested_at)}${h.voucher_no ? ` • ${h.voucher_no}` : ''}`}</Text>
                   </View>
                 </Card>
               ))}

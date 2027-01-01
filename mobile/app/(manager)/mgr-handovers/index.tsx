@@ -40,12 +40,12 @@ export default function ManagerHandovers() {
             <Pressable key={h.id} accessibilityRole="button" onPress={() => router.push(`/mgr-handovers/${h.id}` as never)}>
               <Card radius={16} padding={14}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text size={16} weight={800} numberOfLines={1}>{h.agent_name}</Text>
                     <Text size={13} color="textMuted">{[h.agent_code, h.branch_name].filter(Boolean).join(' • ')}</Text>
                     <Text size={13} color="textMuted">{`${formatDate(h.requested_at)} • ${formatTime(h.requested_at)} • ${t('cash.count', { n: h.items_count })}`}</Text>
                   </View>
-                  <Text size={18} weight={800}>{formatRs(h.amount, { decimals: 2 })}</Text>
+                  <Text size={18} weight={800} numberOfLines={1} style={{ flexShrink: 0 }}>{formatRs(h.amount, { decimals: 2 })}</Text>
                 </View>
                 <View style={{ marginTop: 8, alignItems: 'flex-start' }}><HandoverStatus h={h} /></View>
               </Card>

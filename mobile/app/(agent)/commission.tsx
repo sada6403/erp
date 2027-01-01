@@ -124,12 +124,11 @@ export default function CommissionScreen() {
         ) : cash.data!.history.map((h) => (
           <Pressable key={h.id} accessibilityRole="button" onPress={() => setOpenId(openId === h.id ? null : h.id)}>
             <Card radius={16} padding={14}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <View style={{ flex: 1 }}>
-                  <Text size={17} weight={800}>{formatRs(h.amount, { decimals: 2 })}</Text>
-                  <Text size={13} color="textMuted">{`${t('cash.requestedAt', { when: `${formatDate(h.requested_at)} ${formatTime(h.requested_at)}` })} • ${t('cash.count', { n: h.items_count })}`}</Text>
-                </View>
-                <HandoverStatus h={h} />
+              {/* stacked, not side by side: the status chip is long and used to squeeze the amount and the date into a one-character column */}
+              <View style={{ gap: 6 }}>
+                <Text size={17} weight={800} numberOfLines={1} style={{ flexShrink: 0 }}>{formatRs(h.amount, { decimals: 2 })}</Text>
+                <View style={{ alignSelf: 'flex-start', maxWidth: '100%' }}><HandoverStatus h={h} /></View>
+                <Text size={13} color="textMuted">{`${t('cash.requestedAt', { when: `${formatDate(h.requested_at)} ${formatTime(h.requested_at)}` })} • ${t('cash.count', { n: h.items_count })}`}</Text>
               </View>
               {h.voucher_no ? <Text size={13} weight={700} color="primary" style={{ marginTop: 6 }}>{t('cash.voucher', { no: h.voucher_no })}</Text> : null}
               {openId === h.id ? (

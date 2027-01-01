@@ -15,14 +15,14 @@ export function CashItemRow({ item, last }: { item: CashItemDto; last?: boolean 
   const theme = useTheme();
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 10, borderBottomWidth: last ? 0 : 1, borderBottomColor: theme.colors.surfaceBorder }}>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <Text size={15} weight={700} numberOfLines={1}>{item.customer_name}</Text>
         <Text size={13} color="textMuted" numberOfLines={1}>
           {`${t(item.source === 'cod' ? 'cash.sourceCod' : 'cash.sourceSb')}${item.reference ? ` • ${item.reference}` : ''}`}
         </Text>
         <Text size={13} color="textMuted">{item.collected_at ? `${formatDate(item.collected_at)} • ${formatTime(item.collected_at)}` : ''}</Text>
       </View>
-      <Text size={15} weight={800}>{formatRs(item.amount, { decimals: 2 })}</Text>
+      <Text size={15} weight={800} numberOfLines={1} style={{ flexShrink: 0 }}>{formatRs(item.amount, { decimals: 2 })}</Text>
     </View>
   );
 }
