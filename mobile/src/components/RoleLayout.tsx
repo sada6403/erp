@@ -9,6 +9,7 @@ import { AppHeader, RoleTabBar } from './Shell';
 import { OfflineBanner } from './Overlays';
 import { OnBehalfBanner } from './OnBehalfBanner';
 import { HandoverWatcher } from '@/features/agent/HandoverWatcher';
+import { WinWatcher } from '@/features/smartbuy/WinWatcher';
 
 /** Expo Router only renders routes declared in the navigator, so each role lists its screens. */
 const SCREENS: Record<NavRole, string[]> = {
@@ -57,6 +58,7 @@ export function RoleLayout({ role }: { role: NavRole }) {
       <OnBehalfBanner />
       <OfflineBanner />
       {role === 'agent' ? <HandoverWatcher /> : null}
+      {role === 'smartbuy' || (role === 'customer' && user.roles.includes('smartbuy')) ? <WinWatcher /> : null}
       <Tabs
         backBehavior="history"
         tabBar={() => <RoleTabBar role={role} />}

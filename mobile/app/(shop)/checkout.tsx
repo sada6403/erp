@@ -16,7 +16,8 @@ import { selectIsLoggedIn, useSessionStore } from '@/store/sessionStore';
 import { useUiStore } from '@/store/uiStore';
 import { uuid } from '@/store/outboxStore';
 import { formatPhone } from '@/lib/format';
-import { formatQty, formatRs } from '@/lib/money';
+import { formatRs } from '@/lib/money';
+import { QuoteItemList } from '@/features/shop/QuoteItemList';
 import { zodResolver } from '@/lib/zodResolver';
 import { errorMessage } from '@/lib/errors';
 import { toAppError } from '@/api/client';
@@ -351,11 +352,8 @@ export default function CheckoutScreen() {
               <ErrorState onRetry={() => quote.refetch()} />
             ) : (
               <>
-                {quote.data.lines
-                  .filter((l) => l.issue)
-                  .map((l) => (
-                    <View key={`${l.product_id}:${l.variant_id}`}>{row(`${l.name} × ${formatQty(l.quantity, l.unit)} — ${t(`checkout.issue.${l.issue}`)}`, formatRs(l.line_total), { error: true })}</View>
-                  ))}
+                <QuoteItemList lines={quote.data.lines} />
+                <View style={{ height: 1, backgroundColor: theme.colors.surfaceBorder, marginVertical: 10 }} />
                 {row(t('checkout.sumSubtotal'), formatRs(quote.data.subtotal))}
                 {row(selectedBranch ? t('checkout.sumDeliveryBranch', { branch: selectedBranch.name }) : t('checkout.sumDelivery'), formatRs(quote.data.delivery_fee))}
                 {devDiscount > 0 ? row(t('checkout.sumCoupon', { code: DEV_COUPON.code }), `-${formatRs(devDiscount)}`, { success: true }) : null}

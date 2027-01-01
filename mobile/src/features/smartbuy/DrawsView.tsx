@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import type { DrawDto } from '@contracts/smartbuy';
@@ -11,7 +11,8 @@ import { formatDate } from '@/lib/format';
 import { formatRs } from '@/lib/money';
 import { fontScale, lineHeights, makeStyles, radii, useTheme } from '@/theme';
 import { DRAW_AVATARS, SB_DEMO, drawExtras, monthName } from './demo';
-import { useDraws, useMySchemes } from './hooks';
+import { useDraws, useMySchemes, useMyWinners } from './hooks';
+import { safeVideoUrl } from './WinnersCard';
 
 const useStyles = makeStyles((t) => ({
   card: { borderRadius: radii.hero, overflow: 'hidden', borderWidth: 1, borderColor: t.colors.goldBorder },
@@ -21,7 +22,7 @@ const useStyles = makeStyles((t) => ({
   cta: { marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderStyle: 'dashed', borderColor: t.colors.dividerDashed },
 }));
 
-function DrawCard({ d, index }: { d: DrawDto; index: number }) {
+function DrawCard({ d, index, videoUrl }: { d: DrawDto; index: number; videoUrl: string | null }) {
   const { t } = useTranslation();
   const st = useStyles();
   const theme = useTheme();
@@ -46,7 +47,11 @@ function DrawCard({ d, index }: { d: DrawDto; index: number }) {
           {d.is_me ? <Text size={fontScale.s12} weight={800} color="goldText" style={{ marginTop: 4 }}>{t('draws.youWon')}</Text> : null}
         </View>
       </View>
-      {latest ? (
+      {videoUrl ? (
+        <View style={st.cta}>
+          <Button label={`▶ ${t('draws.watch')}`} variant="drawVideo" onPress={() => void Linking.openURL(videoUrl)} />
+        </View>
+      ) : latest ? (
         <View style={st.cta}>
           <Text size={fontScale.s10} color="goldDark" lineHeightRatio={lineHeights.copy} style={{ marginBottom: 8, fontStyle: 'italic' }}>
             {`🔒 ${t('draws.secureNote')}`}
@@ -79,6 +84,9 @@ export function DrawsView() {
   const [picked, setPicked] = useState<string | null>(null);
   const schemeId = picked ?? schemes.data?.items[0]?.scheme_id;
   const draws = useDraws(schemeId);
+  const winners = useMyWinners();
+  // the link the branch added when it announced this cycle's winner (same scheme + cycle); the placeholder stays only when there is none
+  const videoFor = (cycle: number) => safeVideoUrl((winners.data?.items ?? []).find((w) => w.scheme_id === schemeId && w.cycle_no === cycle)?.video_url);
   const items = draws.data?.items ?? [];
   return (
     <>
@@ -98,7 +106,7 @@ export function DrawsView() {
       ) : items.length === 0 ? (
         <EmptyState icon="🏆" title={t('draws.empty')} />
       ) : (
-        items.map((d, i) => <DrawCard key={d.id} d={d} index={i} />)
+        items.map((d, i) => <DrawCard key={d.id} d={d} index={i} videoUrl={videoFor(d.cycle_no)} />)
       )}
     </>
   );

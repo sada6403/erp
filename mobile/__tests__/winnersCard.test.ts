@@ -21,3 +21,15 @@ describe('winner card: the video link', () => {
     expect(safeVideoUrl('https://a b')).toBeNull();
   });
 });
+
+import { nextWin } from '../src/features/smartbuy/WinWatcher';
+describe('congratulations popup: once per win', () => {
+  const w = (id: string, is_me: boolean) => ({ id, scheme_id: 's', scheme_name: 'Gold', cycle_no: 1, winner_label: 'x', is_me, announced_at: null, award_amount: 1000, credited: false }) as never;
+  it('picks my newest unseen win and never an already shown or someone else\'s', () => {
+    expect(nextWin([w('a', false), w('b', true), w('c', true)], [])).toMatchObject({ id: 'b' });
+    expect(nextWin([w('b', true), w('c', true)], ['b'])).toMatchObject({ id: 'c' });
+    expect(nextWin([w('b', true)], ['b'])).toBeNull();
+    expect(nextWin([w('a', false)], [])).toBeNull();
+    expect(nextWin(undefined, [])).toBeNull();
+  });
+});
