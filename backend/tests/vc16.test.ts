@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise'
 import sharp from 'sharp'
 import { saveSettings, type Q } from '../lib/sms/smsService'
+import { smsAfterSync } from '../lib/sms/hooks'
 import { decryptNic, isEncryptedNic, migrateNicsToEncrypted } from '../lib/app/nicCrypto'
 
 const seed = JSON.parse(readFileSync(process.env.SEED_FILE as string, 'utf8'))
@@ -170,4 +171,15 @@ test('V16-06 a till can UPDATE a customer (the cloud customers table has no bran
     body: JSON.stringify({ table: 'customers', operation: 'UPDATE', recordId: cid, record: { id: cid, name: 'Vc Edited At Till', branch_id: null }, eventId: `evt-${randomUUID()}` }) })
   assert.equal(res.status, 200, await res.text())
   assert.equal((await rows(`SELECT name FROM customers WHERE id = ?`, [cid]))[0].name, 'Vc Edited At Till')
+})
+
+test('V16-07 the winner gets a "You won" in-app notification the moment the draw is recorded, once per draw', async () => {
+  const r = await add(form(), [])
+  assert.equal(r.status, 201, JSON.stringify(r.json))
+  const drawId = randomUUID()
+  await conn.query(`INSERT INTO chit_draws (id, scheme_id, cycle_no, winner_member_id, settled_count, created_at) VALUES (?,?,?,?,1, NOW())`, [drawId, scheme, 1, r.json.member_id])
+  await smsAfterSync(q, 'chit_draws', drawId); await smsAfterSync(q, 'chit_draws', drawId)
+  const n = await rows(`SELECT j.title, j.body FROM notification_jobs j JOIN app_users u ON u.id = j.user_id JOIN chit_members m ON m.customer_id = u.customer_id WHERE m.id = ? AND j.type = 'draw_result'`, [r.json.member_id])
+  assert.equal(n.length, 1, 'exactly one, even after a re-sync'); assert.match(String(n[0].title), /You won/)
+  await conn.query(`DELETE FROM chit_draws WHERE id = ?`, [drawId])
 })

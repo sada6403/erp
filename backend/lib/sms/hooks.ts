@@ -6,6 +6,7 @@ import { issueDeliveryCode } from './deliveryCode'
 import { scrubSecret } from './tokenVault'
 import { randomUUID } from 'crypto'
 import { normalizePhone } from '../app/security'
+import { enqueueNotification } from '../app/notify'
 import { getSettings, phoneHash, smsToCustomer, trySms, type Q } from './smsService'
 
 type Row = Record<string, unknown>
@@ -63,9 +64,24 @@ const CYCLE_UPDATE_CAP = 500
 const first = (n: unknown) => String(n ?? '').trim().split(/\s+/)[0]
 
 /** Called by the sync push after a row is applied. Only brand-new rows send anything; everything is deduped by the row id. */
+/** The winner of a just-recorded single-winner draw gets "You won" in the app (once per draw). Independent of the SMS switches. Never throws. */
+export async function notifyWinnerInApp(db: Q, drawId: string): Promise<void> {
+  try {
+    const d = (await db.query(
+      `SELECT d.cycle_no, d.settled_count, s.name AS scheme, m.customer_id AS winner_customer
+         FROM chit_draws d JOIN chit_schemes s ON s.id = d.scheme_id JOIN chit_members m ON m.id = d.winner_member_id
+        WHERE d.id = ? AND d.created_at ${RECENT}`, [drawId])).rows[0] as Row | undefined
+    if (!d?.winner_customer || Number(d.settled_count) > 1) return
+    const u = (await db.query(`SELECT id FROM app_users WHERE customer_id = ? AND deleted_at IS NULL LIMIT 1`, [d.winner_customer])).rows[0] as Row | undefined
+    if (u) await enqueueNotification(db, { userId: String(u.id), type: 'draw_result', channel: 'smartbuy', title: 'You won! 🏆', url: 'lankahome://draws', dedupeKey: `wonlive:${drawId}:${u.id}`,
+      body: `Congratulations! You won cycle ${Number(d.cycle_no)} of ${String(d.scheme)}. The branch will confirm your award amount shortly.` })
+  } catch (e) { warn('winner in-app', e) }
+}
+
 export async function smsAfterSync(db: Q, table: string, id: string): Promise<void> {
   try {
     if (!SYNC_TABLES.includes(table)) return
+    if (table === 'chit_draws') await notifyWinnerInApp(db, id)
     if (!(await getSettings(db)).enabled) return
     if (table === 'invoices') {
       const r = (await db.query(`SELECT invoice_number, customer_id, total_amount, status FROM invoices WHERE id = ? AND created_at ${RECENT}`, [id])).rows[0] as Row | undefined
@@ -116,8 +132,9 @@ export async function smsAfterDraw(db: Q, drawId: string): Promise<void> {
       WHERE d.id = ? AND d.created_at ${RECENT}`, [drawId])).rows[0] as Row | undefined
   if (!d) return
   if (Number(d.settled_count) > 1) { await smsPrizeReady(db, { drawId, schemeId: String(d.scheme_id), cycleNo: Number(d.cycle_no) }); return }
-  if (d.winner_customer)
+  if (d.winner_customer) {
     await smsToCustomer(db, String(d.winner_customer), { event: 'sb_winner', vars: { name: first(d.winner_name), scheme: d.scheme }, key: drawId })
+  }
   const next = Number(d.cycle_no) + 1
   if (String(d.scheme_status) === 'active' && next <= Number(d.cycle_count)) {
     const { rows } = await db.query(
